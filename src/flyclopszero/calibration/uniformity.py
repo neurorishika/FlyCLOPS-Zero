@@ -86,8 +86,9 @@ def reject_glare(profile: np.ndarray, mask: np.ndarray, px_per_mm: float, thresh
         core = cv2.morphologyEx(((ratio > thresh) & mask).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
         n, lab, st, _ = cv2.connectedComponentsWithStats(core)
         glare = np.zeros(mask.shape, bool)
-        for i in range(1, n):  # compact spots only (glare), not broad bright regions (real fall-off)
-            if st[i, cv2.CC_STAT_AREA] < (15 * px_per_mm) ** 2:
+        for i in range(1, n):  # compact spots (glare): larger than surface texture / specks (~2 mm),
+            area = st[i, cv2.CC_STAT_AREA]  # smaller than broad bright regions (real fall-off)
+            if (2.0 * px_per_mm) ** 2 <= area < (15 * px_per_mm) ** 2:
                 glare |= lab == i
     if not glare.any():
         return profile.copy(), glare
@@ -289,6 +290,7 @@ def measure(
     corr, target = correction_from_profile(profile_clean, mask, sigma, target_percentile)
     res = UniformityResult(gamma=gamma, profile=profile, correction=corr, target=target, mask=mask, levels=list(levels), response=response)
     res.glare = glare
+    res.profile_clean = profile_clean  # what the correction is computed from (glare filled in)
     if hdr is not None and hdr.get("log") and glare.any():
         hdr["log"](f"uniformity: specular glare excluded from the correction ({100 * glare.sum() / mask.sum():.1f}% of the arena)")
     res.exposures = dict(cap.used)
@@ -313,7 +315,10 @@ def verify(rig, res: UniformityResult, p2c, cam_center, cam_radius, mm_per_cam_p
         f = cap.field(field_image((w, h), c, 1.0, res.correction, res.gamma), f"verify {CHANNELS[c]}")
         p = smooth_masked(to_projector(f, p2c), mask, sigma)
         m_ok = mask & ~getattr(res, "glare", np.zeros_like(mask))  # glare is still seen by the camera
-        res.metrics_after[CHANNELS[c]] = stats(p / np.median(p[m_ok]), m_ok)
+        if getattr(res, "profile_after", None) is None:
+            res.profile_after = np.zeros(mask.shape + (3,), np.float32)
+        res.profile_after[..., c] = p / np.median(p[m_ok])
+        res.metrics_after[CHANNELS[c]] = stats(res.profile_after[..., c], m_ok)
     return res
 
 
@@ -326,6 +331,47 @@ def glare_from_polariser_pair(a: np.ndarray, b: np.ndarray, mask: np.ndarray, px
     ra = ra / np.median(ra[mask])
     g = (np.abs(ra - 1) > change) & mask
     return cv2.morphologyEx(g.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
+
+
+def _diverging_lut() -> np.ndarray:
+    """256 x 3 uint8 RGB: blue (darker than median) -> white (median) -> red (brighter)."""
+    t = np.linspace(-1, 1, 256)[:, None]
+    blue, white, red = np.array([40, 90, 200.0]), np.array([255, 255, 255.0]), np.array([200, 40, 40.0])
+    return np.where(t < 0, white + (blue - white) * (-t), white + (red - white) * t).clip(0, 255).astype(np.uint8)
+
+
+def comparison_figure(before: np.ndarray, after: Optional[np.ndarray], mask: np.ndarray, glare: Optional[np.ndarray] = None,
+                      cv_before=None, cv_after=None) -> np.ndarray:
+    """Before/after relative-brightness maps (rows) per channel (columns) on ONE diverging
+    scale fitted to the data (+-p99.5 deviation of the uncorrected maps, at least +-2 %),
+    so the improvement is visible; glare region outlined (excluded from the correction)."""
+    lut = _diverging_lut()
+    ok = mask & (~glare if glare is not None else True)
+    half = max(0.02, float(np.percentile(np.abs(before[ok] - 1.0), 99.5)))
+    ys, xs = np.nonzero(mask)
+    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    rows = [("before", before, cv_before)] + ([("after", after, cv_after)] if after is not None else [])
+    out_rows = []
+    for name, prof, cvs in rows:
+        tiles = []
+        for c in range(3):
+            v = np.clip((prof[..., c] - 1.0) / half, -1, 1)
+            img = lut[((v + 1) * 127.5).astype(np.int32).clip(0, 255)]
+            img[~mask] = (25, 25, 25)
+            if glare is not None and glare.any():
+                cnt, _ = cv2.findContours(glare.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                cv2.drawContours(img, cnt, -1, (0, 0, 0), 2)
+            t = np.ascontiguousarray(img[y0:y1, x0:x1])
+            label = f"{CHANNELS[c]} {name}" + (f"  CV {100 * cvs[c]:.1f}%" if cvs is not None else "")
+            cv2.putText(t, label, (10, 36), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0), 2)
+            tiles.append(np.pad(t, ((0, 10), (0, 10), (0, 0)), constant_values=25))
+        out_rows.append(np.hstack(tiles))
+    fig = np.vstack(out_rows)
+    bar = lut[np.linspace(0, 255, fig.shape[1]).astype(np.int32)][None].repeat(34, 0).copy()
+    for frac, txt in ((0.0, f"-{100 * half:.1f}%"), (0.5, "median"), (1.0, f"+{100 * half:.1f}%")):
+        x = int(frac * (fig.shape[1] - 1))
+        cv2.putText(bar, txt, (min(max(x - 40, 4), fig.shape[1] - 110), 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+    return np.ascontiguousarray(np.vstack([fig, bar]))
 
 
 def heatmap(profile: np.ndarray, mask: np.ndarray, lo: float = 0.6, hi: float = 1.4) -> np.ndarray:

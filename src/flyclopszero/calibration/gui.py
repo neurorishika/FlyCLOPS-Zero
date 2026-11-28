@@ -964,20 +964,16 @@ class UniformityPage(Page):
                 s += f" &rarr; <span style='color:{GOOD}'>CV {100 * a['cv']:.1f}%, min/max {a['min_over_max']:.2f}</span>"
             lines.append(s)
         self.res.setText("<br>".join(lines))
-        ys, xs = np.nonzero(res.mask)
-        y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-        tiles = []
-        for c in range(3):
-            t = np.ascontiguousarray(U.heatmap(res.profile[..., c], res.mask)[y0:y1, x0:x1])
-            cv2.putText(t, U.CHANNELS[c], (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 2)
-            tiles.append(np.pad(t, ((0, 0), (0, 10), (0, 0))))
-        img = np.hstack(tiles)
-        bar = np.ascontiguousarray(cv2.applyColorMap(np.linspace(0, 255, img.shape[1]).astype(np.uint8)[None].repeat(30, 0), cv2.COLORMAP_TURBO)[..., ::-1])
-        cv2.putText(bar, "0.6", (5, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
-        cv2.putText(bar, "1.4 x median", (img.shape[1] - 160, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
-        img = np.vstack([img, bar])
+        cvb = [res.metrics_before[c]["cv"] for c in U.CHANNELS]
+        after = getattr(res, "profile_after", None) if res.metrics_after else None
+        cva = [res.metrics_after[c]["cv"] for c in U.CHANNELS] if after is not None else None
+        # "before" = the profile the correction is computed from: measured brightness with the
+        # specular glare (camera-only reflection, outlined) filled in from the surrounding surface
+        before = getattr(res, "profile_clean", None)
+        img = U.comparison_figure(before if before is not None else res.profile, after, res.mask, getattr(res, "glare", None), cvb, cva)
         self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]), max_side=1800)
-        self.win.view.caption = "relative brightness at 100% before correction (arena only)"
+        self.win.view.caption = ("relative brightness, before" + (" and after" if after is not None else "") +
+                                 " correction (same scale; white = median; black outline = glare: camera-only reflection, filled in and not corrected)")
 
 
 class SavePage(Page):

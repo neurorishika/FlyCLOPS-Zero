@@ -489,7 +489,8 @@ class CalibrationEngine:
                 mmpp = self.arena_mm / self.cr
                 dc, dr = float(np.hypot(*(c - self.coating[0])) * mmpp), float((r - self.coating[1]) * mmpp)
                 self.report["coating_filter_check"] = {"centre_shift_mm": round(dc, 3), "radius_diff_mm": round(dr, 3), "edge_points": int(len(pts))}
-                self.log(f"coating edge, projector-lit vs IR: centre shift {dc:.3f} mm, radius {dr:+.3f} mm" + ("  WARNING > 0.1 mm" if max(dc, abs(dr)) > 0.1 else ""))
+                self.log(f"coating edge, projector-lit vs IR: centre shift {dc:.3f} mm, radius {dr:+.3f} mm" + ("  WARNING centre shift > 0.1 mm: the filter changes the image geometry" if dc > 0.1 else
+                            "  (radius difference = the edge's different look under each lighting; harmless)" if abs(dr) > 0.1 else ""))
         return self.rim_image
 
     def rim_strips(self, n_strips: int = 4, band=(-25.0, 75.0), r_zoom: float = 2.5):
