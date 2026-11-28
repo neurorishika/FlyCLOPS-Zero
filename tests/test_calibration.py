@@ -245,3 +245,24 @@ def test_uniformity_correction_with_flattening_projector_response():
         assert u.metrics_before[c]["cv"] > 0.04 and u.metrics_after[c]["cv"] < 0.005, (c, u.metrics_before[c], u.metrics_after[c])
     E.refine_uniformity(iterations=1, n_frames=2)  # must not diverge
     assert all(u.metrics_after[c]["cv"] < 0.005 for c in ("red", "green", "blue"))
+
+
+def test_registration_waits_for_cool_projector():
+    """Bright full fields heat the projector (image grows / shifts ~0.1 mm); registration must
+    wait out the cool-down after them, and not wait after dark or dim content."""
+    import time
+
+    from flyclopszero.calibration.procedure import CalibrationEngine
+    from flyclopszero.calibration.rig import SimulatedRig
+
+    rig = SimulatedRig()
+    E = CalibrationEngine(rig, {}, log=lambda m: None)
+    assert E.cooldown_s == 0.0  # simulator: no heat
+    E.cooldown_s = 0.6
+    E.show_white(0.4)  # dim: does not count
+    assert E.wait_for_cool_projector() == 0.0
+    E.show_white(1.0)
+    t = time.monotonic()
+    waited = E.wait_for_cool_projector()
+    assert waited > 0.4 and time.monotonic() - t >= 0.4
+    assert E.wait_for_cool_projector() == 0.0  # already cool

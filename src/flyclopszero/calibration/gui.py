@@ -791,7 +791,10 @@ class RegistrationPage(Page):
         "from step 'Arena edges' is mapped into projector pixels (no manual alignment; refined after the maps).<br>"
         "2. A 20&times;20 <b>chessboard</b> inside it refines the mapping (used only to predict the dots).<br>"
         "3. <b>~650 dense dots</b> every 5 mm out to 2.5 mm inside the coating edge, each measured in the camera. "
-        "Every 30&deg; sector must have dots near the edge (otherwise: glare/exposure/focus there)."
+        "Every 30&deg; sector must have dots near the edge (otherwise: glare/exposure/focus there).<br>"
+        "If bright white fields were shown in the last 4 min (filters / focus pages), the projector shows black and "
+        "<b>waits until it has cooled</b> (countdown in the log): bright white grows and shifts the image by ~0.1 mm, "
+        "experiments (black / blue backgrounds) run in the cool state."
     )
     live = True
 

@@ -8,6 +8,7 @@ drive the same code. State lives on the engine so steps can be revisited.
 from __future__ import annotations
 
 import datetime
+import time
 import os
 import re
 import shutil
@@ -65,6 +66,21 @@ class CalibrationEngine:
         #             cc/cr hold the coating circle.
         self.coating: Optional[tuple] = None
         self.machined: Optional[tuple] = None
+        # Projector heat state: bright full fields (filters page, auto-exposure, uniformity) grow the
+        # image ~0.08 mm at the rim within 30 s and shift it ~0.1 mm over ~3 min (real rig,
+        # 2026-11-27); black / blue / <=50 % grey stay within ~0.01 mm of the cool state. Every
+        # image the projector shows is watched so registration can wait for the cool state.
+        self.bright_threshold = 0.6  # mean drive level counted as "bright"
+        self.cooldown_s = 0.0 if type(rig).__name__ == "SimulatedRig" else 240.0  # the simulator has no heat
+        self.last_bright_t: Optional[float] = None
+        _show = rig.show
+
+        def _watched_show(img, _show=_show):
+            if float(np.mean(img)) / 255.0 >= self.bright_threshold:
+                self.last_bright_t = time.monotonic()
+            return _show(img)
+
+        rig.show = _watched_show
         self.machined_points = None
         self.rim_image = None
         # Legacy puts the outer marker ring exactly on the projector arena circle. When that
@@ -943,6 +959,29 @@ class CalibrationEngine:
         self.log(f"dense map: thin-plate spline (smoothing {best:g}), cross-validated error {cv[best]:.3f} mm on held-out dots")
         return out
 
+    def wait_for_cool_projector(self, stop: Optional[Callable[[], bool]] = None) -> float:
+        """Register in the cool state experiments run in: if a bright full field was shown within
+        ``cooldown_s``, show black until that much time has passed (count-down in the log)."""
+        if self.last_bright_t is None or self.cooldown_s <= 0:
+            return 0.0
+        remaining = self.cooldown_s - (time.monotonic() - self.last_bright_t)
+        if remaining <= 0:
+            return 0.0
+        self.show_white(0)
+        self.log(f"projector cooling after bright fields: waiting {remaining:.0f} s before registration "
+                 "(bright white grows/shifts the image ~0.1 mm; maps are made in the cool state experiments use)")
+        t_end = time.monotonic() + remaining
+        next_msg = time.monotonic() + 30
+        while time.monotonic() < t_end:
+            if stop is not None and stop():
+                break
+            time.sleep(0.25)
+            if time.monotonic() >= next_msg:
+                self.log(f"  cooling: {t_end - time.monotonic():.0f} s left")
+                next_msg += 30
+        self.report["cooldown_waited_s"] = round(float(remaining), 1)
+        return remaining
+
     def _invalidate_maps(self) -> None:
         """Anything derived from a previous registration/map is stale: the save gate must never
         see an old verification result next to new data."""
@@ -961,6 +1000,7 @@ class CalibrationEngine:
         self._invalidate_maps()
         self.dense = None
         self.cam_markers = self.proj_markers = None
+        self.wait_for_cool_projector()
         if self.report.get("projector_arena_source") != "manual":
             self.bootstrap_projector_circle()  # every run: the coating edge may have been re-measured
         else:
