@@ -280,7 +280,12 @@ class SimulatedRig(BaseRig):
             proj = self.current.astype(np.float32) / 255.0
             if self.proj_defocus > 0:
                 proj = cv2.GaussianBlur(proj, (0, 0), self.proj_defocus)
-            lin = proj**self.gamma * self.falloff
+            lin = proj**self.gamma
+            knee = getattr(self, "top_knee", None)
+            if knee is not None:  # response flattens above the knee (slope x knee_slope): one-shot correction under-acts
+                kv = knee**self.gamma
+                lin = np.where(proj > knee, kv + (proj - knee) * self.gamma * knee ** (self.gamma - 1) * getattr(self, "knee_slope", 0.25), lin)
+            lin = lin * self.falloff
             mono = (lin * self.chan_sens).sum(-1)
             m = self.map[oy : oy + h, ox : ox + w]
             cam = cv2.remap(mono, m[..., 0], m[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) * self.texture[oy : oy + h, ox : ox + w] * self.marker[oy : oy + h, ox : ox + w]

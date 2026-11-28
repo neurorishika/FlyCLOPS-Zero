@@ -120,6 +120,51 @@ def _surface_fill(img: np.ndarray, keep: np.ndarray, mask: np.ndarray, order: in
     return out
 
 
+def _soft_fill(img: np.ndarray, mask: np.ndarray, glare: np.ndarray, px_per_mm: float, grow_mm: float = 4.0) -> np.ndarray:
+    """Replace the (already grown) glare region of a single-channel image by a smooth surface
+    fitted to the rest of the arena, with a soft edge."""
+    if glare is None or not glare.any():
+        return img
+    w = np.clip(2.0 * cv2.GaussianBlur(glare.astype(np.float32), (0, 0), grow_mm * px_per_mm / 2), 0, 1)
+    return (img * (1 - w) + _surface_fill(img, mask & ~glare, mask) * w).astype(np.float32)
+
+
+def invert_response(levels: np.ndarray, stack: np.ndarray, target: float, gamma: float) -> np.ndarray:
+    """Per pixel: drive level v at which the measured response I(v) (``stack`` = I at ``levels``,
+    ascending) equals ``target``; piecewise linear between measured levels, power law below the
+    lowest, 1.0 where even full drive is dimmer than the target."""
+    K = len(levels)
+    v = np.ones(stack.shape[1:], np.float32)
+    lo = stack[0]
+    below = target < lo
+    v = np.where(below, levels[0] * (target / np.maximum(lo, 1e-6)) ** (1.0 / gamma), v)
+    for k in range(1, K):
+        a, b = stack[k - 1], stack[k]
+        seg = (target >= a) & (target < b) & (b > a)
+        frac = (target - a) / np.where(b > a, b - a, 1.0)
+        v = np.where(seg, levels[k - 1] + frac * (levels[k] - levels[k - 1]), v)
+    return np.clip(v, 0.0, 1.0).astype(np.float32)
+
+
+def response_slope(levels: np.ndarray, stack: np.ndarray, v: np.ndarray, gamma: float) -> np.ndarray:
+    """dI/dv of the measured per-pixel response at drive level ``v``."""
+    s = gamma * stack[0] / levels[0] * (np.maximum(v, 1e-3) / levels[0]) ** (gamma - 1)  # below the lowest level
+    for k in range(1, len(levels)):
+        seg = (v >= levels[k - 1]) & (v <= levels[k])
+        s = np.where(seg, (stack[k] - stack[k - 1]) / (levels[k] - levels[k - 1]), s)
+    return np.maximum(s, 1e-6)
+
+
+def extend_outside(corr: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarray:
+    """Outside the analysed arena the correction is irrelevant: extend it smoothly (no seams)."""
+    corr = np.clip(corr, 0, 1).astype(np.float32)
+    for c in range(corr.shape[-1]):
+        inside = np.where(mask, corr[..., c], 0).astype(np.float32)
+        ext = smooth_masked(inside, mask, sigma * 2)
+        corr[..., c] = np.where(mask, corr[..., c], np.where(ext > 0, ext, 1.0))
+    return corr
+
+
 def correction_from_profile(profile: np.ndarray, mask: np.ndarray, sigma: float, target_percentile: float = 2.0):
     """Flat-field gain (linear light, attenuation only) from a relative-brightness profile."""
     target = np.array([np.percentile(profile[..., c][mask], target_percentile) for c in range(profile.shape[-1])])
@@ -237,7 +282,7 @@ def measure(
     cam_center,
     cam_radius: float,
     mm_per_cam_px: float,
-    levels: Sequence[float] = (0.25, 0.5, 0.75, 1.0),
+    levels: Sequence[float] = (0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0),
     n_frames: int = 20,
     settle: float = 0.4,
     smooth_mm: float = 3.0,
@@ -265,6 +310,8 @@ def measure(
     gamma = np.zeros(3)
     profile = np.zeros((h, w, 3), np.float32)
     response = {}
+    top = [lv for lv in levels if lv >= 0.7 - 1e-9]  # the response near full brightness, measured per pixel
+    stacks = {c: [] for c in range(3)}
     for c in range(3):
         means = []
         full = None
@@ -274,6 +321,8 @@ def measure(
             raw = to_projector(f, p2c)
             pimg = smooth_masked(raw, mask, sigma)
             means.append(float(np.median(pimg[mask])))
+            if lv in top:
+                stacks[c].append(pimg.astype(np.float32))  # absolute (grey levels @ base exposure), 3 mm smoothed
             if lv == max(levels):
                 full = smooth_masked(raw, mask, max(1.0, 0.5 * proj_px_per_mm))  # light; final smoothing after glare rejection
         lv = np.asarray(levels, float)
@@ -287,8 +336,22 @@ def measure(
     profile_clean /= np.median(profile_clean[mask], axis=0)
     profile = np.dstack([smooth_masked(profile[..., c], mask, sigma) for c in range(3)])  # displayed / stats: as measured
     profile /= np.median(profile[mask], axis=0)
-    corr, target = correction_from_profile(profile_clean, mask, sigma, target_percentile)
+    m_ok = mask & ~glare
+    if len(top) >= 3:
+        # Model-free one-shot correction: per pixel, find the drive level at which its OWN measured
+        # response reaches the target (the dimmest ~2 % of the arena at full brightness). A power
+        # law fitted to medians under-acts on projectors whose response flattens near full white.
+        tl = np.asarray(top, float)
+        st = np.stack([np.stack([_soft_fill(stacks[c][k], mask, glare, proj_px_per_mm) for k in range(len(top))]) for c in range(3)])
+        target = np.array([np.percentile(st[c, -1][m_ok], target_percentile) for c in range(3)])
+        v = np.stack([invert_response(tl, st[c], target[c], gamma[c]) for c in range(3)], -1)
+        corr = extend_outside(np.where(mask[..., None], v, 1.0) ** gamma[None, None, :], mask, sigma)
+        method = "per-pixel response inversion"
+    else:
+        corr, target = correction_from_profile(profile_clean, mask, sigma, target_percentile)
+        tl, st, method = None, None, "power-law model"
     res = UniformityResult(gamma=gamma, profile=profile, correction=corr, target=target, mask=mask, levels=list(levels), response=response)
+    res.top_levels, res.top_stack, res.method = tl, st, method
     res.glare = glare
     res.profile_clean = profile_clean  # what the correction is computed from (glare filled in)
     if hdr is not None and hdr.get("log") and glare.any():
@@ -317,6 +380,8 @@ def verify(rig, res: UniformityResult, p2c, cam_center, cam_radius, mm_per_cam_p
         m_ok = mask & ~getattr(res, "glare", np.zeros_like(mask))  # glare is still seen by the camera
         if getattr(res, "profile_after", None) is None:
             res.profile_after = np.zeros(mask.shape + (3,), np.float32)
+            res.after_abs = np.zeros(mask.shape + (3,), np.float32)
+        res.after_abs[..., c] = p
         res.profile_after[..., c] = p / np.median(p[m_ok])
         res.metrics_after[CHANNELS[c]] = stats(res.profile_after[..., c], m_ok)
     return res

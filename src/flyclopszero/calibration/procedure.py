@@ -1547,7 +1547,7 @@ class CalibrationEngine:
             self.report["glare_two_angle_pct"] = round(float(frac), 2)
             self.log(f"glare map (two polariser angles): {frac:.2f}% of the arena changes with the angle -> excluded from the flat-field")
 
-    def measure_uniformity(self, levels=(0.25, 0.5, 0.75, 1.0), n_frames=20, smooth_mm=3.0, target_percentile=2.0, progress=None):
+    def measure_uniformity(self, levels=(0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0), n_frames=20, smooth_mm=3.0, target_percentile=2.0, progress=None):
         p2c = self.maps[self.method]
         base = self.projector_mode()
         try:
@@ -1559,6 +1559,7 @@ class CalibrationEngine:
             self.rig.set_exposure(base)
         for c, m in self.uniformity.metrics_before.items():
             self.log(f"uniformity {c}: CV {100 * m['cv']:.1f}%  min/max {m['min_over_max']:.2f}  gamma {self.uniformity.gamma[U.CHANNELS.index(c)]:.2f}")
+        self.log(f"uniformity correction: {getattr(self.uniformity, 'method', 'power-law model')}")
         return self.uniformity
 
     def verify_uniformity(self, n_frames=20, progress=None):
@@ -1571,6 +1572,47 @@ class CalibrationEngine:
         for c, m in self.uniformity.metrics_after.items():
             self.log(f"corrected {c}: CV {100 * m['cv']:.1f}%  min/max {m['min_over_max']:.2f}")
         return self.uniformity
+
+    def refine_uniformity(self, iterations: int = 3, n_frames: int = 20, target_cv: float = 0.004, progress=None) -> list:
+        """Closed-loop flat-field (Newton): project the corrected fields, measure what is left and
+        move each pixel's drive level by (wanted - measured) / (its own measured response slope).
+        Converges whatever the projector's response shape (unlike a global step size, which
+        overshoots when the response is curved). Attenuation only; glare region filled."""
+        res = self.uniformity
+        if res is None:
+            raise RuntimeError("measure uniformity first")
+        if getattr(res, "top_stack", None) is None:
+            raise RuntimeError("this measurement has no per-pixel response near full brightness: Measure again")
+        if not res.metrics_after or getattr(res, "after_abs", None) is None:
+            self.verify_uniformity(n_frames=n_frames, progress=progress)
+        mask = res.mask
+        glare = getattr(res, "glare", None)
+        uc, ur = self._uniformity_circle()
+        pxmm = np.sqrt(mask.sum() / np.pi) / (0.95 * ur * self.arena_mm / self.cr)
+        sigma = max(1.0, 3.0 * pxmm)
+        m_ok = mask & ~(glare if glare is not None else np.zeros_like(mask))
+        cv = np.array([res.metrics_after[c]["cv"] for c in U.CHANNELS])
+        history = [{"iteration": 0, "cv": [round(float(x), 5) for x in cv]}]
+        for it in range(1, iterations + 1):
+            if np.all(cv <= target_cv):
+                break
+            corr = res.correction.copy()
+            for c in range(3):
+                A = U._soft_fill(res.after_abs[..., c], mask, glare, pxmm)
+                want = float(np.median(A[m_ok]))  # flat at the current median level
+                v = np.clip(corr[..., c], 1e-6, 1) ** (1.0 / res.gamma[c])
+                slope = U.response_slope(res.top_levels, res.top_stack[c], v, res.gamma[c])
+                v_new = np.clip(v + 0.8 * (want - A) / slope, 0.0, 1.0)  # 0.8: damped Newton step
+                vv = np.where(mask, v_new, 1.0)
+                vv = vv / np.max(vv[mask])  # as bright as possible (attenuate only)
+                corr[..., c] = vv ** res.gamma[c]
+            res.correction = U.extend_outside(corr, mask, sigma)
+            self.verify_uniformity(n_frames=n_frames, progress=progress)
+            cv = np.array([res.metrics_after[c]["cv"] for c in U.CHANNELS])
+            history.append({"iteration": it, "cv": [round(float(x), 5) for x in cv]})
+            self.log(f"refine uniformity {it}: CV " + ", ".join(f"{ch} {100 * x:.2f}%" for ch, x in zip(U.CHANNELS, cv)))
+        self.report["uniformity_refine"] = history
+        return history
 
     def _uniformity_circle(self, center=None, radius=None):
         """Camera circle for the uniformity analysis, expressed so that uniformity's fixed

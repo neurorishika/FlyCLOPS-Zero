@@ -213,3 +213,35 @@ def test_dense_registration_and_verification_suite():
     before = E.pc.copy()
     E.adopt_derived_projector_circle()
     assert "projector_rim_circle" in E.report and np.hypot(*(E.pc - before)) < 40
+
+
+def test_uniformity_correction_with_flattening_projector_response():
+    """Real DLP projectors respond less than a power law near full white; the one-shot
+    power-law correction then under-acts (real rig: CV 3.1 % -> 2.3 %). The per-pixel response
+    inversion must flatten the field anyway."""
+    from flyclopszero.calibration.procedure import CalibrationEngine
+    from flyclopszero.calibration.rig import SimulatedRig
+
+    rig = SimulatedRig(glare_angle=0)
+    E = CalibrationEngine(rig, {}, log=lambda m: None)
+    rig.set_backlight(True)
+    E.full_sensor()
+    E.estimate_experiment_exposure()
+    pos = E.camera_position()
+    E.apply_roi(center=pos["center"], radius=pos["radius"])
+    rig.set_backlight(False)
+    E.auto_exposure()
+    E.ir_coating_edge()
+    E.capture_rim_image()
+    E.set_machined_edge(E.find_rim_marks())
+    E.register()
+    E.build_maps()
+    E.verify()
+    rig.top_knee, rig.knee_slope = 0.8, 0.25
+    u = E.measure_uniformity(n_frames=2)
+    assert u.method == "per-pixel response inversion"
+    E.verify_uniformity(n_frames=2)
+    for c in ("red", "green", "blue"):
+        assert u.metrics_before[c]["cv"] > 0.04 and u.metrics_after[c]["cv"] < 0.005, (c, u.metrics_before[c], u.metrics_after[c])
+    E.refine_uniformity(iterations=1, n_frames=2)  # must not diverge
+    assert all(u.metrics_after[c]["cv"] < 0.005 for c in ("red", "green", "blue"))

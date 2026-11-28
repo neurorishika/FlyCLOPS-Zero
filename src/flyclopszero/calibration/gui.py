@@ -995,6 +995,7 @@ class UniformityPage(Page):
         self.body.addLayout(g)
         self.button("Measure", self.measure)
         self.button("Verify correction", self.verify)
+        self.button("Refine correction (closed loop, ~3 rounds)", self.refine)
         gl = QtWidgets.QHBoxLayout()
         for lab, tip in (("A", "Glare map A (current polariser angle)"), ("B", "Glare map B (after rotating the CAMERA polariser ~20-30 deg)")):
             b = QtWidgets.QPushButton(tip)
@@ -1025,6 +1026,13 @@ class UniformityPage(Page):
             self.win.log("measure first")
             return
         self.win.run(lambda: self.E.verify_uniformity(n_frames=self.frames.value(), progress=self._prog), self.show_res)
+
+    def refine(self):
+        if self.E.uniformity is None:
+            self.win.log("measure first")
+            return
+        self.win.run(lambda: (self.E.refine_uniformity(iterations=3, n_frames=self.frames.value(), progress=self._prog), self.E.uniformity)[1],
+                     self.show_res)
 
     def show_res(self, res):
         self.progress.setValue(100)
