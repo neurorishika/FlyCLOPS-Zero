@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 
 import cv2
@@ -116,6 +117,11 @@ def main(ctx: ProcessContext) -> None:
                 if tracker.frame_count >= arena_check_frames and check_img is not None:
                     arena_checked = True
                     _check_arena(check_img, cal, log, stream, ctx)
+            if tracker.reacq_events:  # re-acquired tracks: auditable (possible identity swaps)
+                for ev in tracker.reacq_events:
+                    stream.send("events", {"t_ns": t_track, "source": NAME, "event": "track_reacquired",
+                                           "data": json.dumps({"frame_id": meta.frame_id, **ev})})
+                tracker.reacq_events.clear()
             if tracker.initialized and not initialized_logged:
                 log.info("tracking initialized at frame %d", meta.frame_id)
                 stream.send("events", {"t_ns": t_track, "source": NAME, "event": "tracking_initialized", "data": str(meta.frame_id)})

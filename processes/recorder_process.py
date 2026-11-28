@@ -15,6 +15,7 @@ import subprocess
 import time
 
 import cv2
+import numpy as np
 
 from flyclopszero.core.bus import StreamSender
 from flyclopszero.core.runtime import ProcessContext, StageStats, init_stage, now_ns
@@ -34,6 +35,11 @@ def _ffmpeg_cmd(out_path: str, w: int, h: int, pix_fmt: str, fps: float, rcfg: d
             cmd = cmd[: cmd.index("-preset")] + ["-tune", "lossless"]
     else:
         cmd += ["-preset", rcfg.get("preset", "veryfast"), "-crf", str(rcfg.get("crf", 18))]
+    if rcfg.get("fragmented", True) and out_path.endswith(".mp4"):
+        # Fragmented mp4: if ffmpeg or the machine dies, everything up to the last fragment
+        # stays playable (a plain mp4 without its moov atom is unreadable). Keyframe (and so
+        # fragment) every ~1 s bounds that loss; a clean close reads exactly like a plain mp4.
+        cmd += ["-g", str(int(rcfg.get("gop", max(1, round(fps))))), "-movflags", "+frag_keyframe+empty_moov+default_base_moof"]
     cmd += ["-pix_fmt", rcfg.get("out_pix_fmt", "yuv420p"), out_path]
     return cmd
 
@@ -70,6 +76,8 @@ def run(ctx: ProcessContext, name: str) -> None:
     reader = SequentialReader(ring, start_index=0)
     stats = StageStats(log, f"recorder_{name}")
     written = 0
+    torn = 0
+    buf = None
     stage = f"recorder_{name}"
     ctx.set_ready(stage)
     try:
@@ -83,17 +91,27 @@ def run(ctx: ProcessContext, name: str) -> None:
             tic = time.perf_counter()
             if proc is None:
                 proc = start_ffmpeg()
-            frame = view if scale == 1.0 else cv2.resize(view, (ow, oh), interpolation=cv2.INTER_AREA)
-            if scale != 1.0:
-                ok = reader.commit(meta)  # resized copy made; release the slot early
+            # Copy out of the ring, then check the slot was not overwritten meanwhile (seqlock):
+            # only a verified copy goes to ffmpeg. Piping the view itself let the producer lap
+            # the slot mid-write and put torn pixels into the video.
+            if scale == 1.0:
+                if buf is None:
+                    buf = np.empty_like(view)
+                np.copyto(buf, view)
+                frame = buf
+            else:
+                frame = cv2.resize(view, (ow, oh), interpolation=cv2.INTER_AREA)
+            if not reader.commit(meta):
+                torn += 1
+                if torn <= 5 or torn % 100 == 0:
+                    log.warning("frame %d overwritten while copying; not written (torn=%d)", meta.frame_id, torn)
+                continue
             try:
                 proc.stdin.write(memoryview(frame).cast("B"))
             except BrokenPipeError:
                 log.error("ffmpeg exited unexpectedly (see ffmpeg_%s.log)", name)
                 ctx.stop.set()
                 break
-            if scale == 1.0:
-                ok = reader.commit(meta)
             stream.send(
                 f"video_{name}",
                 {
@@ -102,7 +120,7 @@ def run(ctx: ProcessContext, name: str) -> None:
                     "frame_id": meta.frame_id,
                     "t_cam_ns": meta.t_cam_ns,
                     "t_host_ns": meta.t_host_ns,
-                    "torn": not ok,
+                    "torn": False,  # torn frames are no longer written (counted in recording_done)
                 },
             )
             written += 1
@@ -127,8 +145,8 @@ def run(ctx: ProcessContext, name: str) -> None:
                 log.error("ffmpeg did not finish in 120 s; killing")
                 proc.kill()
         errlog.close()
-        stream.send("events", {"t_ns": now_ns(), "source": stage, "event": "recording_done", "data": f"written={written} lost={reader.lost} rc={rc}"})
-        log.info("recorder %s done: written=%d lost=%d ffmpeg rc=%s", name, written, reader.lost, rc)
+        stream.send("events", {"t_ns": now_ns(), "source": stage, "event": "recording_done", "data": f"written={written} lost={reader.lost} (of which torn={torn}) rc={rc}"})
+        log.info("recorder %s done: written=%d lost=%d torn=%d ffmpeg rc=%s", name, written, reader.lost, torn, rc)
         stream.close()
         ring.close()
         zctx.term()

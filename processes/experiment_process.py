@@ -169,7 +169,7 @@ def main(ctx: ProcessContext) -> None:
             frow.update(exp.frame_record(t))
             stream.send("experiment_frames", frow)
             for fly in fly_list:
-                row = {"seq": seq, "frame_id": frame_id, "t": t, "id": fly.id}
+                row = {"seq": seq, "frame_id": frame_id, "fresh": fresh, "t": t, "id": fly.id}  # fresh=False: fallback tick, same tracking as before
                 row.update(exp.fly_record(fly))
                 stream.send("experiment", row)
             seq += 1

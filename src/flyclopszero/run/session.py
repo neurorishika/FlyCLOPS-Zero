@@ -38,14 +38,46 @@ STAGE_ORDER = ["camera", "experiment", "tracker", "renderer", "recorder_stimulus
 JOIN_TIMEOUT = {"recorder_camera": 300, "recorder_stimulus": 120}
 
 
-def git_info() -> dict:
-    def run(*a):
+CODE_PATHS = ("src", "processes", "experiments", "scripts", "config.yaml")
+
+
+def git_info(save_dir: Optional[str] = None) -> dict:
+    """Commit, branch, dirty flag. With ``save_dir`` and a dirty tree, the exact code that ran
+    is kept: ``git diff HEAD`` of the code paths -> ``source_diff.patch``, and untracked code
+    files (.py/.yaml/.json, <1 MB) -> ``source_untracked.tar.gz`` (hashes in the result)."""
+    def run(*a, strip=True):
         try:
-            return subprocess.check_output(["git", *a], cwd=REPO_ROOT, stderr=subprocess.DEVNULL).decode().strip()
+            out = subprocess.check_output(["git", *a], cwd=REPO_ROOT, stderr=subprocess.DEVNULL).decode(errors="replace")
+            return out.strip() if strip else out
         except Exception:
             return None
 
-    return {"commit": run("rev-parse", "HEAD"), "branch": run("rev-parse", "--abbrev-ref", "HEAD"), "dirty": bool(run("status", "--porcelain"))}
+    info = {"commit": run("rev-parse", "HEAD"), "branch": run("rev-parse", "--abbrev-ref", "HEAD"), "dirty": bool(run("status", "--porcelain"))}
+    if save_dir and info["dirty"]:
+        import hashlib
+        import tarfile
+
+        try:
+            diff = run("diff", "HEAD", "--binary", "--", *CODE_PATHS, strip=False) or ""
+            if diff:
+                with open(os.path.join(save_dir, "source_diff.patch"), "w") as f:
+                    f.write(diff)
+                info["diff_sha256"] = hashlib.sha256(diff.encode()).hexdigest()
+                info["diff_files"] = [x for x in (run("diff", "HEAD", "--name-only", "-z", "--", *CODE_PATHS, strip=False) or "").split("\0") if x]
+            untracked = []
+            for u in (run("ls-files", "--others", "--exclude-standard", "-z", "--", *CODE_PATHS, strip=False) or "").split("\0"):
+                path = os.path.join(REPO_ROOT, u)
+                if u.endswith((".py", ".yaml", ".yml", ".json")) and os.path.isfile(path) and os.path.getsize(path) < 1_000_000:
+                    untracked.append(u)
+            if untracked:
+                tar_path = os.path.join(save_dir, "source_untracked.tar.gz")
+                with tarfile.open(tar_path, "w:gz") as t:
+                    for u in untracked:
+                        t.add(os.path.join(REPO_ROOT, u), arcname=u)
+                info["untracked"] = untracked
+        except Exception as e:  # provenance must never stop a run
+            info["provenance_error"] = repr(e)
+    return info
 
 
 def setup_hardware(cfg: dict, session: dict, say: Callable[[str], None] = print) -> dict:
@@ -213,6 +245,7 @@ class RunSession:
         self.exit_code = 0
         self.interrupted = False
         self.failure = ""
+        self.killed: List[str] = []  # stages that had to be SIGKILLed at shutdown
         self.summary: dict = {}
         self.status = "prepared"  # prepared | running | stopping | finished
         self.t_start = None
@@ -239,7 +272,7 @@ class RunSession:
             "wall_ns_at_monotonic0": time.time_ns() - time.monotonic_ns(),
             "host": platform.node(),
             "python": sys.version,
-            "git": git_info(),
+            "git": git_info(self.session_dir),
             "calibration": self.cal.summary(),
             "argv": sys.argv,
             "config": cfg,
@@ -376,6 +409,20 @@ class RunSession:
         return out
 
     # ------------------------------------------------------------------ shutdown
+    def _reap(self, n: str, p) -> None:
+        """A stage that ignored stop: SIGTERM (its handler only sets stop again), then SIGKILL
+        (stuck in a C call). Recorded in the run outcome."""
+        if not p.is_alive():
+            return
+        self.say(f"  {n} did not exit; terminating")
+        p.terminate()
+        p.join(5)
+        if p.is_alive():
+            self.say(f"!! {n} still alive; killing")
+            p.kill()
+            p.join(5)
+            self.killed.append(n)
+
     def finish(self) -> Dict[str, Any]:
         """Ordered shutdown, hardware off, summary, run status in metadata.json.
         Blocks (recorders may need minutes to flush); call from a worker thread in a UI."""
@@ -393,15 +440,17 @@ class RunSession:
                 if p is None:
                     continue
                 p.join(JOIN_TIMEOUT.get(n, 15))
-                if p.is_alive():
-                    self.say(f"  {n} did not exit; terminating")
-                    p.terminate()
-                    p.join(5)
+                self._reap(n, p)
                 self.say(f"  {n} exited ({p.exitcode})")
             ctx.logger_stop.set()
             if "logger" in self.procs:
                 self.procs["logger"].join(60)
+                self._reap("logger", self.procs["logger"])
                 self.say(f"  logger exited ({self.procs['logger'].exitcode})")
+            if self.killed:
+                self.exit_code = 1
+                msg = f"stages killed at shutdown: {', '.join(self.killed)}"
+                self.failure = f"{self.failure}; {msg}" if self.failure else msg
             for a in ctx.addresses.values():
                 path = a.replace("ipc://", "")
                 if os.path.exists(path):

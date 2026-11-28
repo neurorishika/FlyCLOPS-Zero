@@ -67,6 +67,17 @@ class TrackerParams:
     process_scale: float = 1.0  # >1 tracks on a downscaled image; areas given at full res
     background_decay: float = 0.0  # 0 = legacy pure running max; >0 slowly forgets (per frame)
     prediction_lead_s: float = 0.0  # extra lead for future_x/future_y (latency compensation)
+    # Re-acquisition: a track left unmatched by the gated assignment may take a leftover
+    # detection within max_assignment_cost + this speed x time since its last measurement,
+    # measured from that last position (not the drifting prediction). 0 = off (old behaviour:
+    # a fly missed for a few frames was lost for the rest of the run).
+    reacquire_speed_px_s: float = 800.0
+    # Ambiguous re-acquisition (another lost track's cost for the same detection, or this
+    # track's cost for another detection, within this ratio): wait rather than guess, for up
+    # to reacquire_max_wait_s, then assign and flag it (event "ambiguous": true) for audit.
+    reacquire_ambiguity_ratio: float = 1.5
+    reacquire_max_px: float = 600.0  # cap on the growing gate (~46 mm): never jump across the arena
+    reacquire_max_wait_s: float = 1.0
 
     @classmethod
     def from_config(cls, cfg: dict) -> "TrackerParams":
@@ -124,10 +135,15 @@ class _Track:
         self.pos = np.array([np.nan, np.nan])
         self.detected = False
         self.frames_missing = 0
+        self.reacquired = 0
 
     def init_at(self, m: np.ndarray, t: float) -> None:
         self.kf.statePost = np.array([[m[0]], [m[1]], [0], [0]], np.float32)
         self.kf.errorCovPost = np.diag([1.0, 1.0, 300.0**2, 300.0**2]).astype(np.float32)  # unknown initial velocity
+        # also the prior: a correct() in the same frame (re-acquisition) must not blend with
+        # the prediction made before the reset
+        self.kf.statePre = self.kf.statePost.copy()
+        self.kf.errorCovPre = self.kf.errorCovPost.copy()
         self.initialized = True
         self.axis = self.axis_smooth = float(m[2])
         self.heading = float(m[2])
@@ -173,6 +189,7 @@ class FlyTracker:
         self.bg: Optional[np.ndarray] = None  # uint8 running max (identical to legacy float max)
         self._decay_every = int(round(1.0 / params.background_decay)) if params.background_decay > 0 else 0
         self.tracks = [_Track(i, params) for i in range(params.n_targets)]
+        self.reacq_events: List[dict] = []  # drained by the tracker stage into the events table
         self.detection_counts = 0
         self.initialized = params.n_targets == 0
         self.last_t: Optional[float] = None
@@ -239,6 +256,45 @@ class FlyTracker:
         debug = self._debug_image(gray, fg, debug_size) if return_debug else None
         return self._estimates(), debug
 
+    def _reacquire(self, meas: np.ndarray, t: float, assigned: dict) -> None:
+        """Second pass for tracks the gated pass left unmatched: leftover detections, cost =
+        distance to the track's last measured position, gate growing with time missing."""
+        un_t = [i for i in range(len(self.tracks)) if i not in assigned and self.tracks[i].last_meas is not None]
+        used = set(assigned.values())
+        # a leftover detection right next to one a live track just took is most likely a
+        # fragment of that fly (wings spread, edge mask): not a lost fly
+        taken = meas[list(used), :2] if used else np.empty((0, 2))
+        un_m = [j for j in range(len(meas)) if j not in used
+                and not (len(taken) and np.min(np.linalg.norm(taken - meas[j, :2], axis=1)) <= 2 * self.p.max_assignment_cost)]
+        if not un_t or not un_m:
+            return
+        last = np.array([self.tracks[i].last_meas[1:] for i in un_t])
+        age = np.array([max(0.0, t - self.tracks[i].last_meas[0]) for i in un_t])
+        d = np.linalg.norm(last[:, None, :] - meas[un_m][None, :, :2], axis=2)
+        gate = np.minimum(self.p.max_assignment_cost + self.p.reacquire_speed_px_s * age,
+                          max(self.p.reacquire_max_px, self.p.max_assignment_cost))
+        cost = np.where(d <= gate[:, None], d, 1e9)
+        rows, cols = linear_sum_assignment(cost)
+        ratio = self.p.reacquire_ambiguity_ratio
+        for r, c in zip(rows, cols):
+            if cost[r, c] < 1e9:
+                i, j = un_t[r], un_m[c]
+                best = d[r, c]
+                alt = [cost[rr, c] for rr in range(len(un_t)) if rr != r] + [cost[r, cc] for cc in range(len(un_m)) if cc != c]
+                runner = min(alt) if alt else np.inf
+                ambiguous = bool(runner < 1e9 and runner < ratio * max(best, self.p.max_assignment_cost))
+                if ambiguous and age[r] < self.p.reacquire_max_wait_s:
+                    continue  # a gap is better than a guess; flies usually separate within a second
+                trk = self.tracks[i]
+                self.reacq_events.append({"id": trk.id, "missing_s": round(float(age[r]), 4), "dist_px": round(float(best), 2),
+                                          "runner_up_px": round(float(runner), 2) if np.isfinite(runner) and runner < 1e9 else None,
+                                          "ambiguous": ambiguous})
+                trk.init_at(meas[j], t)  # restart the filter here: the old velocity is meaningless
+                trk.v_smooth = np.array([np.nan, np.nan])
+                trk.direction_smooth = np.nan  # pre-loss motion must not pick head/tail now
+                trk.reacquired += 1
+                assigned[i] = j
+
     def _update_tracks(self, meas: np.ndarray, t: float, dt: float) -> None:
         preds = np.array([trk.predict(dt) for trk in self.tracks])
         for trk in self.tracks:
@@ -253,6 +309,8 @@ class FlyTracker:
             for r, c in zip(rows, cols):
                 if cost[r, c] <= self.p.max_assignment_cost:
                     assigned[r] = c
+            if self.p.reacquire_speed_px_s > 0 and len(assigned) < min(len(self.tracks), len(meas)):
+                self._reacquire(meas, t, assigned)
         if self.p.smoothing_alpha is not None:
             a = float(self.p.smoothing_alpha)
         else:

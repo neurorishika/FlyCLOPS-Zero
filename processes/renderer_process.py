@@ -96,6 +96,9 @@ def main(ctx: ProcessContext) -> None:
     refresh_hz = float(dcfg.get("refresh_hz", 59.81))
     period = 1.0 / refresh_hz
     late_latch = float(dcfg.get("late_latch_ms", 5.0)) / 1000.0
+    # glFinish after the swap: returns once the flip has happened, so t_flip is the
+    # vblank rather than the moment the swap was queued (and late latch keys off it).
+    finish_after_flip = bool(dcfg.get("finish_after_flip", True))
     stats = StageStats(log, NAME)
     scene_meta = {"seq": -1, "frame_id": -1, "t_cam_ns": -1, "t_host_ns": -1, "t_track_ns": -1, "t_logic_ns": -1}
     render_idx = 0
@@ -129,6 +132,8 @@ def main(ctx: ProcessContext) -> None:
             t_submit = now_ns()
             if pygame is not None:
                 pygame.display.flip()
+                if finish_after_flip:
+                    gl.finish()
                 for ev in pygame.event.get():
                     if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
                         log.warning("ESC pressed on stimulus window: stopping")
@@ -138,7 +143,9 @@ def main(ctx: ProcessContext) -> None:
             t_flip = now_ns()
             now = time.monotonic()
             if render_idx % 30 == 0:
-                gc.collect(0)  # automatic GC is off; collect young objects right after a flip (slack time)
+                # automatic GC is off; collect right after a flip (slack time): young objects
+                # every 0.5 s, generation 1 every 5 s (cycles that survived gen 0 were never freed)
+                gc.collect(1 if render_idx % 300 == 0 else 0)
             flip_intervals.append(now - last_flip)
             last_flip = now
             ctx.beat(NAME)
@@ -158,7 +165,9 @@ def main(ctx: ProcessContext) -> None:
             )
             if stim_ring is not None:
                 img = rend.read_thumbnail()
-                stim_ring.write(img, frame_id=render_idx, t_cam_ns=int(scene_meta["frame_id"]), t_host_ns=t_flip)
+                # frame_id = render_idx (links to the render table, which has the scene frame_id);
+                # t_cam_ns = camera time of the frame the shown scene was computed from.
+                stim_ring.write(img, frame_id=render_idx, t_cam_ns=int(scene_meta.get("t_cam_ns", -1)), t_host_ns=t_flip)
             render_idx += 1
             stats.add((time.perf_counter() - tic) * 1e3)
             if stats.limiter.ok():

@@ -119,6 +119,9 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
 **Stages** (`processes/`)
 - **`camera_process`**
   - `camera/basler.py`: `GrabStrategy_OneByOne` with a zero-copy context manager (pypylon ≥2). Keeps the device timestamp and BlockID, and counts gaps.
+  - **`frame_id` is the unwrapped BlockID** (`BlockIdUnwrapper`). The GigE BlockID is 16-bit and wrapped 65535 → 1 after 10.1 min on the real rig (2026-11-28), which would have duplicated the join key of every table in a 16-min run. It also handles a camera that emits 0, and acquisition restarts (ids never repeat).
+  - Each gap is an `upstream_gap` event (`after`, `before`, `missing`, `dt_ms`). Real rig: one 10-frame (100 ms) gap in 11 min, coinciding with other CPU load.
+  - Camera clock sync: `TimestampLatch` at start and end → `logs/camera_clock.json` (round trip ~1.1 ms, drift ~10 ppm). The summary then reports **exposure start → frame on host: 18.2 ms** (8.7 ms exposure + ~9.5 ms readout and 5GigE transfer).
   - Also `camera/replay.py` and `camera/synthetic.py`.
 - **`tracker_process`** (`behavior/tracker.py`)
   - Detection is the legacy algorithm: uint8 running-max background, threshold, open/close, contours, `fitEllipse`.
@@ -139,12 +142,20 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
   2. A full-screen shader samples the canvas through the `proj_to_cam` map texture, applying the arena mask and gain.
   3. A 512² thumbnail is written to the stimulus ring.
   - Late-latching (`display.late_latch_ms`), vsync, and `__GL_SYNC_DISPLAY_DEVICE=DP-1`.
+  - `display.finish_after_flip` (on): `glFinish` after the swap, so `t_flip` is the real vblank. Without it, flip "returned" 0.03 ms after submit; the vblank comes 4.74 ms later (p5–p99 4.47–5.19). The latency figures before 2026-11-28 were therefore ~4.5 ms too low.
+  - Late-latch trade-off measured on the real rig: 5 ms → p50 16.4 ms, 0–1 missed vblanks/min; 3 ms → 14.5 ms, 1–5/min; 2 ms → 13.5 ms, 6–7/min. Kept at 5.
   - `display.preview` puts a window on the operator screen; `display.headless` renders offscreen.
 - **`recorder_process`**
   - Raw frames are piped to ffmpeg `h264_nvenc` (constqp).
   - ffmpeg starts on the first frame, with the device-reported fps.
+  - Each frame is copied out of the ring and its slot re-checked before it goes to ffmpeg. A frame overwritten during the copy is not written (counted in `lost`). Before, torn pixels could reach the video.
+  - Fragmented mp4 (`recording.<name>.fragmented`, keyframe every ~1 s): a killed ffmpeg still leaves a playable file. A plain mp4 without its moov atom was unreadable. cv2 frame count and seeking are exact on a cleanly closed file.
 - **`logger_process`**
-  - `core/tables.py` provides the HDF5 tables: dtype inferred from the first row, buffered writes, flush every 1 s.
+  - `core/tables.py` provides the HDF5 tables: buffered writes, flush every 1 s.
+    - The dtype comes from the first block, using the widest type per field (bool < int < float; `None` waits ≤ 5 s for a type); strings are variable-length.
+    - A value that doesn't fit (or a key added later) is written as the fill value, and its original goes to the `_rejected` table as JSON. Rows are never dropped. `summary.json: rows_rejected`.
+    - Before: the first row fixed the dtype. 0 then 0.75 was stored as 0, and None then a string killed the logger.
+    - HDF5 1.8 (v108) file format. With `libver="latest"`, a SIGKILLed logger left the file unopenable (stale "open for write" flag; 16/16 trials); with v108, 0/20. The summary repairs such a file with `h5clear -s`.
 
 **Experiments** (details: [experiments/README.md](experiments/README.md))
 - Framework (`src/flyclopszero/experiments/`) knows no paradigm:
@@ -256,7 +267,9 @@ Tools:
 |---|---|---|
 | camera | 108.2 fps, 0 upstream gaps | |
 | tracking | 0 frames skipped, 5.0 ms p50 | |
-| frame available → projector flip | **10.4 ms p50, 16 ms p99** | old FlyCLOPS-Zero: 5–40 s and growing; legacy loop: ~20 fps, ~50 ms |
+| frame available → **vblank** (`glFinish` after flip; 2026-11-28, empty arena, 2 × 60 s) | **16.4 ms p50, 20.8 p95, 22.2 p99**; 0–1 missed vblanks/min | old FlyCLOPS-Zero: 5–40 s and growing. Until 2026-11-28 this row read 10.4 / 16 ms, but that was measured to the swap *submit*, ~4.7 ms before the vblank. Legacy: a ~50 ms loop (20 fps); its latency was never measured. |
+| exposure start → frame on host (camera `TimestampLatch` clock sync, ±0.6 ms) | **18.2 ms** p50 (18.4 p99) | |
+| **exposure start → projection** (sum of the two rows above) | **≈ 35 ms** + the projector's own latency (exposure midpoint: ≈ 30 ms) | |
 | display | 0 missed vblanks | |
 | camera.mp4 | every frame at full resolution, 0 lost | |
 | memory | flat: 10-min soak, 64,914 frames, 0 lost | |
@@ -272,7 +285,10 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
   - lassos reproduced to 0 px (848/848);
   - one-step in-task and engagement agreement ≥ 99.98 %;
   - strip/surround logic 100 %.
-- **Tracker on legacy video:** positions within 0.4 px of legacy's; smoothed velocity correlation 0.997.
+- **Tracker on legacy video** (`scripts/tracker_parity.py`, Feb-12 session, 19,262 frames at 20 fps, 3 flies; run it before/after any tracker change):
+  - Until 2026-11-28 the tracker **lost 2 of 3 flies within 6 s for good**: 56,994 of 57,756 fly-rows (98.7 %) missing. A missed frame let the Kalman prediction drift out of the fixed 25 px gate. The old "within 0.4 px" figure counted detected rows only.
+  - With re-acquisition (`reacquire_*`): 13 of 57,756 rows missing, 0 long losses, error p50/p99/p99.9 0.21/0.78/1.16 px (was 0.23/0.68/4.0 on the one tracked fly). 142 re-acquisitions, 0 ambiguous; 2 identity-swap events in 16 min (2 before, one right after initialisation), each next to an auditable `track_reacquired` event.
+  - Re-acquisition: tracks the gated pass left unmatched get leftover detections, measured from the last measured position. The gate is 25 px + 800 px/s × time missing, capped at 600 px. Blobs within 50 px of a detection a live track just took are treated as fragments. An ambiguous match (runner-up within 1.5×) waits up to 1 s, then is assigned and flagged. Cost: +0.11 ms/frame, from tracking all the flies.
 - **Legacy calibration math reproduced:** markers < 0.01 px, map median 0.06 px.
 - **Arena check:** every run compares the physical arena edge (from the fly-free background) with the calibration and logs `arena_check` (warning above 1 mm).
   - **2026-11-27, real rig:** a first check gave 8.3 mm off (full-sensor x = 1189). The camera was then adjusted, and by the wizard session (17:48) and `check_arena.py` (18:4x) the arena was back at x ≈ 1283 (legacy recordings: ≈ 1278).

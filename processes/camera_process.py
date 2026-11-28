@@ -24,6 +24,7 @@ def main(ctx: ProcessContext) -> None:
     cam = make_camera(ctx.config["camera"])
     stats = StageStats(log, NAME)
     n = 0
+    clock: dict = {}
     try:
         cam.open()
         with open(os.path.join(ctx.log_dir, "camera_info.json"), "w") as f:
@@ -34,7 +35,12 @@ def main(ctx: ProcessContext) -> None:
             ctx.stop.set()
             return
         log.info("all stages ready; streaming")
+        clock = {"start": cam.clock_sync() if hasattr(cam, "clock_sync") else None}
+        if clock["start"]:
+            log.info("camera clock sync: %s", clock["start"])
         last_id = None
+        last_t_cam = -1
+        n_gap_events = 0
         gaps = 0
         while not ctx.stop.is_set():
             try:
@@ -52,8 +58,16 @@ def main(ctx: ProcessContext) -> None:
             idx = ring.write(g.frame, g.frame_id, g.t_cam_ns, t_host)
             cam.release()
             if last_id is not None and g.frame_id > last_id + 1:
-                gaps += g.frame_id - last_id - 1
+                missed = g.frame_id - last_id - 1
+                gaps += missed
+                dt_ms = (g.t_cam_ns - last_t_cam) / 1e6 if g.t_cam_ns >= 0 and last_t_cam >= 0 else float("nan")
+                n_gap_events += 1
+                if n_gap_events <= 20 or n_gap_events % 100 == 0:  # every gap is an event row; the log is rate-limited
+                    log.warning("upstream gap #%d: %d frames missing before frame %d (%.1f ms)", n_gap_events, missed, g.frame_id, dt_ms)
+                stream.send("events", {"t_ns": t_host, "source": NAME, "event": "upstream_gap",
+                                       "data": json.dumps({"after": last_id, "before": g.frame_id, "missing": missed, "dt_ms": round(dt_ms, 2)})})
             last_id = g.frame_id
+            last_t_cam = g.t_cam_ns
             n += 1
             stats.add((time.perf_counter() - t0) * 1e3)
             if stats.limiter.ok():
@@ -66,6 +80,14 @@ def main(ctx: ProcessContext) -> None:
         raise
     finally:
         ring.close_stream()
+        try:  # second sync at the end: clock drift over the run (for capture->host latency)
+            if hasattr(cam, "clock_sync") and clock.get("start"):
+                clock["end"] = cam.clock_sync()
+                with open(os.path.join(ctx.log_dir, "camera_clock.json"), "w") as f:
+                    json.dump(clock, f, indent=2)
+                log.info("camera clock sync (end): %s", clock["end"])
+        except Exception:
+            log.exception("camera clock sync failed")
         try:
             cam.close()
         except Exception:

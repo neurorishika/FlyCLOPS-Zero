@@ -178,3 +178,134 @@ def test_debug_image_size(size):
     for x, y in cam.truth:  # each fly is tinted red (R well above B) at its true position
         px = dbg[int(y * k), int(x * k)]
         assert int(px[2]) > int(px[0]) + 60, (x, y, px)
+
+
+def test_tables_promote_and_quarantine(tmp_path):
+    """dtype from the first block (widest type), strings sized to the data, misfits kept whole."""
+    from flyclopszero.core.tables import TableFile
+
+    p = str(tmp_path / "t.h5")
+    tf = TableFile(p, block=4)
+    for v in (0, 0.75, 2, None):  # int then float: was stored as int, silently 0
+        tf.append("a", {"x": v, "s": None})
+    tf.append("a", {"x": 1, "s": "a string longer than thirty-two bytes"})  # None first, then str: used to kill the logger
+    tf.maybe_flush(force=True)
+    tf.append("a", {"x": 3, "s": "y" * 500})  # long string: variable-length, kept
+    tf.append("a", {"x": 4, "s": "ok", "new": 1})  # key not in the table: row kept, value quarantined
+    tf.append("b", {"path": None, "id": 1})
+    tf.append("b", {"path": np.ones((30, 2)), "id": 2})
+    tf.append("b", {"path": np.ones((5, 2)), "id": 3})  # wrong shape
+    tf.append("c", {"n": 1})
+    tf.maybe_flush(force=True)
+    tf.append("c", {"n": 1.5})  # float into an existing int column
+    tf.close()
+    with h5py.File(p, "r") as f:
+        a = f["a"][()]
+        assert list(a["x"][:3]) == [0, 0.75, 2] and np.isnan(a["x"][3]) and len(a) == 7  # no row lost
+        assert a["s"][4] == b"a string longer than thirty-two bytes" and a["s"][5] == b"y" * 500
+        b = f["b"][()]
+        assert list(b["id"]) == [1, 2, 3] and np.isnan(b["path"][0]).all() and (b["path"][1] == 1).all() and np.isnan(b["path"][2]).all()
+        assert list(f["c"]["n"]) == [1, -1]  # misfit -> fill value, original kept in _rejected
+        rej = [(r["table"].decode(), json.loads(r["values_json"])) for r in f["_rejected"][()]]
+        assert ("a", {"new": 1}) in rej
+        assert ("b", {"id": 3, "path": [[1.0, 1.0]] * 5}) in rej
+        assert ("c", {"n": 1.5}) in rej and len(rej) == 3
+        assert json.loads(f.attrs["rows_rejected"]) == {"a": 1, "b": 1, "c": 1}
+
+
+def test_tables_wait_for_untyped_field(tmp_path):
+    """A field that is None in every buffered row does not fix the column type until forced."""
+    from flyclopszero.core.tables import TableFile
+
+    p = str(tmp_path / "t.h5")
+    tf = TableFile(p, block=2)
+    for _ in range(5):
+        tf.append("e", {"t": 1.0, "data": None})
+    tf.maybe_flush()  # not forced: waits
+    tf.append("e", {"t": 2.0, "data": "x" * 40})
+    tf.close()
+    with h5py.File(p, "r") as f:
+        e = f["e"][()]
+        assert e["data"][-1] == b"x" * 40 and e["data"][0] == b"" and len(e) == 6
+        assert "_rejected" not in f
+
+
+def test_block_id_unwrap():
+    """GigE BlockID is 16-bit (1..65535): it wrapped after 10.1 min on the real rig (2026-11-28)."""
+    from flyclopszero.camera.basler import BlockIdUnwrapper
+
+    def run(seq):
+        u = BlockIdUnwrapper()
+        return [u(r) for r in seq], u.restarts
+
+    assert run([65533, 65534, 65535, 1, 2, 4]) == ([65533, 65534, 65535, 65536, 65537, 65539], 0)  # wrap, then a drop
+    assert run([65534, 65535, 0, 1]) == ([65534, 65535, 65536, 65537], 0)  # a camera that does emit 0
+    assert run([65534, 2, 3]) == ([65534, 65537, 65538], 0)  # frame 1 (and 65535) dropped across the wrap
+    ids, restarts = run([40000, 40001, 1, 2])  # acquisition restarted
+    assert ids == [40000, 40001, 40002, 40003] and restarts == 1
+    ids, restarts = run([5000, 1, 2])
+    assert ids == [5000, 5001, 5002] and restarts == 1
+    u = BlockIdUnwrapper()
+    ids = [u(k % 65535 + 1) for k in range(3 * 65535 + 10)] + [u(r) for r in range(1, 10)]  # 3 wraps, then a restart
+    assert np.all(np.diff(ids) >= 1)
+    assert run([10_000_000, 10_000_001]) == ([10_000_000, 10_000_001], 0)  # extended-ID mode
+
+
+def _two_fly_frames(n=300, hide=range(100, 140), jump=(0, 80)):
+    """Fly A walks right at 300 px/s, vanishes for 0.4 s and reappears displaced by ``jump``
+    (off its predicted path, beyond the 25 px gate); fly B sits still far away."""
+    import cv2
+
+    H = 1024
+    for i in range(n):
+        img = np.full((H, H), 200, np.uint8)
+        ax = 300 + 3.0 * min(i, hide.start)
+        ay = 500 + (jump[1] if i >= hide.stop else 0)
+        ax += jump[0] if i >= hide.stop else 0
+        if i not in hide:
+            cv2.ellipse(img, (int(ax), int(ay)), (12, 5), 0, 0, 360, 40, -1)
+        bx, by = 700 + 30 * np.cos(i / 30), 300 + 30 * np.sin(i / 30)  # B circles slowly (running-max bg)
+        cv2.ellipse(img, (int(bx), int(by)), (12, 5), 45, 0, 360, 40, -1)
+        yield i, img, (ax, ay)
+
+
+@pytest.mark.parametrize("reacquire", [0.0, 800.0])
+def test_tracker_reacquires_after_occlusion(reacquire):
+    """Without re-acquisition a fly that reappears off its predicted path is lost for good
+    (legacy 20 fps replay: 2 of 3 tracks lost within 6 s, scripts/tracker_parity.py)."""
+    from flyclopszero.behavior.tracker import FlyTracker, TrackerParams
+
+    tr = FlyTracker(TrackerParams(n_targets=2, reacquire_speed_px_s=reacquire), (1024, 1024), (512, 512), 500)
+    events = []
+    for i, img, (ax, ay) in _two_fly_frames():
+        est, _ = tr.process(img, i / 100)
+        events += tr.reacq_events
+        tr.reacq_events.clear()
+    assert tr.initialized
+    a = min(est, key=lambda e: np.hypot(e["x_px"] - ax, e["y_px"] - ay) if np.isfinite(e["x_px"]) else 1e9)
+    if reacquire:
+        assert len(events) == 1 and events[0]["missing_s"] >= 0.39 and not events[0]["ambiguous"], events
+        assert a["detected"] and np.hypot(a["x_px"] - ax, a["y_px"] - ay) < 2.0
+    else:
+        assert not events and sum(e["detected"] for e in est) == 1  # fly A never re-found
+
+
+def test_tracker_reacquire_ignores_fragments():
+    """A second blob right next to a tracked fly (fragment) must not capture a lost track."""
+    import cv2
+
+    from flyclopszero.behavior.tracker import FlyTracker, TrackerParams
+
+    tr = FlyTracker(TrackerParams(n_targets=2), (1024, 1024), (512, 512), 500)
+    for i in range(200):
+        img = np.full((1024, 1024), 200, np.uint8)
+        bx, by = 700 + 30 * np.cos(i / 30), 300 + 30 * np.sin(i / 30)
+        cv2.ellipse(img, (int(bx), int(by)), (12, 5), 0, 0, 360, 40, -1)  # fly B
+        if i < 100:
+            cv2.ellipse(img, (300 + 2 * i, 500), (12, 5), 0, 0, 360, 40, -1)  # fly A, then gone
+        else:
+            cv2.ellipse(img, (int(bx) + 28, int(by)), (6, 3), 0, 0, 360, 40, -1)  # fragment next to B
+        est, _ = tr.process(img, i / 100)
+    assert tr.initialized and not tr.reacq_events
+    b = [e for e in est if e["detected"]]
+    assert len(b) == 1 and abs(b[0]["x_px"] - bx) < 3

@@ -20,6 +20,41 @@ from .base import AbstractCamera, Grab
 log = logging.getLogger("camera.basler")
 
 
+BLOCK_ID_PERIOD = 65535  # GigE Vision 16-bit block id: 1..65535 (0 is reserved), then 1 again
+_WRAP_WINDOW = 4096  # a wrap may lose up to this many frames (~38 s at 108 fps) and still be seen as one
+
+
+class BlockIdUnwrapper:
+    """Monotonic frame id from the GigE BlockID, which wraps after 65,535 frames (10.1 min at
+    108 fps; seen on the real rig 2026-11-28; every table joins on frame_id).
+
+    Works in deltas from the previous raw id: a step back is a
+    wrap if it goes from the top ``_WRAP_WINDOW`` ids to the bottom ones (65535 -> 1 is +1; a camera that does emit 0 gives 65535 -> 0 -> 1, +1 each); any
+    other step back (acquisition restarted) continues at +1 and is counted in ``restarts``.
+    Ids never repeat or go backwards. Extended-ID (64-bit) ids just pass through."""
+
+    def __init__(self):
+        self.last_raw: Optional[int] = None
+        self.last: Optional[int] = None
+        self.restarts = 0
+
+    def __call__(self, raw: int) -> int:
+        if self.last is None:
+            self.last_raw = self.last = raw
+            return raw
+        prev = self.last_raw
+        if raw > prev:
+            delta = raw - prev
+        elif BLOCK_ID_PERIOD - _WRAP_WINDOW < prev <= BLOCK_ID_PERIOD and raw < _WRAP_WINDOW:  # 16-bit wrap
+            delta = (BLOCK_ID_PERIOD - prev) + (raw if raw > 0 else 1)
+        else:  # restart / duplicate: never repeat an id
+            self.restarts += 1
+            delta = 1
+        self.last_raw = raw
+        self.last += delta
+        return self.last
+
+
 class BaslerCamera(AbstractCamera):
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -30,6 +65,7 @@ class BaslerCamera(AbstractCamera):
         self._zc = None
         self._tick_hz = 1e9
         self._last_block = None
+        self._unwrap = BlockIdUnwrapper()
         self.dropped = 0
 
     def open(self) -> None:
@@ -107,12 +143,36 @@ class BaslerCamera(AbstractCamera):
             arr = zc.__enter__()
         else:
             arr = zc
-        block = int(r.BlockID)
+        block = self._unwrap(int(r.BlockID))
         if self._last_block is not None and block > self._last_block + 1:
             self.dropped += block - self._last_block - 1
         self._last_block = block
         t_cam_ns = int(r.TimeStamp * (1e9 / self._tick_hz))
         return Grab(frame=arr, frame_id=block, t_cam_ns=t_cam_ns)
+
+    def clock_sync(self, n: int = 15) -> Optional[dict]:
+        """Camera clock -> host CLOCK_MONOTONIC: latch the device timestamp ``n`` times between two
+        host reads and keep the tightest bracket. offset_ns = host - camera (ns); the error is
+        within +-rtt_ns/2. None if the camera has no latch command."""
+        import time
+
+        c = self.cam
+        pairs = (("TimestampLatch", "TimestampLatchValue"), ("GevTimestampControlLatch", "GevTimestampValue"))
+        for cmd, val in pairs:
+            try:
+                latch, value = getattr(c, cmd), getattr(c, val)
+                best = None
+                for _ in range(n):
+                    ta = time.monotonic_ns()
+                    latch.Execute()
+                    tb = time.monotonic_ns()
+                    cam_ns = int(value.GetValue() * (1e9 / self._tick_hz))
+                    if best is None or tb - ta < best[1]:
+                        best = ((ta + tb) // 2 - cam_ns, tb - ta, (ta + tb) // 2)
+                return {"offset_ns": int(best[0]), "rtt_ns": int(best[1]), "t_host_ns": int(best[2]), "node": cmd}
+            except Exception:
+                continue
+        return None
 
     def snapshot(self, skip: int = 2, timeout_s: float = 2.0):
         """A frame exposed *after* this call (for calibration): restart acquisition and

@@ -20,13 +20,60 @@ def _pct(a: np.ndarray) -> Dict[str, float]:
     return {k: float(np.percentile(a, q)) for k, q in (("p50", 50), ("p95", 95), ("p99", 99), ("max", 100))}
 
 
+def repair_h5(path: str) -> str:
+    """'' if ``path`` opens; else clear a stale "open for write" superblock flag (files from
+    before the v108 format, logger SIGKILLed) with ``h5clear -s`` and say so."""
+    try:
+        with h5py.File(path, "r"):
+            return ""
+    except OSError as e:
+        if "already open for write" not in str(e):
+            raise
+    import shutil
+    import subprocess
+    import sys
+
+    exe = shutil.which("h5clear") or next((p for p in (os.path.join(os.path.dirname(sys.executable), "h5clear"),
+                                                       os.path.expanduser("~/mambaforge/bin/h5clear")) if os.path.exists(p)), None)
+    if exe is None:
+        raise OSError(f"{path}: left open for write by a crashed writer, and h5clear is not available")
+    subprocess.run([exe, "-s", path], check=True, capture_output=True)
+    return "h5clear -s"
+
+
+def _camera_clock(session_dir: str):
+    """logs/camera_clock.json (two latch syncs) -> offsets at camera times, or None."""
+    try:
+        with open(os.path.join(session_dir, "logs", "camera_clock.json")) as f:
+            c = json.load(f)
+        pts = [c[k] for k in ("start", "end") if c.get(k)]
+        if not pts:
+            return None
+        cam = np.array([p["t_host_ns"] - p["offset_ns"] for p in pts], np.float64)
+        offs = np.array([p["offset_ns"] for p in pts], np.float64)
+        if len(pts) == 2 and not cam[1] > cam[0]:  # camera clock reset between the syncs: use the start only
+            cam, offs, pts = cam[:1], offs[:1], pts[:1]
+        drift = float((offs[-1] - offs[0]) / (cam[-1] - cam[0]) * 1e6) if len(pts) == 2 and cam[-1] > cam[0] else 0.0
+        return {"cam_ns": cam, "offset_ns": offs, "rtt_us": [p["rtt_ns"] / 1e3 for p in pts], "drift_ppm": drift}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def summarize_session(session_dir: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     path = os.path.join(session_dir, "data.h5")
     lines = []
+    repaired = repair_h5(path)
+    if repaired:
+        out["data_h5_repaired"] = repaired
+        lines.append(f"!! data.h5 was left open for write by a crashed logger; repaired ({repaired})")
     with h5py.File(path, "r") as f:
         tables = {k: f[k] for k in f.keys() if isinstance(f[k], h5py.Dataset)}
-        out["rows"] = {k: int(v.shape[0]) for k, v in tables.items()}
+        out["rows"] = {k: int(v.shape[0]) for k, v in tables.items() if not k.startswith("_")}
+        if "_rejected" in tables:  # rows that did not fit their table (kept whole as JSON)
+            rj = tables["_rejected"]["table"][()]
+            names, counts = np.unique([t.decode() if isinstance(t, bytes) else t for t in rj], return_counts=True)
+            out["rows_rejected"] = {str(n): int(c) for n, c in zip(names, counts)}
         if "tracker_frames" in tables:
             tf = tables["tracker_frames"][()]
             ok = tf["t_host_ns"] > 0
@@ -36,6 +83,13 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
             if (tf["t_cam_ns"] > 0).sum() > 10:
                 tc = tf["t_cam_ns"][tf["t_cam_ns"] > 0]
                 out["camera_fps"] = float(1e9 / np.median(np.diff(tc)))
+                sync = _camera_clock(session_dir)
+                if sync is not None:  # exposure start (camera clock, synced) -> frame in host memory
+                    okc = (tf["t_cam_ns"] > 0) & ok
+                    tcam = tf["t_cam_ns"][okc].astype(np.float64)
+                    off = np.interp(tcam, sync["cam_ns"], sync["offset_ns"])
+                    out["exposure_start_to_host_ms"] = _pct((tf["t_host_ns"][okc] - (tcam + off)) / 1e6)
+                    out["camera_clock"] = {"rtt_us": sync["rtt_us"], "drift_ppm": sync["drift_ppm"]}
         if "render" in tables:
             r = tables["render"][()]
             started = r["t_host_ns"] > 0
@@ -83,12 +137,16 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
     lines.append(f"tracker: {out.get('tracker_frames', 0)} frames, skipped {out.get('tracker_skipped', 0)} | frame->tracked ms: {fmt(out.get('tracking_ms'))}")
     lines.append(f"render: {out.get('render_frames', 0)} flips, missed vblanks {out.get('missed_vblanks', 0)} | flip interval ms: {fmt(out.get('flip_interval_ms'))}")
     lines.append(f"latency frame-available->flip ms: {fmt(out.get('frame_to_flip_ms'))}")
+    if out.get("exposure_start_to_host_ms"):
+        lines.append(f"camera exposure start->frame available ms: {fmt(out['exposure_start_to_host_ms'])} (clock sync {out['camera_clock']})")
     lines.append(
         f"video: camera {out.get('camera_video_frames', 0)} frames (missing ids {out.get('camera_video_missing_ids', 'n/a')}), "
         f"stimulus {out.get('stimulus_video_frames', 0)} frames"
     )
     if dropped:
         lines.append(f"!! log rows dropped: {dropped}")
+    if out.get("rows_rejected"):
+        lines.append(f"!! rows that did not fit their table (in data.h5 _rejected): {out['rows_rejected']}")
     for e in out.get("events", [])[-8:]:
         lines.append(f"  event {e}")
     lines.append("=" * 72)
