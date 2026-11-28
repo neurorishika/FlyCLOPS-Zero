@@ -28,6 +28,7 @@ def main() -> int:
     ap.add_argument("--exposure-us", type=float, default=40000)
     ap.add_argument("--autotest", metavar="DIR", help="drive every step automatically (simulated rig) and save screenshots")
     ap.add_argument("--verify", action="store_true", help="verification mode: check the active calibration against the rig as it is now")
+    ap.add_argument("--manual-arena", action="store_true", help="include the manual projector-arena page (fallback if the AprilTag fails)")
     ap.add_argument("--edges", action="store_true", help="edges only: re-measure the machined rim + coating edge of the active calibration (maps unchanged)")
     ap.add_argument("--calibration", default=None, help="calibration to verify (default: config.yaml rig.calibration)")
     ap.add_argument("--smoke", metavar="DIR", help="real rig: open camera + projector window, screenshot the filter page and visibility check, quit")
@@ -37,13 +38,13 @@ def main() -> int:
     import numpy as np
     from PySide2 import QtCore, QtWidgets
 
-    from flyclopszero.calibration.gui import EDGE_PAGES, VERIFY_PAGES, CalibrationWindow
+    from flyclopszero.calibration.gui import CALIBRATION_PAGES, EDGE_PAGES, VERIFY_PAGES, CalibrationWindow, EdgesPage, ProjectorArenaPage
     from flyclopszero.calibration.model import load_calibration
     from flyclopszero.calibration.procedure import CalibrationEngine
     from flyclopszero.calibration.rig import RealRig, SimulatedRig
-    from flyclopszero.utils.config_loader import load_config
+    from flyclopszero.utils.config_loader import load_rig_config
 
-    cfg = load_config("__none__")
+    cfg = load_rig_config()
     cam_cfg = dict(cfg["camera"])
     dcfg = cfg.get("display", {})
     proj_size = (int(dcfg.get("projector_width", 1280)), int(dcfg.get("projector_height", 800)))
@@ -89,7 +90,8 @@ def main() -> int:
     win = CalibrationWindow(
         engine_factory, screen, simulated=sim, previous=previous, out=args.out, root=ROOT,
         experiment_exposure_us=float(cam_cfg.get("exposure_us", 9000)),
-        pages=VERIFY_PAGES if args.verify else (EDGE_PAGES if args.edges else None),
+        pages=VERIFY_PAGES if args.verify else (EDGE_PAGES if args.edges else (
+            tuple(p for c in CALIBRATION_PAGES for p in ((ProjectorArenaPage, c) if c is EdgesPage else (c,))) if args.manual_arena else None)),
         title="FlyCLOPS-Zero calibration check" if args.verify else ("FlyCLOPS-Zero arena edges" if args.edges else None), active_cal=active,
     )
     if win.projector is not None:
@@ -145,19 +147,27 @@ def main() -> int:
                 return
             steps[i](lambda: step(i + 1))
 
+        from flyclopszero.calibration import gui as G
+
+        def idx(cls):
+            return next(i for i, p in enumerate(win.pages) if isinstance(p, cls))
+
+        def page(cls):
+            return win.pages[idx(cls)]
+
         def s_setup(nxt):
-            win.goto(0)
+            win.goto(idx(G.SetupPage))
             shot("01_setup")
             nxt()
 
         def s_position(nxt):
-            win.goto(1)
-            wait_worker(lambda: (win.run(E.estimate_experiment_exposure), wait_worker(lambda: QtCore.QTimer.singleShot(1200, lambda: (shot("02a_position"), win.pages[1].set_roi(), wait_worker(lambda: (shot("02b_roi_set"), nxt())))))))
+            win.goto(idx(G.CameraPositionPage))
+            wait_worker(lambda: (win.run(E.estimate_experiment_exposure), wait_worker(lambda: QtCore.QTimer.singleShot(1200, lambda: (shot("02a_position"), page(G.CameraPositionPage).set_roi(), wait_worker(lambda: (shot("02b_roi_set"), nxt())))))))
 
         def s_focus(nxt):
-            win.goto(2)
+            win.goto(idx(G.CameraFocusPage))
             oc = E.rig.focus_object - np.array(E.rig.roi_offset)
-            win.pages[2].click(oc[0], oc[1], 1)
+            page(G.CameraFocusPage).click(oc[0], oc[1], 1)
 
             def improve(k=0):
                 E.rig.cam_defocus = max(0.0, 2.5 - k * 0.5)
@@ -169,59 +179,56 @@ def main() -> int:
             improve()
 
         def s_filters(nxt):
-            win.goto(3)
-            QtCore.QTimer.singleShot(300, lambda: (shot("04a_glare"), setattr(E.rig, "glare_angle", 0.0), win.pages[3].auto(), wait_worker(lambda: (shot("04b_exposed"), nxt()))))
+            win.goto(idx(G.FilterPage))
+            QtCore.QTimer.singleShot(300, lambda: (shot("04a_glare"), setattr(E.rig, "glare_angle", 0.0), page(G.FilterPage).auto(), wait_worker(lambda: (shot("04b_exposed"), nxt()))))
 
         def s_pfocus(nxt):
-            win.goto(4)
+            win.goto(idx(G.ProjectorFocusPage))
             E.rig.proj_defocus = 2.0
             QtCore.QTimer.singleShot(400, lambda: (setattr(E.rig, "proj_defocus", 0.0), QtCore.QTimer.singleShot(400, lambda: (shot("05_projector_focus"), nxt()))))
 
-        def s_parena(nxt):
-            win.goto(5)
-            win.pages[5].auto()
-            wait_worker(lambda: (shot("06_projector_arena"), nxt()))
-
-        def s_carena(nxt):
-            win.goto(6)  # arena edges: coating (IR, automatic) + machined rim (click the marker line)
+        def s_edges(nxt):
+            win.goto(idx(G.EdgesPage))  # coating (IR, automatic) + machined rim (Find marks)
 
             def clicks():
-                pg = win.pages[6]
-                off = np.array(E.rig.roi_offset)
-                pg.pts = list(E.find_rim_marks())  # same as pressing "Find marks"
+                pg = page(G.EdgesPage)
+                pg.pts = list(E.find_rim_marks())
                 pg.fit()
-                QtCore.QTimer.singleShot(300, lambda: (shot("07_arena_edges"), nxt()))
+                QtCore.QTimer.singleShot(300, lambda: (shot("06_arena_edges"), nxt()))
 
             wait_worker(clicks)
 
         def s_reg(nxt):
-            win.goto(7)
-            win.pages[7].run_all()
-            wait_worker(lambda: (shot("08_registration"), nxt()))
+            win.goto(idx(G.RegistrationPage))
+            page(G.RegistrationPage).run_all()
+            wait_worker(lambda: (shot("07_registration"), nxt()))
 
         def s_ver(nxt):
-            win.goto(8)
-            win.pages[8].run_()
-            wait_worker(lambda: (shot("09_verification"), win.pages[8].radial(), wait_worker(lambda: (shot("09b_radial_grid"), nxt()))))
+            win.goto(idx(G.VerifyPage))
+            page(G.VerifyPage).run_()
+            pg = page(G.VerifyPage)
+            wait_worker(lambda: (shot("08a_verification_heldout"), pg.show("radial_grid_image", "radial"), shot("08b_radial"),
+                                 pg.show("multiboard_image", "chessboards"), shot("08c_chessboards"), nxt()))
 
         def s_uni(nxt):
-            win.goto(9)
-            win.pages[9].frames.setValue(3)
-            win.pages[9].measure()
-            wait_worker(lambda: (win.pages[9].verify(), wait_worker(lambda: (shot("10_uniformity"), nxt()))))
+            pg = page(G.UniformityPage)
+            win.goto(idx(G.UniformityPage))
+            pg.frames.setValue(3)
+            pg.measure()
+            wait_worker(lambda: (pg.verify(), wait_worker(lambda: (shot("09_uniformity"), nxt()))))
 
         def s_save(nxt):
-            win.goto(10)
-            win.pages[10].save()
-            shot("11_save")
+            win.goto(idx(G.SavePage))
+            page(G.SavePage).save()
+            shot("10_save")
             nxt()
 
         def s_finish(nxt):
-            win.goto(11)
-            shot("12_finish")
+            win.goto(idx(G.FinishPage))
+            shot("11_finish")
             nxt()
 
-        steps = [s_setup, s_position, s_focus, s_filters, s_pfocus, s_parena, s_carena, s_reg, s_ver, s_uni, s_save, s_finish]
+        steps = [s_setup, s_position, s_focus, s_filters, s_pfocus, s_edges, s_reg, s_ver, s_uni, s_save, s_finish]
         if args.verify:
             def v_setup(nxt):
                 win.goto(0)

@@ -19,7 +19,7 @@ import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from flyclopszero.utils.config_loader import load_config  # noqa: E402
+from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def grid(size, step=50):
@@ -36,7 +36,7 @@ def main():
     ap.add_argument("--step", type=int, default=50)
     args = ap.parse_args()
     os.chdir(ROOT)
-    cfg = load_config("__none__")
+    cfg = load_rig_config()
     d = cfg.get("display", {})
     size = (int(d.get("projector_width", 1280)), int(d.get("projector_height", 800)))
     os.environ["SDL_VIDEO_WINDOW_POS"] = "{},{}".format(*d.get("position", [0, 0]))

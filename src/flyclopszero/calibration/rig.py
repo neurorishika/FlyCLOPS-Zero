@@ -225,6 +225,10 @@ class SimulatedRig(BaseRig):
         am = np.degrees(np.arctan2(yy - self.machined_c[1], xx - self.machined_c[0])) % 360
         near = np.min(np.abs(((am[..., None] - self.marker_angles) + 180) % 360 - 180), axis=-1) < 2.5
         self.marker = np.where((np.abs(dm - self.machined_r) < 1.5) & near, 0.35, 1.0).astype(np.float32)
+        # projector-lit: the sprayed coating scatters toward the camera, the clear band beyond it
+        # much less (soft 2 px step at the coating edge)
+        dc = np.hypot(xx - self.arena_c[0], yy - self.arena_c[1])
+        self.marker *= (0.55 + 0.45 / (1 + np.exp(np.clip((dc - self.arena_r) / 1.0, -50, 50)))).astype(np.float32)
         self.glare_spot = np.exp(-(((xx - self.arena_c[0] + 80) ** 2 + (yy - self.arena_c[1] + 250) ** 2) / (2 * 120.0**2))).astype(np.float32)
         # IR-backlit scene: dark arena floor inside a bright ring, dark lens surround, a fly-sized object
         d = np.hypot(xx - self.arena_c[0], yy - self.arena_c[1])

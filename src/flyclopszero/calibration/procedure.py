@@ -349,7 +349,7 @@ class CalibrationEngine:
         """IR backlight on: physical arena edge vs the calibration's arena circle."""
         frames = [self.rig.capture(0.1 if i else 0.4, 1) for i in range(n_frames)]
         img = np.max(np.stack(frames), axis=0)  # max over time removes walking flies
-        res = L.detect_arena_edge(img, guess_center=cal.mask_center_px, polarity=0)
+        res = L.detect_arena_edge(img, guess_center=cal.mask_center_px, polarity=+1, r_expect=cal.mask_radius_px, window_px=40.0)
         if res is None:
             return {"pass": False, "message": "arena edge not found"}
         c, r, pts = res
@@ -360,7 +360,7 @@ class CalibrationEngine:
         return {"pass": ok, "center_offset_mm": off, "radius_diff_mm": dr, "detected_center": c.tolist(), "detected_radius": float(r),
                 "message": f"arena centre {off:.2f} mm from calibration, radius {dr:+.2f} mm"}
 
-    def check_projection(self, tol_rms_mm: float = 0.3, tol_max_mm: float = 0.6) -> dict:
+    def check_projection(self, tol_rms_mm: float = 0.15, tol_max_mm: float = 0.3) -> dict:  # exact AA board: floor ~0.02-0.06 mm
         self.verify()
         v = self.verification.get("active")
         if not v:
@@ -372,10 +372,16 @@ class CalibrationEngine:
         if cal.flatfield is None:
             return {"pass": None, "message": "calibration has no flat-field correction"}
         res = U.UniformityResult(gamma=np.asarray(cal.flatfield_gamma), profile=None, correction=cal.flatfield, target=None,
-                                 mask=U.arena_mask_projector(cal.proj_to_cam, cal.arena_center_px, cal.arena_radius_px))
+                                 mask=U.arena_mask_projector(cal.proj_to_cam, *self._uniformity_circle(cal.mask_center_px, cal.mask_radius_px)))
+        try:  # the glare region excluded when the flat-field was built is excluded here too
+            with h5py.File(cal.source, "r") as f:
+                if "uniformity_glare_mask" in f:
+                    res.glare = f["uniformity_glare_mask"][()].astype(bool)
+        except Exception:
+            pass
         base = self.projector_mode()
         try:
-            U.verify(self.rig, res, cal.proj_to_cam, cal.arena_center_px, cal.arena_radius_px, cal.mm_per_px, n_frames, hdr=self._hdr(base))
+            U.verify(self.rig, res, cal.proj_to_cam, *self._uniformity_circle(cal.mask_center_px, cal.mask_radius_px), cal.mm_per_px, n_frames, hdr=self._hdr(base))
         finally:
             self.rig.set_exposure(base)
         worst = max(m["cv"] for m in res.metrics_after.values())
@@ -446,11 +452,18 @@ class CalibrationEngine:
             self.rig.set_backlight(False)
             self.use_calibration_exposure()
         img = np.max(np.stack(frames), axis=0)
-        guess = self.coating[0] if self.coating is not None else self.cc
-        res = L.detect_arena_edge(img, guess_center=guess, polarity=0)
+        # IR: dark sprayed coating inside, brighter clear band outside -> polarity +1; search
+        # near the last known edge so the band's outer edge (~31 px out) cannot be picked
+        prev = self.coating if self.coating is not None else (self.cc, self.cr)
+        res = L.detect_arena_edge(img, guess_center=prev[0], polarity=+1, r_expect=prev[1], window_px=40.0)
         if res is None:
             raise RuntimeError("coating (IR) edge not found: IR backlight on? camera filter?")
         c, r, pts = res
+        if len(pts) >= 20:  # ellipse = camera tilt / lens anisotropy indicator
+            (ex, ey), (a1, a2), ang = cv2.fitEllipse(pts.astype(np.float32))
+            self.report["coating_ellipse"] = {"axis_ratio": round(float(min(a1, a2) / max(a1, a2)), 5), "angle_deg": round(float(ang), 1)}
+            if min(a1, a2) / max(a1, a2) < 0.995:
+                self.log(f"WARNING coating edge is elliptical (axis ratio {min(a1, a2) / max(a1, a2):.4f}): camera tilted?")
         self.coating = (np.asarray(c, float), float(r))
         if self.machined is None:
             self.cc, self.cr = self.coating[0].copy(), self.coating[1]
@@ -466,6 +479,17 @@ class CalibrationEngine:
         self.projector_mode()
         self.show_white(1)
         self.rim_image = self.rig.capture(0.6, n)
+        if self.coating is not None:
+            # the same coating edge seen in the calibration configuration (polariser, projector lit:
+            # bright coating -> dimmer clear band, polarity -1): any shift between the two filter
+            # configurations moves the mm origin (machined rim, measured here) relative to tracking (IR)
+            res = L.detect_arena_edge(self.rim_image, guess_center=self.coating[0], polarity=-1, r_expect=self.coating[1], window_px=25.0)
+            if res is not None:
+                c, r, pts = res
+                mmpp = self.arena_mm / self.cr
+                dc, dr = float(np.hypot(*(c - self.coating[0])) * mmpp), float((r - self.coating[1]) * mmpp)
+                self.report["coating_filter_check"] = {"centre_shift_mm": round(dc, 3), "radius_diff_mm": round(dr, 3), "edge_points": int(len(pts))}
+                self.log(f"coating edge, projector-lit vs IR: centre shift {dc:.3f} mm, radius {dr:+.3f} mm" + ("  WARNING > 0.1 mm" if max(dc, abs(dr)) > 0.1 else ""))
         return self.rim_image
 
     def rim_strips(self, n_strips: int = 4, band=(-25.0, 75.0), r_zoom: float = 2.5):
@@ -534,7 +558,7 @@ class CalibrationEngine:
         k, th, rad = self._strip_polar(g, u, v)
         return (g["c"][0] + rad * np.cos(th), g["c"][1] + rad * np.sin(th), k)
 
-    def find_rim_marks(self, band=(5.0, 80.0), min_weight: float = 600.0, group_px: float = 35.0, outlier_mm: float = 1.2):
+    def find_rim_marks(self, band=(-12.0, 80.0), min_weight: float = 600.0, group_px: float = 35.0, outlier_mm: float = 1.2):
         """Find the operator's rim marks (dark dots on the machined rim; the dot CENTRE marks
         the edge) in the projector-lit rim image: dark pixels in the annulus ``band`` (camera
         px outside the coating edge), holes/streaks inside a dot closed, fragments within
@@ -548,7 +572,33 @@ class CalibrationEngine:
         yy, xx = np.mgrid[0:H, 0:W]
         d = np.hypot(xx - c[0], yy - c[1])
         ring = (d > r + band[0]) & (d < r + band[1])
-        bg = cv2.medianBlur(np.clip(img, 0, 255).astype(np.uint8), 81).astype(np.float32)
+        # background as a function of radius (median over all angles): the rim is rotationally
+        # symmetric (bright coating -> step -> clear band), so a dot straddling the step is
+        # compared with the right background on both sides of it
+        ri = np.round(d).astype(np.int32)
+        rsel = ring.ravel()
+        rb = ri.ravel()[rsel]
+        vals = img.ravel()[rsel]
+        order = np.argsort(rb, kind="stable")
+        rb, vals = rb[order], vals[order]
+        cuts = np.flatnonzero(np.diff(rb)) + 1
+        med = {int(g[0]): float(np.median(v)) for g, v in zip(np.split(rb, cuts), np.split(vals, cuts))}
+        lut = np.zeros(int(ri.max()) + 2, np.float32)
+        for k, v in med.items():
+            lut[k] = v
+        bg = lut[np.clip(ri, 0, len(lut) - 1)]
+        # x smooth per-angle gain: the off-axis projector makes one side of the rim dimmer;
+        # median ratio in 10 deg bins (dots are ~2 deg wide, so they do not bias it)
+        th = np.arctan2(yy - c[1], xx - c[0])
+        nb = 36
+        tb = ((th + np.pi) / (2 * np.pi) * nb).astype(np.int32) % nb
+        ratio = (img / np.maximum(bg, 1.0)).ravel()[rsel]
+        tbs = tb.ravel()[rsel]
+        gain = np.array([np.median(ratio[tbs == k]) if np.any(tbs == k) else 1.0 for k in range(nb)])
+        gain = np.convolve(np.r_[gain[-1], gain, gain[0]], [0.25, 0.5, 0.25], "valid")  # circular smoothing
+        centres = (np.arange(nb) + 0.5) / nb * 2 * np.pi - np.pi
+        g_px = np.interp(th.ravel(), np.r_[centres[-1] - 2 * np.pi, centres, centres[0] + 2 * np.pi], np.r_[gain[-1], gain, gain[0]]).reshape(th.shape)
+        bg = bg * g_px
         dark = np.where(ring, np.clip(bg - img, 0, None), 0)
         thr = max(15.0, 0.12 * float(np.median(bg[ring])))
         mask = (dark > thr).astype(np.uint8)
@@ -701,9 +751,15 @@ class CalibrationEngine:
         if not v or v["rms_mm"] > max_rms_mm:
             self.log("derived projector arena not adopted: the chosen map did not pass verification")
             return None
-        d = self.projector_circle_from_camera()
+        # the projector circle places calibration patterns, so it must be the COATING edge (the
+        # bootstrap uses the coating too); the machined rim in projector px is kept as metadata
+        d = self.projector_circle_from_camera(circle=self.coating)
         if d is None:
             return None
+        if self.machined is not None:
+            rim = self.projector_circle_from_camera(circle=self.machined)
+            if rim is not None:
+                self.report["projector_rim_circle"] = {"center": np.round(rim[0], 2).tolist(), "radius": round(rim[1], 2)}
         self.operator_projector_circle = (self.pc.copy(), self.pr)
         self.pc, self.pr = np.asarray(d[0], float), float(d[1])
         self.report["projector_arena_final"] = "derived from physical edge through the maps"
@@ -723,7 +779,7 @@ class CalibrationEngine:
             pts.append(np.c_[cc_[0] + r * s * np.cos(th), cc_[1] + r * s * np.sin(th)])
         return np.vstack([p.reshape(-1, 2) for p in pts])
 
-    def run_dense_dots(self, spacing_mm: float = 5.0, dot_px: int = 3) -> dict:
+    def run_dense_dots(self, spacing_mm: float = 5.0, dot_px: int = 3, require_edge_coverage: bool = True, max_edge_gap_deg: float = 10.0) -> dict:
         """Dense registration: ~650 projected dots over the whole arena (to 2.5 mm from the edge),
         each *measured* in the camera (legacy measured 18 and interpolated 198 along ellipses).
         Dots are placed through H_refined and matched to their predicted camera position, so no
@@ -784,15 +840,36 @@ class CalibrationEngine:
             corr = f(cam_pred)
         ok = np.all(np.isfinite(cam), axis=1)
         missing_r = rad[~ok] * self.arena_mm / self.cr
-        self.dense = (proj[ok], cam[ok])
+        candidate = (proj[ok], cam[ok])
         self.dense_image = (img, lit - dark)
         out = {"n_dots": int(len(proj)), "n_detected": int(ok.sum()), "spacing_mm": spacing_mm,
                "missing_radii_mm": np.round(np.sort(missing_r), 1).tolist()[:50],
                "max_radius_mm": float(np.max(np.hypot(*(cam[ok] - self.cc).T)) * self.arena_mm / self.cr) if ok.any() else 0.0}
+        # Edge coverage: the map is only measured where dots were found; beyond the outermost
+        # dots the thin-plate spline extrapolates (losing the outer 10 mm costs ~0.15 mm at the
+        # rim). Require dots near the coating edge in every 30 deg sector.
+        cc_, cr_ = self.coating if self.coating is not None else (self.cc, self.cr)
+        mmpp = self.arena_mm / self.cr
+        dc = cam[ok] - cc_
+        ang = np.degrees(np.arctan2(dc[:, 1], dc[:, 0])) % 360
+        rmm = np.hypot(*dc.T) * mmpp
+        need = cr_ * mmpp - 4.0
+        a_edge = np.sort(ang[rmm >= need])
+        if len(a_edge):
+            d_a = np.diff(np.r_[a_edge, a_edge[0] + 360])
+            gaps = [[round(float(a_edge[i]), 1), round(float(d_a[i]), 1)] for i in np.flatnonzero(d_a > max_edge_gap_deg)]
+        else:
+            gaps = [[0.0, 360.0]]
+        out["edge_gaps_deg"] = gaps  # [start angle, width] of every near-edge gap wider than max_edge_gap_deg
         self.report["dense"] = out
         self.log(f"dense registration: {out['n_detected']}/{out['n_dots']} dots measured (every {spacing_mm:g} mm, out to {out['max_radius_mm']:.1f} mm)")
         if ok.sum() < 0.8 * len(proj):
             self.log("WARNING many dense dots missing: glare / exposure / focus?")
+        if gaps and require_edge_coverage:
+            self.dense = None  # never build a map from an incompletely measured rim
+            raise RuntimeError(f"dense dots missing near the coating edge (beyond {need:.1f} mm): gaps [start, width] deg {gaps} "
+                               f"(> {max_edge_gap_deg:g} deg); glare / exposure / focus there - fix and re-run registration")
+        self.dense = candidate
         return out
 
     def _dense_field(self, smoothing: float):
@@ -804,7 +881,7 @@ class CalibrationEngine:
         f = RBFInterpolator(drawn, obs - drawn, kernel="thin_plate_spline", smoothing=smoothing)
         return lambda q: q + f(q)
 
-    def fit_dense(self, smoothings=(0.0, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0), folds: int = 5) -> dict:
+    def fit_dense(self, smoothings=(0.0, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0), folds: int = 5, _refit: bool = False) -> dict:
         """Choose the TPS smoothing by k-fold cross-validation (error on dots *not* used in the
         fit, in mm), then build the 'dense' map from all dots."""
         from scipy.interpolate import RBFInterpolator
@@ -827,6 +904,20 @@ class CalibrationEngine:
             e = np.concatenate(err)
             cv[sm] = float(np.sqrt(np.mean(e**2)) * mmpp)
         best = min(cv, key=cv.get)
+        # Outliers (a mis-centred dot: glare, dust, a fly) would bend the spline locally:
+        # reject dots whose held-out residual exceeds max(5 robust sigma, 0.05 mm), then refit.
+        e_dot = np.zeros(len(drawn))
+        for k in range(folds):
+            tr, te = fold != k, fold == k
+            fk = RBFInterpolator(drawn[tr], res[tr], kernel="thin_plate_spline", smoothing=best)
+            e_dot[te] = np.linalg.norm(L.apply_h(Hi, drawn[te] + fk(drawn[te])) - cam[te], axis=1)
+        sig = 1.4826 * np.median(np.abs(e_dot - np.median(e_dot)))
+        bad = e_dot > max(5 * sig + np.median(e_dot), 0.05 / mmpp)
+        if bad.any() and not _refit:
+            self.log(f"dense map: {int(bad.sum())} outlier dot(s) rejected (held-out residual up to {e_dot.max() * mmpp:.3f} mm)")
+            self.dense = (drawn[~bad], cam[~bad])
+            self.report["dense_outliers"] = np.round(cam[bad], 1).tolist()
+            return self.fit_dense(smoothings, folds, _refit=True)
         f = RBFInterpolator(drawn, res, kernel="thin_plate_spline", smoothing=best)
         w, h = self.P
         step = 4
@@ -840,6 +931,35 @@ class CalibrationEngine:
         self.report["dense_fit"] = out
         self.log(f"dense map: thin-plate spline (smoothing {best:g}), cross-validated error {cv[best]:.3f} mm on held-out dots")
         return out
+
+    def _invalidate_maps(self) -> None:
+        """Anything derived from a previous registration/map is stale: the save gate must never
+        see an old verification result next to new data."""
+        self.maps = {}
+        self.verification = {}
+        self.verify_detail = {}
+        for k in ("verification_suite", "projector_arena_final", "dense_fit", "dense_outliers", "projector_rim_circle"):
+            self.report.pop(k, None)
+        for a in ("heldout_detail", "multiboard_detail", "radial_detail"):
+            setattr(self, a, None)
+
+    def register(self, legacy_markers: bool = False) -> dict:
+        """Full automatic registration: projector arena estimate (AprilTag + physical coating
+        edge) if not set yet, chessboard -> H_refined, dense dots. The legacy 18 markers only
+        with ``legacy_markers`` (parity/comparison)."""
+        self._invalidate_maps()
+        self.dense = None
+        self.cam_markers = self.proj_markers = None
+        if self.report.get("projector_arena_source") != "manual":
+            self.bootstrap_projector_circle()  # every run: the coating edge may have been re-measured
+        else:
+            self.run_apriltag()
+        if legacy_markers:
+            self.markers_image()
+            self.detect_markers_auto()
+        rms = self.run_chessboard()
+        dense = self.run_dense_dots()
+        return {"H_refined_rms_proj_px": rms, **dense}
 
     def set_markers(self, cam_markers):
         self.proj_markers = L.detail_markers(self.pc, self.marker_frac * self.pr, self.detail)
@@ -865,8 +985,21 @@ class CalibrationEngine:
         raise RuntimeError("chessboard not detected")
 
     # ------------------------------------------------------------------ maps + verification
-    def build_maps(self, interpolation="cubic"):
-        assert self.H_refined is not None and self.cam_markers is not None
+    def build_maps(self, interpolation="cubic", legacy: bool = False):
+        """The ``dense`` map (thin-plate spline through ~650 measured dots) is the calibration.
+        The legacy maps (18 markers: 'distortion' and the residual 'homography') are built only
+        with ``legacy=True`` or when no dense dots exist; they are kept for comparison/parity:
+        on the real rig they are 2-4x less accurate and cover only ~30 % of projector pixels."""
+        assert self.H_refined is not None
+        self._invalidate_maps()
+        if self.dense is not None and len(self.dense[0]) >= 30:
+            self.fit_dense()
+        if not (legacy or "dense" not in self.maps):
+            return
+        if self.cam_markers is None:
+            if "dense" not in self.maps:
+                raise RuntimeError("no dense dots and no legacy markers: run registration")
+            return
         if self.proj_markers is None:
             self.proj_markers = L.detail_markers(self.pc, self.marker_frac * self.pr, self.detail)
         icam = L.interpolate_rings(self.cam_markers, self.detail)
@@ -875,13 +1008,9 @@ class CalibrationEngine:
         self.H_pdc, _ = L.homography(obs, iproj)
         self.interp = (icam, iproj, obs)
         self.report["marker_residual_rms_proj_px"] = float(np.sqrt(np.mean(np.sum((obs - iproj) ** 2, axis=1))))
-        self.maps = {
-            "distortion": L.build_proj_to_cam(self.H_refined, self.P, self.C, "distortion", iproj, obs, interpolation=interpolation),
-            "homography": L.build_proj_to_cam(self.H_refined, self.P, self.C, "homography", H_pdc=self.H_pdc),
-        }
-        self.log(f"maps built (marker residual {self.report['marker_residual_rms_proj_px']:.2f} projector px before correction)")
-        if getattr(self, "dense", None) is not None and len(self.dense[0]) >= 30:
-            self.fit_dense()
+        self.maps["distortion"] = L.build_proj_to_cam(self.H_refined, self.P, self.C, "distortion", iproj, obs, interpolation=interpolation)
+        self.maps["homography"] = L.build_proj_to_cam(self.H_refined, self.P, self.C, "homography", H_pdc=self.H_pdc)
+        self.log(f"legacy maps built (marker residual {self.report['marker_residual_rms_proj_px']:.2f} projector px before correction)")
 
     def verify(self, squares: int = 12):
         assert self.cc is not None
@@ -903,12 +1032,14 @@ class CalibrationEngine:
             v = self.verification[m]
             self.log(f"verification [{m}]: RMS {v['rms_mm']:.3f} mm, max {v['max_mm']:.3f} mm")
         ok = {m: v["rms_px"] for m, v in self.verification.items() if v and m in self.maps and "rms_px" in v}
-        self.method = min(ok, key=ok.get) if ok else "distortion"
+        # dense is the calibration whenever it exists (the chessboard cannot rank maps below its
+        # own ~0.02-0.06 mm floor); the chessboard is a check, not a selector
+        self.method = "dense" if "dense" in self.maps else (min(ok, key=ok.get) if ok else next(iter(self.maps)))
         return self.verification
 
-    def projector_circle_from_camera(self, method: Optional[str] = None, n: int = 180):
-        """Derive the projector-space arena circle from the camera arena circle by inverting the
-        projector->camera map (nearest valid projector pixel), then refine by local linearisation."""
+    def projector_circle_from_camera(self, method: Optional[str] = None, n: int = 180, circle=None):
+        """Map a camera circle (default: the arena circle) into projector space by inverting the
+        projector->camera map (nearest valid projector pixel) and fitting a circle."""
         from scipy.spatial import cKDTree
 
         p2c = self.maps[method or self.method]
@@ -916,7 +1047,8 @@ class CalibrationEngine:
         qy, qx = np.nonzero(ok)
         tree = cKDTree(p2c[ok])
         th = np.linspace(0, 2 * np.pi, n, endpoint=False)
-        cam_pts = np.c_[self.cc[0] + self.cr * np.cos(th), self.cc[1] + self.cr * np.sin(th)]
+        cc_, cr_ = circle if circle is not None else (self.cc, self.cr)
+        cam_pts = np.c_[cc_[0] + cr_ * np.cos(th), cc_[1] + cr_ * np.sin(th)]
         dist, idx = tree.query(cam_pts)
         good = dist < 3.0  # camera px; points outside the calibrated region are skipped
         proj = np.c_[qx[idx], qy[idx]].astype(float)[good]
@@ -949,7 +1081,9 @@ class CalibrationEngine:
         inner = (cr_ - np.hypot(*(np.asarray(cc_) - self.cc))) / s  # mm: coating's closest approach
         rings = [{"label": f"{k:g}", "center": np.asarray(self.cc, float), "r": k * s, "measure": True}
                  for k in np.arange(ring_mm, inner - 0.6 * ring_mm + 1e-6, ring_mm)]
-        rings.append({"label": "coating", "center": np.asarray(cc_, float), "r": float(cr_), "measure": True})
+        # A ring ON the coating edge is censored (an outward error moves it off the coating,
+        # where it is invisible): measure a ring 1 mm inside the coating edge instead.
+        rings.append({"label": "edge-1mm", "center": np.asarray(cc_, float), "r": float(cr_ - 1.0 * s), "measure": True})
         if self.machined is not None and abs(self.machined[1] - cr_) > 0.3 * s:
             rings.append({"label": "machined", "center": np.asarray(self.machined[0], float), "r": float(self.machined[1]), "measure": False})
         return rings, inner
@@ -973,7 +1107,8 @@ class CalibrationEngine:
         return img
 
     def radial_grid_check(self, method: Optional[str] = None, ring_mm: float = 5.0, spoke_deg: float = 30.0,
-                          ray_step_deg: float = 2.0, with_arena: bool = True, tol_rms_mm: float = 0.3, tol_p95_mm: float = 0.5) -> dict:
+                          ray_step_deg: float = 2.0, with_arena: bool = True, tol_rms_mm: float = 0.15, tol_p95_mm: float = 0.3,
+                          tol_edge_mm: float = 0.15) -> dict:
         """Project a radial mm grid *through the calibration* and measure, across the whole
         arena out to the boundary, where every ring and spoke actually lands:
 
@@ -1018,12 +1153,18 @@ class CalibrationEngine:
             rr = np.arange(0.5 * ring_mm * s, r_end, 0.25)
             xs, ys = self.cc[0] + rr * u[0], self.cc[1] + rr * u[1]
             prof = cv2.remap(d, xs.astype(np.float32)[None], ys.astype(np.float32)[None], cv2.INTER_LINEAR)[0]
+            along = []
+            for rg in rings:  # where each drawn ring crosses this ray: |cc + t u - c| = r
+                dv = self.cc - rg["center"]
+                b = float(u @ dv)
+                along.append(-b + np.sqrt(max(b * b - (dv @ dv - rg["r"] ** 2), 0.0)))
             for i in meas:
                 rg = rings[i]
-                dv = self.cc - rg["center"]  # ray/circle intersection: |cc + t u - c| = r
-                b = float(u @ dv)
-                rp = -b + np.sqrt(max(b * b - (dv @ dv - rg["r"] ** 2), 0.0))
-                sel = np.abs(rr - rp) <= half
+                rp = along[i]
+                # never let the window reach another drawn ring (e.g. the unmeasured rim ring)
+                others = [abs(along[j] - rp) for j in range(len(rings)) if j != i]
+                hw = min(half, 0.45 * min(others)) if others else half
+                sel = np.abs(rr - rp) <= hw
                 if sel.sum() < 5:
                     continue
                 v = prof[sel]
@@ -1035,7 +1176,7 @@ class CalibrationEngine:
                 r_found = float((rr[sel][wsel] * v[wsel]).sum() / v[wsel].sum())
                 rad.append((i, th, (r_found - rp) * mmpp, self.cc[0] + rp * u[0], self.cc[1] + rp * u[1], r_found))
         tan = []  # (radius_mm, spoke, err_mm)
-        conc = [rings[i]["r"] / s for i in meas if rings[i]["label"] not in ("coating", "machined")]
+        conc = [rings[i]["r"] / s for i in meas if rings[i]["label"] not in ("edge-1mm", "machined")]
         for rk in np.asarray(conc[:-1]) + ring_mm / 2 if len(conc) > 1 else []:
             rp = rk * s
             for sp in spokes:
@@ -1053,7 +1194,7 @@ class CalibrationEngine:
         R = np.array(rad)
         T = np.array(tan) if tan else np.zeros((0, 3))
         allerr = np.abs(np.r_[R[:, 2], T[:, 2]])
-        ci = next(i for i, rg in enumerate(rings) if rg["label"] == "coating")
+        ci = next(i for i, rg in enumerate(rings) if rg["label"] == "edge-1mm")
         edge = R[R[:, 0] == ci]
         per_ring = {rings[i]["label"]: float(np.sqrt(np.mean(R[R[:, 0] == i, 2] ** 2))) for i in meas if (R[:, 0] == i).any()}
         out = {
@@ -1068,9 +1209,12 @@ class CalibrationEngine:
         }
         rms_all = float(np.sqrt(np.mean(allerr**2)))
         out["rms_mm"] = rms_all
-        out["pass"] = bool(rms_all <= tol_rms_mm and out["p95_mm"] <= tol_p95_mm)
+        edge_ok = len(edge) >= 30 and abs(out["boundary_mean_mm"]) <= tol_edge_mm
+        out["edge_ring_ok"] = bool(edge_ok)
+        out["pass"] = bool(rms_all <= tol_rms_mm and out["p95_mm"] <= tol_p95_mm and edge_ok)
         out["message"] = (f"radial grid: RMS {rms_all:.3f} mm (rings {out['radial_rms_mm']:.3f}, spokes {out['tangential_rms_mm'] or 0:.3f}), "
-                          f"p95 {out['p95_mm']:.3f} mm, coating-edge ring {out['boundary_mean_mm'] or 0:+.3f} mm vs IR edge; "
+                          f"p95 {out['p95_mm']:.3f} mm, ring 1 mm inside the coating edge "
+                          + (f"{out['boundary_mean_mm']:+.3f} mm (n={len(edge)})" if len(edge) else "NOT MEASURED (lines too faint: projector focus / exposure?)") + "; "
                           f"{len(R) + len(T)} samples")
         self.radial_detail = (grid, lit, arena, R, T)
         self.verification[f"radial_{m}"] = {k: v for k, v in out.items() if k != "per_ring_rms_mm"}
@@ -1097,13 +1241,257 @@ class CalibrationEngine:
             cv2.arrowedLine(vis, (int(x), int(y)), (int(tip[0]), int(tip[1])), col, 2, tipLength=0.3)
         return np.ascontiguousarray(vis)
 
+    # ------------------------------------------------------------------ independent verification
+    def _project_camera_pattern(self, img_cam: np.ndarray, p2c: np.ndarray, n: int = 6):
+        """Show a camera-space pattern through ``p2c`` exactly as the renderer would, return the
+        dark-subtracted capture (projector mode)."""
+        self.projector_mode()
+        self.rig.show(np.zeros((self.P[1], self.P[0], 3), np.uint8))
+        dark = self.rig.capture(0.4, 4)
+        self.rig.show(np.repeat(L.warp_to_projector(img_cam, p2c)[..., None], 3, 2))
+        return np.clip(self.rig.capture(0.5, n) - dark, 0, None)
+
+    def heldout_check(self, method: Optional[str] = None, spacing_mm: float = 5.0, dot_mm: float = 0.6,
+                      tol_rms_mm: float = 0.1, tol_p95_mm: float = 0.2, tol_max_mm: float = 0.3) -> dict:
+        """Independent accuracy map: a dot lattice offset by half a spacing (radially and
+        angularly) from the fitted dots, out to 1 mm inside the coating edge, drawn in CAMERA
+        space and projected through the map (the runtime path). Each dot's measured centroid vs
+        where it was meant to be = the error a stimulus has there. Never used in any fit."""
+        m = method or self.method
+        p2c = self.maps[m]
+        s = self.cr / self.arena_mm
+        mmpp = 1 / s
+        cc_, cr_ = self.coating if self.coating is not None else (self.cc, self.cr)
+        r_max = cr_ / s - 1.0 - dot_mm
+        tg = []
+        radii = list(np.arange(spacing_mm / 2, r_max + 1e-6, spacing_mm))
+        if r_max - radii[-1] > 0.4 * spacing_mm:
+            radii.append(r_max)  # always test right up to the edge of the usable area
+        tree = None
+        if self.dense is not None:
+            from scipy.spatial import cKDTree
+
+            tree = cKDTree(self.dense[1])
+        for k, r in enumerate(radii):
+            n = max(6, int(round(2 * np.pi * r / spacing_mm)))
+            phases = [(0.5 + 0.25 * (k % 2))] if tree is None else np.linspace(0, 1, 16, endpoint=False)
+            best, best_d = None, -1.0
+            for ph in phases:  # choose the angular phase that keeps the ring farthest from fitted dots
+                th = np.linspace(0, 2 * np.pi, n, endpoint=False) + ph * 2 * np.pi / n
+                ring = np.c_[cc_[0] + r * s * np.cos(th), cc_[1] + r * s * np.sin(th)]
+                dmin = float(np.min(tree.query(ring)[0])) if tree is not None else 0.0
+                if dmin > best_d:
+                    best, best_d = ring, dmin
+            tg.append(best)
+        tg = np.vstack(tg)
+        if self.dense is not None:  # keep only targets >= 1.5 mm from every fitted dot (truly held out)
+            from scipy.spatial import cKDTree
+
+            dmin, _ = cKDTree(self.dense[1]).query(tg)
+            tg = tg[dmin * mmpp >= 1.5]
+        w, h = self.C
+        F = 16
+        img = np.zeros((h, w), np.uint8)
+        for x, y in tg:
+            cv2.circle(img, (int(round(x * F)), int(round(y * F))), int(round(dot_mm * s * F)), 255, -1, cv2.LINE_AA, 4)
+        lit = self._project_camera_pattern(img, p2c)
+        d = cv2.GaussianBlur(lit.astype(np.float32), (0, 0), 1.0)
+        win = int(np.ceil(1.6 * dot_mm * s)) + 2
+        thr = max(10.0, 0.25 * np.percentile(d, 99.9))
+        found = np.full_like(tg, np.nan)
+        H, W = d.shape
+        for i, (x, y) in enumerate(tg):
+            px, py = x, y
+            for _ in range(3):
+                x0, x1, y0, y1 = int(max(0, px - win)), int(min(W, px + win + 1)), int(max(0, py - win)), int(min(H, py + win + 1))
+                patch = d[y0:y1, x0:x1]
+                if patch.size == 0 or patch.max() < thr:
+                    px = np.nan
+                    break
+                wgt = np.clip(patch - 0.3 * patch.max(), 0, None)
+                yy, xx = np.mgrid[y0:y1, x0:x1]
+                px, py = (xx * wgt).sum() / wgt.sum(), (yy * wgt).sum() / wgt.sum()
+            if np.isfinite(px) and np.hypot(px - x, py - y) < 0.45 * spacing_mm * s:
+                found[i] = (px, py)
+        ok = np.all(np.isfinite(found), axis=1)  # a dot not found near its target is a FAILURE, not an exclusion
+        if ok.sum() < 10:
+            return {"pass": False, "message": "held-out lattice not visible (filters / exposure?)"}
+        e = (found[ok] - tg[ok]) * mmpp
+        en = np.hypot(*e.T)
+        rr = np.hypot(*(tg[ok] - cc_).T) * mmpp
+        bands = {}
+        for lo in range(0, int(r_max) + 10, 10):
+            sel = (rr >= lo) & (rr < lo + 10)
+            if sel.any():
+                bands[f"{lo}-{lo + 10}"] = round(float(np.sqrt(np.mean(en[sel] ** 2))), 4)
+        worst = int(np.argmax(en))
+        wv = (tg[ok][worst] - cc_) * mmpp
+        out = {"method": m, "n": int(ok.sum()), "n_targets": int(len(tg)), "n_missing": int((~ok).sum()), "rms_mm": float(np.sqrt(np.mean(en**2))),
+               "worst_at_mm": [round(float(wv[0]), 1), round(float(wv[1]), 1)],
+               "p95_mm": float(np.percentile(en, 95)), "max_mm": float(en.max()), "mean_vector_mm": np.round(e.mean(0), 4).tolist(),
+               "outer_radius_mm": float(rr.max()), "rms_by_radius_mm": bands}
+        # a fly or a dust speck can spoil a dot or two: allow <= 1 % of dots missing or over the max
+        # gate (reported), but not more
+        over = en > tol_max_mm
+        out["n_over_max"] = int(over.sum())
+        if over.any():
+            out["over_max_at_mm"] = [[round(float(v[0]), 1), round(float(v[1]), 1)] for v in (tg[ok][over] - cc_) * mmpp][:10]
+        out["pass"] = bool(out["rms_mm"] <= tol_rms_mm and out["p95_mm"] <= tol_p95_mm
+                           and out["n_missing"] + out["n_over_max"] <= max(1, int(0.01 * len(tg))))
+        out["message"] = (f"held-out lattice: RMS {out['rms_mm']:.3f} mm, p95 {out['p95_mm']:.3f}, max {out['max_mm']:.3f} mm at "
+                          f"({out['worst_at_mm'][0]:+.1f}, {out['worst_at_mm'][1]:+.1f}) mm ({out['n']}/{len(tg)} dots, {out['n_missing']} missing, "
+                          f"out to {out['outer_radius_mm']:.1f} mm; mean shift {out['mean_vector_mm']} mm)")
+        self.heldout_detail = (tg[ok], found[ok], lit)
+        self.verification[f"heldout_{m}"] = {k: v for k, v in out.items() if k != "rms_by_radius_mm"}
+        self.log(out["message"])
+        return out
+
+    def heldout_image(self, scale: float = 50.0) -> Optional[np.ndarray]:
+        """Captured lattice with error vectors (x ``scale``): yellow < 0.05 mm, red above."""
+        if getattr(self, "heldout_detail", None) is None:
+            return None
+        tg, found, lit = self.heldout_detail
+        v = np.clip(lit * (255.0 / max(np.percentile(lit, 99.5), 1.0)), 0, 255).astype(np.uint8)
+        vis = cv2.cvtColor(v, cv2.COLOR_GRAY2RGB)
+        mmpp = self.arena_mm / self.cr
+        for t, f in zip(tg, found):
+            err = np.hypot(*(f - t)) * mmpp
+            tip = t + (f - t) * scale
+            cv2.arrowedLine(vis, tuple(int(c) for c in t), tuple(int(c) for c in tip), (255, 255, 0) if err < 0.05 else (255, 60, 60), 2, tipLength=0.3)
+        return vis
+
+    def multiboard_check(self, method: Optional[str] = None, tol_rms_mm: float = 0.15, tol_max_mm: float = 0.3) -> dict:
+        """Chessboards at several scales and positions, centre to the coating edge, drawn
+        anti-aliased in camera space with exact corners and projected through the map; each
+        board is detected in its own crop. Corner features are independent of the dot
+        centroids used for fitting (floor ~0.02-0.06 mm, so a check, not a fit)."""
+        m = method or self.method
+        p2c = self.maps[m]
+        s = self.cr / self.arena_mm
+        mmpp = 1 / s
+        cc_, cr_ = self.coating if self.coating is not None else (self.cc, self.cr)
+        edge_mm = cr_ / s
+        # (x_mm, y_mm, n_squares, square_mm) relative to the coating centre; boards + borders
+        # never touch: centre +-20 mm, middle ring 30-54 mm, outer ring edge-15.5 .. edge-3.5 mm
+        boards = [(0.0, 0.0, 6, 5.0)]
+        for k in range(6):
+            a = 2 * np.pi * k / 6 + np.pi / 6
+            boards.append((42 * np.cos(a), 42 * np.sin(a), 6, 3.0))
+        r_out = edge_mm - 9.5
+        for k in range(12):
+            a = 2 * np.pi * k / 12
+            boards.append((r_out * np.cos(a), r_out * np.sin(a), 4, 2.0))
+        w, h = self.C
+        img = np.zeros((h, w), np.uint8)
+        expect = []
+        for bx, by, n, sq in boards:
+            sqp = sq * s
+            x0, y0 = cc_[0] + bx * s - n * sqp / 2, cc_[1] + by * s - n * sqp / 2
+            img, ex = L.aa_chessboard((w, h), x0, y0, sqp, n, border=1.0, img=img)
+            expect.append((ex, x0, y0, n, sqp))
+        lit = self._project_camera_pattern(img, p2c)
+        g = np.clip(lit * (255.0 / max(np.percentile(lit, 99.5), 1.0)), 0, 255).astype(np.uint8)
+        per, errs, found_all = [], [], []
+        for (bx, by, n, sq), (ex, x0, y0, nn, sqp) in zip(boards, expect):
+            pad = 1.6 * sqp
+            X0, Y0 = int(max(0, x0 - pad)), int(max(0, y0 - pad))
+            X1, Y1 = int(min(w, x0 + n * sqp + pad)), int(min(h, y0 + n * sqp + pad))
+            crop = g[Y0:Y1, X0:X1]
+            ok, c = cv2.findChessboardCorners(crop, (n - 1, n - 1), cv2.CALIB_CB_ADAPTIVE_THRESH)
+            if not ok:
+                per.append({"x_mm": round(bx, 1), "y_mm": round(by, 1), "squares": n, "found": False})
+                continue
+            c = cv2.cornerSubPix(crop, c, (max(3, int(sqp / 3)), max(3, int(sqp / 3))), (-1, -1),
+                                 (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.001)).reshape(-1, 2) + (X0, Y0)
+            c = L.align_corner_order(ex, c, n)
+            e = np.linalg.norm(c - ex, axis=1) * mmpp
+            if np.median(e) > 0.5 * sq:  # grid matched one square off (defocus): a detection failure, not a map error
+                per.append({"x_mm": round(bx, 1), "y_mm": round(by, 1), "squares": n, "found": False, "mismatched": True})
+                continue
+            errs.append(e)
+            found_all.append((ex, c))
+            per.append({"x_mm": round(bx, 1), "y_mm": round(by, 1), "squares": n, "square_mm": sq, "found": True,
+                        "rms_mm": round(float(np.sqrt(np.mean(e**2))), 4), "max_mm": round(float(e.max()), 4)})
+        if not errs:
+            return {"pass": False, "message": "no chessboard detected", "boards": per}
+        E = np.concatenate(errs)
+        nf = sum(p["found"] for p in per)
+        out = {"method": m, "boards_found": nf, "boards": per, "rms_mm": float(np.sqrt(np.mean(E**2))),
+               "p95_mm": float(np.percentile(E, 95)), "max_mm": float(E.max()), "n_corners": int(len(E))}
+        # small boards (2 mm squares) pick up defocus bias of a few 0.1 mm: gate per-board medians,
+        # not the single worst corner (the held-out lattice is the pass/fail map check)
+        worst_board = max(float(np.median(e)) for e in errs)
+        out["worst_board_median_mm"] = worst_board
+        out["pass"] = bool(out["rms_mm"] <= tol_rms_mm and worst_board <= tol_max_mm and nf >= len(boards) - 1)
+        out["message"] = (f"multi-scale chessboards: {nf}/{len(boards)} boards, {len(E)} corners, RMS {out['rms_mm']:.3f} mm, "
+                          f"p95 {out['p95_mm']:.3f}, max {out['max_mm']:.3f} mm")
+        self.multiboard_detail = (found_all, lit)
+        self.verification[f"multiboard_{m}"] = {k: v for k, v in out.items() if k != "boards"}
+        self.log(out["message"])
+        return out
+
+    def multiboard_image(self, scale: float = 50.0) -> Optional[np.ndarray]:
+        if getattr(self, "multiboard_detail", None) is None:
+            return None
+        found_all, lit = self.multiboard_detail
+        v = np.clip(lit * (255.0 / max(np.percentile(lit, 99.5), 1.0)), 0, 255).astype(np.uint8)
+        vis = cv2.cvtColor(v, cv2.COLOR_GRAY2RGB)
+        mmpp = self.arena_mm / self.cr
+        for ex, c in found_all:
+            for t, f in zip(ex, c):
+                err = np.hypot(*(f - t)) * mmpp
+                tip = t + (f - t) * scale
+                cv2.arrowedLine(vis, tuple(int(q) for q in t), tuple(int(q) for q in tip), (0, 255, 0) if err < 0.05 else (255, 60, 60), 2, tipLength=0.3)
+        return vis
+
+    def verify_all(self) -> dict:
+        """Verification suite for the chosen map: held-out dot lattice (pass/fail: complete error
+        map to 1 mm inside the coating edge), radial grid (independent line features + visual
+        overlay on the IR arena), multi-scale chessboards (corner features, centre to edge) and
+        the centred chessboard."""
+        out = {"chessboard": self.verification.get(self.method), "heldout": self.heldout_check(),
+               "radial": self.radial_grid_check(), "multiboard": self.multiboard_check()}
+        # pass/fail = the map everywhere (held-out lattice) + the edge ring / line features (radial).
+        # The chessboards are a secondary check: small boards pick up defocus bias in corner
+        # detection that is not map error, so they warn instead of failing.
+        out["pass"] = bool(out["heldout"].get("pass") and out["radial"].get("pass"))
+        if not out["multiboard"].get("pass"):
+            self.log("WARNING multi-scale chessboards outside tolerance (map passed): check projector focus")
+        self.report["verification_suite"] = {k: ({kk: vv for kk, vv in v.items() if kk not in ("boards", "per_ring_rms_mm")} if isinstance(v, dict) else v)
+                                             for k, v in out.items()}
+        return out
+
     # ------------------------------------------------------------------ uniformity
+    def glare_capture(self, label: str) -> None:
+        """White field (projector-space profile) at the current camera-polariser angle, for the
+        two-angle glare map (``A`` then ``B`` after rotating the camera polariser ~20-30 deg)."""
+        base = self.projector_mode()
+        p2c = self.maps[self.method]
+        uc, ur = self._uniformity_circle()
+        mask = U.arena_mask_projector(p2c, uc, ur)
+        cap = U.FieldCapture(self.rig, 10, 0.4, self._hdr(base))
+        try:
+            f = cap.field(U.field_image(self.P, 1, 1.0), f"glare {label}")  # green: where glare was strongest
+        finally:
+            self.rig.set_exposure(base)
+        self._glare_caps = getattr(self, "_glare_caps", {})
+        self._glare_caps[label] = U.to_projector(f, p2c)
+        self._glare_mask_proj = mask
+        if {"A", "B"} <= set(self._glare_caps):
+            pxmm = np.sqrt(mask.sum() / np.pi) / (0.95 * ur * self.arena_mm / self.cr)
+            self.glare_mask = U.glare_from_polariser_pair(self._glare_caps["A"], self._glare_caps["B"], mask, pxmm)
+            frac = 100 * self.glare_mask.sum() / mask.sum()
+            self.report["glare_two_angle_pct"] = round(float(frac), 2)
+            self.log(f"glare map (two polariser angles): {frac:.2f}% of the arena changes with the angle -> excluded from the flat-field")
+
     def measure_uniformity(self, levels=(0.25, 0.5, 0.75, 1.0), n_frames=20, smooth_mm=3.0, target_percentile=2.0, progress=None):
         p2c = self.maps[self.method]
         base = self.projector_mode()
         try:
-            self.uniformity = U.measure(self.rig, p2c, self.cc, self.cr, self.arena_mm / self.cr, levels, n_frames, smooth_mm=smooth_mm,
-                                        target_percentile=target_percentile, progress=progress, hdr=self._hdr(base))
+            uc, ur = self._uniformity_circle()
+            self.uniformity = U.measure(self.rig, p2c, uc, ur, self.arena_mm / self.cr, levels, n_frames, smooth_mm=smooth_mm,
+                                        target_percentile=target_percentile, progress=progress, hdr=self._hdr(base),
+                                        glare_mask=getattr(self, "glare_mask", None))
         finally:
             self.rig.set_exposure(base)
         for c, m in self.uniformity.metrics_before.items():
@@ -1113,24 +1501,38 @@ class CalibrationEngine:
     def verify_uniformity(self, n_frames=20, progress=None):
         base = self.projector_mode()
         try:
-            U.verify(self.rig, self.uniformity, self.maps[self.method], self.cc, self.cr, self.arena_mm / self.cr, n_frames, progress=progress, hdr=self._hdr(base))
+            uc, ur = self._uniformity_circle()
+            U.verify(self.rig, self.uniformity, self.maps[self.method], uc, ur, self.arena_mm / self.cr, n_frames, progress=progress, hdr=self._hdr(base))
         finally:
             self.rig.set_exposure(base)
         for c, m in self.uniformity.metrics_after.items():
             self.log(f"corrected {c}: CV {100 * m['cv']:.1f}%  min/max {m['min_over_max']:.2f}")
         return self.uniformity
 
+    def _uniformity_circle(self, center=None, radius=None):
+        """Camera circle for the uniformity analysis, expressed so that uniformity's fixed
+        0.95 x radius mask ends 1.5 mm inside the COATING edge (where stimuli are shown)."""
+        c, r = (center, radius) if center is not None else (self.coating if self.coating is not None else (self.cc, self.cr))
+        s = self.cr / self.arena_mm
+        return np.asarray(c, float), float((r - 1.5 * s) / 0.95)
+
     def _hdr(self, base_us: float) -> dict:
         """Exposure sweep settings for photometric captures: each field gets the longest
         whole-frame exposure that keeps the arena's p99.9 below ``sat_level``."""
+        uc, ur = self._uniformity_circle()
         return {"frame_us": self.frame_us, "base_us": float(base_us), "n_max": 8, "sat_level": 225.0,
-                "cam_center": np.asarray(self.cc, float), "cam_radius": float(self.cr), "log": self.log}
+                "cam_center": uc, "cam_radius": ur, "log": self.log}
 
     # ------------------------------------------------------------------ save
-    def save(self, out: Optional[str] = None, activate: bool = False, notes: str = "", root: str = ".", simulated: bool = False) -> str:
+    def save(self, out: Optional[str] = None, activate: bool = False, notes: str = "", root: str = ".", simulated: bool = False,
+             force_activate: bool = False) -> str:
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         out = out or os.path.join(root, "calibrations", f"calibration_{stamp}{'_sim' if simulated else ''}.h5")
         self.require_roi("saving")
+        verified = bool((self.report.get("verification_suite") or {}).get("pass"))
+        if activate and not simulated and not verified and not force_activate:
+            raise RuntimeError("not activated: the verification suite did not pass (or was not run). Save without "
+                               "activating, or tick 'activate anyway'")
         if self.cc is None or np.hypot(*(np.asarray(self.cc) - np.array(self.C) / 2)) > 0.25 * min(self.C):
             raise RuntimeError(f"camera arena centre {self.cc} is implausible for a {self.C} image; redo the camera arena step")
         uni = self.uniformity if self.use_flatfield else None
@@ -1174,11 +1576,14 @@ class CalibrationEngine:
             attrs["uniformity_before"] = str(self.uniformity.metrics_before)
             attrs["uniformity_after"] = str(self.uniformity.metrics_after)
             attrs["uniformity_response"] = str(self.uniformity.response)
+        attrs = {k: v for k, v in attrs.items() if v is not None}  # e.g. legacy H_pdc when the legacy maps were not built
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         save_calibration(out, cal, attrs)
         with h5py.File(out, "a") as f:
-            f["camera_markers"] = self.cam_markers
-            f["projector_markers"] = self.proj_markers
+            if self.cam_markers is not None:  # legacy 18 markers: only when that comparison was run
+                f["camera_markers"] = self.cam_markers
+            if self.proj_markers is not None:
+                f["projector_markers"] = self.proj_markers
             if self.dense is not None:
                 f["dense_projector_dots"], f["dense_camera_dots"] = self.dense
             if self.machined_points is not None:
@@ -1189,6 +1594,8 @@ class CalibrationEngine:
                 f.create_dataset(f"proj_to_cam_{m}", data=p2c, compression="gzip", compression_opts=4)
             if self.uniformity is not None:
                 f.create_dataset("uniformity_profile", data=self.uniformity.profile.astype(np.float32), compression="gzip", compression_opts=4)
+                if getattr(self.uniformity, "glare", None) is not None:
+                    f.create_dataset("uniformity_glare_mask", data=self.uniformity.glare.astype(np.uint8), compression="gzip", compression_opts=4)
         hist = os.path.join(root, "calibrations", "history")
         os.makedirs(hist, exist_ok=True)
         shutil.copy(out, os.path.join(hist, os.path.basename(out)))
@@ -1207,12 +1614,23 @@ class CalibrationEngine:
         self.log(f"saved {out}")
         return out
 
-    def save_edges(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".", note: str = "") -> str:
+    def save_edges(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".", note: str = "",
+                   force_activate: bool = False) -> str:
         """Edges-only update of an existing calibration: copy ``src`` and replace its arena
         circle by the measured machined rim and its mask/arena-check circle by the coating
         edge. The maps are untouched (they do not depend on either circle)."""
         if self.coating is None:
             raise RuntimeError("coating edge not measured")
+        with h5py.File(src, "r") as f0:
+            oc, orr = np.asarray(f0.attrs["arena_center_px"]), float(f0.attrs["arena_radius_px"])
+            ocoat = (np.asarray(f0.attrs["coating_center_px"]), float(f0.attrs["coating_radius_px"])) if "coating_radius_px" in f0.attrs else (oc, orr)
+            roi_ok = ("camera_offset_x" not in f0.attrs) or (int(f0.attrs["camera_offset_x"]), int(f0.attrs["camera_offset_y"])) == (
+                int(self.cam_cfg.get("offset_x", 0)), int(self.cam_cfg.get("offset_y", 0)))
+        mmpp0 = self.arena_mm / orr
+        moved = max(np.hypot(*(np.asarray(self.coating[0]) - ocoat[0])) * mmpp0, abs(self.coating[1] - ocoat[1]) * mmpp0)
+        if activate and not force_activate and (not roi_ok or moved > 1.0):
+            raise RuntimeError(f"not activated: {'camera ROI differs from the calibration; ' if not roi_ok else ''}"
+                               f"coating edge moved {moved:.2f} mm vs the calibration (> 1 mm: re-run the full calibration)")
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         base = os.path.splitext(os.path.basename(src))[0]
         out = out or os.path.join(root, "calibrations", f"{base}_edges_{stamp}.h5")

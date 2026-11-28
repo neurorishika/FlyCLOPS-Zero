@@ -30,7 +30,9 @@ in vec2 in_mm;
 in vec4 in_color;
 out vec4 v_color;
 void main() {
-    vec2 px = in_mm * px_per_mm + center_px;        // camera pixel coords (x right, y down)
+    // center_px already includes the +0.5 that turns OpenCV pixel-centre coordinates (pixel i
+    // centred at i) into GL edge coordinates (pixel i spans [i, i+1)); see WARP_FS.
+    vec2 px = in_mm * px_per_mm + center_px;        // canvas coords (x right, y down)
     vec2 ndc = px / canvas_px * 2.0 - 1.0;          // texture row 0 == camera row 0
     gl_Position = vec4(ndc, 0.0, 1.0);
     v_color = in_color;
@@ -56,7 +58,6 @@ WARP_FS = """
 uniform sampler2D canvas;
 uniform sampler2D p2c;          // RG32F, row 0 = projector top row
 uniform vec2 cam_px;            // full-res camera size the map refers to
-uniform float canvas_scale;     // canvas px per camera px
 uniform int proj_h;
 uniform vec3 gain;
 uniform int use_mask;
@@ -74,7 +75,9 @@ void main() {
     if (use_mask == 1 && distance(cam, mask_center_px) > mask_radius_px) {
         f_color = vec4(outside_color, 1.0); return;
     }
-    vec2 uv = (cam * canvas_scale + 0.5) / (cam_px * canvas_scale);
+    // cam is an OpenCV camera coordinate (pixel centre = integer); the scene was drawn at
+    // canvas edge coordinate (cam + 0.5) * canvas_scale, so sample exactly there.
+    vec2 uv = (cam + 0.5) / cam_px;
     vec3 c = clamp(texture(canvas, uv).rgb * gain, 0.0, 1.0);
     if (use_flat == 1) {
         vec3 g = texelFetch(flatfield_tex, q, 0).rgb;
@@ -135,7 +138,7 @@ class GLRenderer:
         self.canvas_fbo = ctx.framebuffer(color_attachments=[self.canvas_tex])
 
         self.scene_prog = ctx.program(vertex_shader=SCENE_VS, fragment_shader=SCENE_FS)
-        self.scene_prog["center_px"].value = tuple(cal.arena_center_px * canvas_scale)
+        self.scene_prog["center_px"].value = tuple((np.asarray(cal.arena_center_px) + 0.5) * canvas_scale)
         self.scene_prog["px_per_mm"].value = cal.px_per_mm * canvas_scale
         self.scene_prog["canvas_px"].value = self.canvas_size
         self._vbo_cap = 0
@@ -153,7 +156,6 @@ class GLRenderer:
         self.warp_prog["canvas"].value = 0
         self.warp_prog["p2c"].value = 1
         self.warp_prog["cam_px"].value = (float(cw), float(ch))
-        self.warp_prog["canvas_scale"].value = self.canvas_scale
         self.warp_prog["proj_h"].value = ph
         self.warp_prog["use_mask"].value = int(mask_arena)
         # clip to the calibrated (sprayed) surface, not the machined rim

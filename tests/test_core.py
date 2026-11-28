@@ -129,3 +129,53 @@ def test_set_dotted():
     set_dotted(cfg, "display.gain", "[1, 0.9, 1]")
     assert cfg["experiment"]["segments"][0]["duration_s"] == 960
     assert cfg["experiment"]["trail"]["radius"] == 45 and cfg["display"]["gain"] == [1, 0.9, 1]
+
+
+def test_gl_renderer_matches_cpu_reference():
+    """The GPU path (scene -> camera-space canvas -> proj_to_cam warp) must put a stimulus
+    exactly where the CPU reference (draw in camera px, cv2.remap through the map) puts it:
+    guards against half-pixel convention errors between the two shaders."""
+    import cv2
+    import pytest
+
+    moderngl = pytest.importorskip("moderngl")
+    try:
+        ctx = moderngl.create_standalone_context(require=330)
+    except Exception as e:  # no GL on this machine
+        pytest.skip(f"no standalone GL context: {e}")
+    from flyclopszero.calibration.model import Calibration
+    from flyclopszero.projection.gl_renderer import GLRenderer, offscreen_projector, read_fbo
+    from flyclopszero.stimulus.scene import Scene
+
+    cw = ch = 512
+    pw, ph = 400, 300
+    # a non-trivial map: rotation + scale + offset (projector px -> camera px)
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    a = np.deg2rad(7.0)
+    cx = 256 + 1.13 * (np.cos(a) * (xx - 200) - np.sin(a) * (yy - 150)) + 0.3
+    cy = 256 + 1.13 * (np.sin(a) * (xx - 200) + np.cos(a) * (yy - 150)) - 0.2
+    p2c = np.dstack([cx, cy]).astype(np.float32)
+    cal = Calibration(camera_size=(cw, ch), projector_size=(pw, ph), arena_center_px=np.array([255.3, 257.1]),
+                      arena_radius_px=200.0, arena_radius_mm=75.0, proj_to_cam=p2c)
+    for scale in (0.5, 1.0):
+        r = GLRenderer(ctx, cal, canvas_scale=scale, msaa=8, thumb_size=None, mask_arena=False, flatfield=False)
+        centre_mm = np.array([12.3, -7.9])
+        r.set_vertices(Scene().disk(tuple(centre_mm), 9.0, (1, 1, 1)).vertices())
+        r.render_canvas()
+        fbo = offscreen_projector(ctx, (pw, ph))
+        r.render_projector(fbo)
+        gpu = read_fbo(fbo, (pw, ph))[..., 0].astype(np.float32)
+        # CPU reference at 8x supersampling in camera px (OpenCV pixel-centre convention)
+        c_px = cal.mm_to_px(centre_mm)
+        S = 8
+        big = np.zeros((ch * S, cw * S), np.uint8)
+        cv2.circle(big, tuple(int(round((v + 0.5) * S * 16 - 0.5 * 16)) for v in c_px), int(round(9.0 * cal.px_per_mm * S * 16)), 255, -1, cv2.LINE_AA, 4)
+        cam = cv2.resize(big, (cw, ch), interpolation=cv2.INTER_AREA).astype(np.float32)
+        cpu = cv2.remap(cam, p2c[..., 0], p2c[..., 1], cv2.INTER_LINEAR)
+
+        def centroid(im):
+            ys, xs = np.mgrid[0 : im.shape[0], 0 : im.shape[1]]
+            return np.array([(xs * im).sum(), (ys * im).sum()]) / im.sum()
+
+        d = centroid(gpu) - centroid(cpu)
+        assert np.hypot(*d) < 0.1, (scale, d)  # projector px; the old convention was off by ~0.5/scale camera px

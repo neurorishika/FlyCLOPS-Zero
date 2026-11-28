@@ -241,19 +241,57 @@ def warp_to_projector(cam_img: np.ndarray, proj_to_cam: np.ndarray) -> np.ndarra
     return cv2.remap(cam_img, proj_to_cam[..., 0], proj_to_cam[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
 
-def camera_space_chessboard(camera_size, center, radius: float, n_squares: int = 12) -> Tuple[np.ndarray, np.ndarray]:
-    """Chessboard drawn in *camera* space (for verification) and its expected inner corners."""
-    cw, ch = camera_size
-    img, half = chessboard_image((cw, ch), center, radius * 0.9, n_squares)
-    sq = 2 * half / n_squares
-    x0, y0 = center[0] - half, center[1] - half
+def aa_chessboard(size, x0: float, y0: float, sq: float, n_squares: int, border: float = 1.0, img: np.ndarray = None,
+                  supersample: int = 8) -> Tuple[np.ndarray, np.ndarray]:
+    """Anti-aliased chessboard with EXACT float geometry: ``n_squares`` x ``n_squares``
+    squares of side ``sq`` px from top-left (x0, y0), white border of ``border`` squares.
+    OpenCV pixel-centre convention (pixel i centred at i). Returns (uint8 image, expected
+    inner corners (n-1)^2 x 2, row-major). Drawn into ``img`` if given (several boards)."""
+    w, h = size
+    S = supersample
+    out = np.zeros((h, w), np.uint8) if img is None else img
+    b = border * sq
+    # only rasterise the board's bounding box at S x
+    bx0, by0 = int(np.floor(x0 - b)) - 2, int(np.floor(y0 - b)) - 2
+    bx1, by1 = int(np.ceil(x0 + n_squares * sq + b)) + 3, int(np.ceil(y0 + n_squares * sq + b)) + 3
+    bx0, by0, bx1, by1 = max(bx0, 0), max(by0, 0), min(bx1, w), min(by1, h)
+    if bx1 <= bx0 or by1 <= by0:
+        return out, np.zeros((0, 2))
+    big = np.zeros(((by1 - by0) * S, (bx1 - bx0) * S), np.uint8)
+    SH = 4
+
+    def P(x, y):  # camera coord -> fixed-point super-sampled coord (pixel edges at k*S)
+        return [int(round(((x - bx0) + 0.5) * S * (1 << SH))), int(round(((y - by0) + 0.5) * S * (1 << SH)))]
+
+    def quad(xa, ya, xb, yb, val):
+        pts = np.array([P(xa, ya), P(xb, ya), P(xb, yb), P(xa, yb)], np.int32)
+        cv2.fillConvexPoly(big, pts, val, cv2.LINE_8, SH)
+
+    quad(x0 - b, y0 - b, x0 + n_squares * sq + b, y0 + n_squares * sq + b, 255)
+    for i in range(n_squares):
+        for j in range(n_squares):
+            if (i + j) % 2 == 1:
+                quad(x0 + i * sq, y0 + j * sq, x0 + (i + 1) * sq, y0 + (j + 1) * sq, 0)
+    small = cv2.resize(big, (bx1 - bx0, by1 - by0), interpolation=cv2.INTER_AREA)
+    region = out[by0:by1, bx0:bx1]
+    np.maximum(region, small, out=region)
     gx, gy = np.meshgrid(np.arange(1, n_squares), np.arange(1, n_squares))
     corners = np.c_[(x0 + gx * sq).ravel(), (y0 + gy * sq).ravel()]
-    return img, corners
+    return out, corners
+
+
+def camera_space_chessboard(camera_size, center, radius: float, n_squares: int = 12) -> Tuple[np.ndarray, np.ndarray]:
+    """Verification chessboard drawn in *camera* space, anti-aliased with exact float corners
+    (the legacy integer-truncated drawing biased the corners by up to ~1.5 px, i.e. a ~0.15 mm
+    error floor), inscribed in 0.9 x the circle, plus its expected inner corners."""
+    half = radius * 0.9 / np.sqrt(2)
+    sq = 2 * half / n_squares
+    return aa_chessboard(camera_size, center[0] - half, center[1] - half, sq, n_squares, border=0.1 * n_squares)  # legacy: white border to 1.2 x half
 
 
 # --------------------------------------------------------------------------- arena edge (automation)
-def detect_arena_edge(img: np.ndarray, guess_center=None, r_min_frac: float = 0.3, r_max_frac: float = 0.52, n_rays: int = 720, polarity: int = 0):
+def detect_arena_edge(img: np.ndarray, guess_center=None, r_min_frac: float = 0.3, r_max_frac: float = 0.52, n_rays: int = 720, polarity: int = 0,
+                      r_expect: float = None, window_px: float = 12.0):
     """Find the physical arena boundary as the strongest radial intensity step.
 
     Works on IR-backlit frames (dark arena floor inside a brighter ring) and on projector-lit
@@ -264,6 +302,10 @@ def detect_arena_edge(img: np.ndarray, guess_center=None, r_min_frac: float = 0.
     h, w = g.shape
     c0 = np.array(guess_center if guess_center is not None else (w / 2, h / 2), float)
     rmin, rmax = r_min_frac * min(h, w), r_max_frac * min(h, w)
+    if r_expect is not None:
+        # known edge: search only +-window_px around it, so a neighbouring edge (on this rig the
+        # outer edge of the clear band, ~31 px further out) cannot capture the fit
+        rmin, rmax = max(1.0, r_expect - window_px), r_expect + window_px
     for _ in range(2):  # re-centre once on the first fit
         r = np.arange(rmin, rmax, 1.0)
         th = np.linspace(0, 2 * np.pi, n_rays, endpoint=False)

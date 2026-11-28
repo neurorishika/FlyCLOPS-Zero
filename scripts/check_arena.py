@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from flyclopszero.calibration.legacy_method import detect_arena_edge  # noqa: E402
 from flyclopszero.calibration.model import load_calibration  # noqa: E402
-from flyclopszero.utils.config_loader import load_config  # noqa: E402
+from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def main():
@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--save", help="write an overlay image here")
     a = ap.parse_args()
     os.chdir(ROOT)
-    cfg = load_config("__none__")
+    cfg = load_rig_config()
     cal = load_calibration(cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
     if a.image:
         img = cv2.imread(a.image, cv2.IMREAD_GRAYSCALE)
@@ -51,7 +51,7 @@ def main():
     if img is None or img.ndim != 2 or min(img.shape) < 100:
         print("no usable image")
         return 1
-    res = detect_arena_edge(img, guess_center=cal.mask_center_px, polarity=0)
+    res = detect_arena_edge(img, guess_center=cal.mask_center_px, polarity=+1, r_expect=cal.mask_radius_px, window_px=40.0)
     if res is None:
         print("arena edge not found")
         return 1

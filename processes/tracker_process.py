@@ -25,7 +25,7 @@ def _check_arena(img, cal, log, stream, ctx) -> None:
 
     try:
         # The IR backlight shows the edge of the sprayed coating -> compare with that circle.
-        res = detect_arena_edge(img, guess_center=np.asarray(cal.mask_center_px), polarity=0)
+        res = detect_arena_edge(img, guess_center=np.asarray(cal.mask_center_px), polarity=+1, r_expect=cal.mask_radius_px, window_px=40.0)
         if res is None:
             log.warning("arena check: edge not found")
             return

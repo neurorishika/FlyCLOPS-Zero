@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from flyclopszero.calibration import legacy_method as L  # noqa: E402
 from flyclopszero.calibration.model import Calibration, save_calibration  # noqa: E402
-from flyclopszero.utils.config_loader import load_config  # noqa: E402
+from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def ask(q: str, default: bool = True) -> bool:
@@ -265,7 +265,7 @@ def main() -> int:
     args = ap.parse_args()
 
     os.chdir(ROOT)
-    cfg = load_config("__none__")
+    cfg = load_rig_config()
     cfg["_projector_size"] = (int(cfg.get("display", {}).get("projector_width", 1280)), int(cfg.get("display", {}).get("projector_height", 800)))
     cam_size = (int(cfg["camera"]["width"]), int(cfg["camera"]["height"]))
     exposure = args.exposure_us or float(cfg.get("calibration", {}).get("exposure_us", 40000))

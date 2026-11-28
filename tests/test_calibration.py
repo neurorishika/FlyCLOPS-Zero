@@ -44,11 +44,11 @@ def test_simulated_calibration_end_to_end(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     cal = load_calibration(out)
     from run_calibration import SimulatedRig  # ground truth
-    from flyclopszero.utils.config_loader import load_config
+    from flyclopszero.utils.config_loader import load_rig_config
 
     cwd = os.getcwd()
     os.chdir(ROOT)
-    cfg = load_config("__none__")
+    cfg = load_rig_config()
     os.chdir(cwd)
     cfg["_projector_size"] = cal.projector_size
     rig = SimulatedRig(cfg)
@@ -99,7 +99,7 @@ def test_engine_simulated_end_to_end(tmp_path):
     ver = E.verify()
     assert E.method == "distortion" and ver["distortion"]["rms_mm"] < 0.4
     rad = E.radial_grid_check(with_arena=False)
-    assert rad["pass"], rad["message"]
+    assert not rad["pass"] and rad["rms_mm"] < 0.4, rad["message"]  # legacy 18-marker map: ~0.2-0.4 mm, correctly rejected
     E.verify()  # re-verifying after a radial check must not trip over the radial entry
     E.measure_uniformity(n_frames=2)
     E.verify_uniformity(n_frames=2)
@@ -123,6 +123,13 @@ def test_gui_autotest(tmp_path):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "calibrate.py"), "--autotest", str(tmp_path / "shots"), "--out", out], capture_output=True, text=True, timeout=600, env=env)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     assert os.path.exists(out), r.stdout[-2000:]
+    assert "save failed" not in r.stdout and "saved: None" not in r.stdout, r.stdout[-2000:]
+    import h5py
+
+    with h5py.File(out, "r") as f:  # a complete calibration, not a partial file
+        for k in ("proj_to_cam", "dense_camera_dots", "dense_projector_dots", "machined_edge_points", "uniformity_profile", "flatfield"):
+            assert k in f, k
+        assert "coating_radius_px" in f.attrs and f.attrs["method"] == "dense"
     assert len(os.listdir(tmp_path / "shots")) >= 12
     # verification mode against the calibration just produced must pass
     rv = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "calibrate.py"), "--verify", "--calibration", out, "--autotest", str(tmp_path / "vshots")], capture_output=True, text=True, timeout=600, env=env)
@@ -161,3 +168,48 @@ def test_focus_scores_monotonic():
         rig.cam_defocus = blur
         scores.append(E.focus_score(rig.latest(), box))
     assert all(a > b for a, b in zip(scores, scores[1:])), scores
+
+
+def test_dense_registration_and_verification_suite():
+    """Current wizard path: automatic projector arena, chessboard, dense dots only (no legacy
+    markers), dense map, and the independent verification suite (held-out lattice, radial
+    grid, multi-scale chessboards) - checked against the simulator's ground truth."""
+    from flyclopszero.calibration.procedure import CalibrationEngine
+    from flyclopszero.calibration.rig import SimulatedRig
+
+    rig = SimulatedRig(glare_angle=0)
+    E = CalibrationEngine(rig, {}, log=lambda m: None)
+    rig.set_backlight(True)
+    E.full_sensor()
+    E.estimate_experiment_exposure()
+    pos = E.camera_position()
+    E.apply_roi(center=pos["center"], radius=pos["radius"])
+    rig.set_backlight(False)
+    E.auto_exposure()
+    E.ir_coating_edge()
+    E.capture_rim_image()
+    E.set_machined_edge(E.find_rim_marks())
+    r = E.register()
+    assert r["n_detected"] == r["n_dots"] and not r["edge_gaps_deg"]
+    E.build_maps()
+    assert list(E.maps) == ["dense"] and E.cam_markers is None
+    E.verify()
+    assert E.method == "dense" and E.verification["dense"]["rms_mm"] < 0.1  # exact AA board (legacy drawing: ~0.15 floor)
+    suite = E.verify_all()
+    assert suite["pass"], {k: v.get("message") for k, v in suite.items() if isinstance(v, dict)}
+    assert suite["heldout"]["rms_mm"] < 0.05 and suite["heldout"]["outer_radius_mm"] > E.coating[1] * E.arena_mm / E.cr - 2.0
+    assert suite["multiboard"]["boards_found"] >= 18
+    # held-out error tracks the true map error (simulator ground truth)
+    p2c = E.maps["dense"]
+    yy, xx = np.mgrid[0 : p2c.shape[0] : 8, 0 : p2c.shape[1] : 8]
+    q = np.c_[xx.ravel(), yy.ravel()].astype(float)
+    cam = p2c[yy, xx].reshape(-1, 2)
+    ok = cam[:, 0] >= 0
+    true = rig.cam_of_projector_point(q[ok])
+    inside = np.hypot(*(cam[ok] - E.coating[0]).T) < E.coating[1]
+    err = np.linalg.norm(cam[ok][inside] - true[inside], axis=1) * E.arena_mm / E.cr
+    assert np.sqrt(np.mean(err**2)) < 0.03
+    # projector arena = coating edge mapped through the map
+    before = E.pc.copy()
+    E.adopt_derived_projector_circle()
+    assert "projector_rim_circle" in E.report and np.hypot(*(E.pc - before)) < 40

@@ -64,7 +64,8 @@ def smooth_masked(img: np.ndarray, mask: np.ndarray, sigma_px: float) -> np.ndar
     return np.where(den > 1e-3, num / np.maximum(den, 1e-3), 0)
 
 
-def reject_glare(profile: np.ndarray, mask: np.ndarray, px_per_mm: float, thresh: float = 1.03, broad_mm: float = 12.0, grow_mm: float = 4.0):
+def reject_glare(profile: np.ndarray, mask: np.ndarray, px_per_mm: float, thresh: float = 1.03, broad_mm: float = 12.0, grow_mm: float = 4.0,
+                 glare_mask: Optional[np.ndarray] = None):
     """Remove specular glare from a brightness profile (h, w, 3). Apply it to a lightly
     smoothed profile, *before* the final smoothing, or the glare's blurred halo survives as a
     ring.
@@ -79,20 +80,43 @@ def reject_glare(profile: np.ndarray, mask: np.ndarray, px_per_mm: float, thresh
     for c in range(profile.shape[-1]):
         trend = smooth_masked(profile[..., c], mask, big)
         ratio = np.maximum(ratio, np.where(mask & (trend > 0), profile[..., c] / np.maximum(trend, 1e-6), 0))
-    core = cv2.morphologyEx(((ratio > thresh) & mask).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    n, lab, st, _ = cv2.connectedComponentsWithStats(core)
-    glare = np.zeros(mask.shape, bool)
-    for i in range(1, n):  # compact spots only (glare), not broad bright regions (real fall-off)
-        if st[i, cv2.CC_STAT_AREA] < (15 * px_per_mm) ** 2:
-            glare |= lab == i
+    if glare_mask is not None:  # measured: regions that change with the polariser angle
+        glare = glare_mask & mask
+    else:
+        core = cv2.morphologyEx(((ratio > thresh) & mask).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(core)
+        glare = np.zeros(mask.shape, bool)
+        for i in range(1, n):  # compact spots only (glare), not broad bright regions (real fall-off)
+            if st[i, cv2.CC_STAT_AREA] < (15 * px_per_mm) ** 2:
+                glare |= lab == i
     if not glare.any():
         return profile.copy(), glare
     k = int(2 * grow_mm * px_per_mm) | 1
     glare = cv2.dilate(glare.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))).astype(bool) & mask
     w = np.clip(2.0 * cv2.GaussianBlur(glare.astype(np.float32), (0, 0), grow_mm * px_per_mm / 2), 0, 1)[..., None]
     keep = mask & ~glare
-    fill = np.dstack([smooth_masked(profile[..., c], keep, big / 2) for c in range(profile.shape[-1])])
+    fill = np.dstack([_surface_fill(profile[..., c], keep, mask) for c in range(profile.shape[-1])])
     return (profile * (1 - w) + fill * w).astype(np.float32), glare
+
+
+def _surface_fill(img: np.ndarray, keep: np.ndarray, mask: np.ndarray, order: int = 4) -> np.ndarray:
+    """Smooth 2-D polynomial (degree ``order``) fitted to ``img`` on ``keep`` and evaluated
+    everywhere: a fill for holes of any size (local smoothing returns 0 deep inside big holes)."""
+    ys, xs = np.nonzero(mask)
+    cx, cy, sc = xs.mean(), ys.mean(), max(np.ptp(xs), np.ptp(ys)) / 2 + 1e-6
+    ky, kx = np.nonzero(keep)
+    step = max(1, len(kx) // 40000)
+    kx, ky = kx[::step], ky[::step]
+    terms = [(i, j) for i in range(order + 1) for j in range(order + 1 - i)]
+
+    def design(x, y):
+        u, v = (x - cx) / sc, (y - cy) / sc
+        return np.stack([u**i * v**j for i, j in terms], 1)
+
+    coef, *_ = np.linalg.lstsq(design(kx, ky), img[ky, kx], rcond=None)
+    out = np.zeros_like(img, dtype=np.float32)
+    out[ys, xs] = design(xs, ys) @ coef
+    return out
 
 
 def correction_from_profile(profile: np.ndarray, mask: np.ndarray, sigma: float, target_percentile: float = 2.0):
@@ -220,6 +244,7 @@ def measure(
     camera_flat: Optional[np.ndarray] = None,
     progress: Optional[Callable[[str, float], None]] = None,
     hdr: Optional[dict] = None,
+    glare_mask: Optional[np.ndarray] = None,
 ) -> UniformityResult:
     w, h = rig.projector_size
     mask = arena_mask_projector(p2c, cam_center, cam_radius)
@@ -256,7 +281,7 @@ def measure(
         gamma[c] = float(np.polyfit(np.log(lv[good]), np.log(m[good]), 1)[0]) if good.sum() >= 2 else 2.2
         response[CHANNELS[c]] = means
         profile[..., c] = full / np.median(full[mask])
-    profile_clean, glare = reject_glare(profile, mask, proj_px_per_mm)
+    profile_clean, glare = reject_glare(profile, mask, proj_px_per_mm, glare_mask=glare_mask)
     profile_clean = np.dstack([smooth_masked(profile_clean[..., c], mask, sigma) for c in range(3)])
     profile_clean /= np.median(profile_clean[mask], axis=0)
     profile = np.dstack([smooth_masked(profile[..., c], mask, sigma) for c in range(3)])  # displayed / stats: as measured
@@ -269,8 +294,9 @@ def measure(
     res.exposures = dict(cap.used)
     if hdr is not None and cap.used and hdr.get("log"):
         hdr["log"]("uniformity exposures (projector frames): " + ", ".join(f"{k} {v / hdr['frame_us']:.0f}" for k, v in cap.used.items()))
+    m_ok = mask & ~glare  # before/after on the same pixels (glare is not light the fly receives)
     for c in range(3):
-        res.metrics_before[CHANNELS[c]] = stats(profile[..., c], mask)
+        res.metrics_before[CHANNELS[c]] = stats(profile[..., c] / np.median(profile[..., c][m_ok]), m_ok)
     return res
 
 
@@ -286,8 +312,20 @@ def verify(rig, res: UniformityResult, p2c, cam_center, cam_radius, mm_per_cam_p
             progress(f"verify {CHANNELS[c]}", c / 3)
         f = cap.field(field_image((w, h), c, 1.0, res.correction, res.gamma), f"verify {CHANNELS[c]}")
         p = smooth_masked(to_projector(f, p2c), mask, sigma)
-        res.metrics_after[CHANNELS[c]] = stats(p / np.median(p[mask]), mask)
+        m_ok = mask & ~getattr(res, "glare", np.zeros_like(mask))  # glare is still seen by the camera
+        res.metrics_after[CHANNELS[c]] = stats(p / np.median(p[m_ok]), m_ok)
     return res
+
+
+def glare_from_polariser_pair(a: np.ndarray, b: np.ndarray, mask: np.ndarray, px_per_mm: float, change: float = 0.03) -> np.ndarray:
+    """Glare map from two projector-space white-field profiles taken at different camera
+    polariser angles: diffuse light scales uniformly with the angle, specular glare does not.
+    Pixels whose A/B ratio departs from its arena median by more than ``change`` are glare."""
+    sm = max(1.0, 1.0 * px_per_mm)
+    ra = smooth_masked(a, mask, sm) / np.maximum(smooth_masked(b, mask, sm), 1e-6)
+    ra = ra / np.median(ra[mask])
+    g = (np.abs(ra - 1) > change) & mask
+    return cv2.morphologyEx(g.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
 
 
 def heatmap(profile: np.ndarray, mask: np.ndarray, lo: float = 0.6, hi: float = 1.4) -> np.ndarray:

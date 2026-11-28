@@ -175,6 +175,7 @@ class Page(QtWidgets.QWidget):
         self.E: CalibrationEngine = win.E
         lay = QtWidgets.QVBoxLayout(self)
         h = QtWidgets.QLabel(f"<h2>{self.title}</h2>")
+        self.heading = h  # the window prefixes the step number
         lay.addWidget(h)
         t = QtWidgets.QLabel(self.instructions)
         t.setWordWrap(True)
@@ -209,7 +210,7 @@ class Page(QtWidgets.QWidget):
 
 
 class SetupPage(Page):
-    title = "1. Setup"
+    title = "Setup"
     instructions = (
         "This wizard calibrates the camera &harr; projector mapping (legacy FlyProjection method, "
         "with measured verification) and the projector's illumination uniformity.<br><br>"
@@ -261,7 +262,7 @@ class SetupPage(Page):
 
 
 class FilterPage(Page):
-    title = "4. Filters & glare"
+    title = "Filters & glare"
     instructions = (
         "<ol><li>Set the <b>camera</b> filter to <b>polariser</b> and the <b>projector</b> filter to <b>polariser</b>.</li>"
         "<li>Press <b>Auto exposure</b> (the projector shows a white field). This sets the <b>calibration</b> exposure: "
@@ -350,7 +351,7 @@ class FilterPage(Page):
 
 
 class CameraPositionPage(Page):
-    title = "2. Camera position & ROI"
+    title = "Camera position & ROI"
     instructions = (
         "<ol><li>Camera filter: <b>IR</b>. The IR backlight is switched <b>on</b>; the camera shows the <b>full sensor</b>.</li>"
         "<li>Move the camera (swing / height) until the arena is centred: the <b>green</b> circle is the detected "
@@ -430,7 +431,7 @@ class CameraPositionPage(Page):
 
 
 class CameraFocusPage(Page):
-    title = "3. Camera focus"
+    title = "Camera focus"
     instructions = (
         "Place a <b>fly-sized object</b> with fine detail (e.g. a dead fly) in the arena. <b>Click it</b> in the live view "
         "to select it, then turn the camera focus ring to <b>maximise the sharpness</b> (the bar shows the best value "
@@ -494,7 +495,7 @@ class CameraFocusPage(Page):
 
 
 class ProjectorFocusPage(Page):
-    title = "5. Projector focus"
+    title = "Projector focus"
     instructions = (
         "The projector shows a fine grid (legacy focus pattern). Turn the <b>projector focus</b> to maximise the "
         "sharpness of the grid in the camera image (centre of the arena). Exposure is kept from the previous step."
@@ -553,7 +554,7 @@ class ProjectorFocusPage(Page):
 
 
 class ProjectorArenaPage(Page):
-    title = "6. Projector arena"
+    title = "Projector arena"
     instructions = (
         "<b>Recommended: press Auto.</b> It projects an AprilTag, maps the <b>physical arena edge</b> measured in "
         "step 2 into projector pixels and shows it as a ring. <b>Look at the rig</b>: the ring should sit on the "
@@ -602,6 +603,7 @@ class ProjectorArenaPage(Page):
     def auto(self):
         def done(r):
             self._load()
+            self.E.report["projector_arena_source"] = "auto: physical edge through AprilTag homography"  # registration re-derives it
             self.res.setText(f"<span style='color:{GOOD}'>auto: centre ({r[0][0]:.1f}, {r[0][1]:.1f}), r {r[1]:.1f} px</span> "
                              "&mdash; check the ring on the dish rim by eye")
 
@@ -615,6 +617,8 @@ class ProjectorArenaPage(Page):
         self.changed()
 
     def changed(self, *_):
+        if self.E.report.get("projector_arena_source") is None or self.isVisible():
+            self.E.report["projector_arena_source"] = "manual"  # registration will not overwrite it
         self.E.set_projector_circle((self.spins[0].value(), self.spins[1].value()), self.spins[2].value())
         self.E.show_circle(filled=self.filled.isChecked(), width=3)
         img = np.zeros((self.E.P[1], self.E.P[0], 3), np.uint8)
@@ -638,7 +642,7 @@ class ProjectorArenaPage(Page):
 
 
 class EdgesPage(Page):
-    title = "7. Arena edges"
+    title = "Arena edges"
     instructions = (
         "Two circles are measured every calibration:<br>"
         "&bull; <b>Coating edge</b> (orange): edge of the sprayed coating, as the IR backlight shows it. Stimuli are "
@@ -778,12 +782,14 @@ class EdgesPage(Page):
 
 
 class RegistrationPage(Page):
-    title = "8. Pattern registration"
+    title = "Pattern registration"
     instructions = (
-        "Projects an AprilTag (coarse mapping), the 18 detail markers (legacy layout; detected automatically), "
-        "a 20&times;20 chessboard (fine homography) and then <b>~650 dense dots</b> every 5 mm out to the arena edge, "
-        "each measured in the camera (legacy measured 18 and interpolated the rest). Press <b>Run</b>. If marker "
-        "detection fails, use <b>Click markers</b> and click the numbered dots in order (0 first) in the camera view."
+        "Fully automatic. Press <b>Run</b>:<br>"
+        "1. <b>Projector arena</b>: an AprilTag gives a coarse projector&harr;camera mapping and the coating edge "
+        "from step 'Arena edges' is mapped into projector pixels (no manual alignment; refined after the maps).<br>"
+        "2. A 20&times;20 <b>chessboard</b> inside it refines the mapping (used only to predict the dots).<br>"
+        "3. <b>~650 dense dots</b> every 5 mm out to 2.5 mm inside the coating edge, each measured in the camera. "
+        "Every 30&deg; sector must have dots near the edge (otherwise: glare/exposure/focus there)."
     )
     live = True
 
@@ -791,150 +797,105 @@ class RegistrationPage(Page):
         super().__init__(win)
         self.res = self.label("")
         self.button("Run", self.run_all)
-        self.button("Click markers manually", self.manual)
-        self.button("Use previous markers", self.use_prev)
-        self.clicks = None
+        self.legacy = QtWidgets.QCheckBox("Also legacy 18 markers (comparison only)")
+        self.body.addWidget(self.legacy)
 
     def run_all(self):
-        def work():
-            self.E.run_apriltag()
-            self.E.markers_image()
-            self.E.detect_markers_auto()
-            rms = self.E.run_chessboard()
-            self.E.run_dense_dots()
-            return rms
+        self.win.run(lambda: self.E.register(legacy_markers=self.legacy.isChecked()), self.done)
 
-        self.win.run(work, self.done)
-
-    def done(self, rms):
-        dn = self.E.report.get("dense", {})
-        dense = f"<br>dense dots: {dn.get('n_detected', 0)}/{dn.get('n_dots', 0)} measured, out to {dn.get('max_radius_mm', 0):.1f} mm" if dn else ""
-        self.res.setText(f"<span style='color:{GOOD}'>AprilTag &#10003; markers &#10003; chessboard &#10003;</span><br>H_refined RMS {rms:.2f} projector px{dense}")
+    def done(self, r):
+        gaps = r.get("edge_gaps_deg") or []
+        self.res.setText(
+            f"<span style='color:{GOOD}'>projector arena &#10003; chessboard &#10003; dense dots &#10003;</span><br>"
+            f"projector arena: centre ({self.E.pc[0]:.1f}, {self.E.pc[1]:.1f}), r {self.E.pr:.1f} px<br>"
+            f"H_refined RMS {r['H_refined_rms_proj_px']:.2f} projector px<br>"
+            f"dense dots: {r['n_detected']}/{r['n_dots']} measured, out to {r['max_radius_mm']:.1f} mm"
+            + (f"<br><span style='color:{WARN}'>edge gaps at {gaps} deg</span>" if gaps else "")
+        )
         self.complete = True
-        self.win.view.points = [(x, y, QtGui.QColor(0, 255, 255), str(i)) for i, (x, y) in enumerate(self.E.cam_markers)]
-
-    def manual(self):
-        self.E.rig.show(self.E.markers_image(numbered=True))
-        self.clicks = []
-        self.win.view.clicked.connect(self.on_click)
-        self.win.log("click the 18 dots in index order (right click = undo)")
-
-    def on_click(self, x, y, b):
-        if b == 1:
-            self.clicks.append((x, y))
-        elif self.clicks:
-            self.clicks.pop()
-        self.win.view.points = [(px, py, QtGui.QColor(0, 255, 0), str(i)) for i, (px, py) in enumerate(self.clicks)]
-        n = len(self.E.proj_markers)
-        if len(self.clicks) == n:
-            self.win.view.clicked.disconnect(self.on_click)
-            self.E.set_markers(self.clicks)
-
-            def work():
-                if self.E.H0 is None:
-                    self.E.run_apriltag()
-                rms = self.E.run_chessboard()
-                self.E.run_dense_dots()
-                return rms
-
-            self.win.run(work, self.done)
-
-    def use_prev(self):
-        if getattr(self.win, "prev_markers", None) is None:
-            self.win.log("no previous markers loaded (Setup page)")
-            return
-        self.E.set_markers(self.win.prev_markers)
-
-        def work():
-            self.E.run_apriltag()
-            rms = self.E.run_chessboard()
-            self.E.run_dense_dots()
-            return rms
-
-        self.win.run(work, self.done)
+        if self.E.dense is not None:
+            self.win.view.points = [(x, y, QtGui.QColor(0, 255, 255), "") for x, y in self.E.dense[1][::3]]
 
     def leave(self):
         self.win.view.points = []
 
 
 class VerifyPage(Page):
-    title = "9. Maps & verification"
+    title = "Maps & verification"
     instructions = (
-        "Builds the projector&rarr;camera maps: <b>dense</b> (thin-plate spline through ~650 measured dots, smoothing "
-        "chosen by cross-validation), legacy <b>distortion</b> (18 markers) and <b>homography</b>. Then projects a "
-        "chessboard <i>through each map</i> and measures where its corners land (arrows &times;20); the lowest error "
-        "is selected and the projector arena is re-derived from the physical edge through it. "
-        "<b>Radial grid check</b> measures rings/spokes to the arena edge over the IR arena (legacy tester)."
+        "Builds the <b>dense</b> projector&rarr;camera map (thin-plate spline through the measured dots, smoothing chosen "
+        "by cross-validation) and runs the <b>verification suite</b>, every pattern drawn in camera space and projected "
+        "through the map exactly as experiments are:<br>"
+        "&bull; <b>Held-out dot lattice</b> (pass/fail): dots half-way between the fitted ones, never used in the fit, "
+        "to 1 mm inside the coating edge &mdash; the stimulus position error everywhere (tolerance RMS 0.1 mm, p95 0.2).<br>"
+        "&bull; <b>Radial grid</b>: rings every 5 mm + spokes over the IR arena (line features; visual check).<br>"
+        "&bull; <b>Multi-scale chessboards</b>: 19 boards from the centre to the edge (corner features).<br>"
+        "Use the buttons to view each result."
     )
     live = False
 
     def __init__(self, win):
         super().__init__(win)
         self.res = self.label("")
-        self.button("Build maps && verify", self.run_)
-        self.button("Radial grid check (dense, to the arena edge)", self.radial)
-        self.radial_res = self.label("")
-        self.radio = {}
-        for m in ("dense", "distortion", "homography"):
-            rb = QtWidgets.QRadioButton(m)
-            rb.toggled.connect(lambda on, m=m: on and self.pick(m))
-            self.body.addWidget(rb)
-            self.radio[m] = rb
+        self.button("Build map && verify", self.run_)
+        row = QtWidgets.QHBoxLayout()
+        for name, fn in (("held-out", "heldout_image"), ("radial", "radial_grid_image"), ("chessboards", "multiboard_image")):
+            b = QtWidgets.QPushButton(f"show {name}")
+            b.clicked.connect(lambda _=False, fn=fn, name=name: self.show(fn, name))
+            row.addWidget(b)
+        self.body.addLayout(row)
+        self.legacy = QtWidgets.QCheckBox("also build legacy maps (comparison only; not saved as the calibration)")
+        self.body.addWidget(self.legacy)
 
     def run_(self):
         def work():
-            self.E.build_maps()
-            return self.E.verify()
+            self.E.build_maps(legacy=self.legacy.isChecked())
+            self.E.verify()
+            suite = self.E.verify_all()
+            before = (self.E.pc.copy(), self.E.pr)
+            derived = self.E.adopt_derived_projector_circle()
+            return suite, before, derived
 
         self.win.run(work, self.done)
 
-    def done(self, ver):
+    def done(self, r):
+        suite, before, derived = r
         rows = []
-        if "dense_fit" in self.E.report:
-            f = self.E.report["dense_fit"]
-            rows.append(f"dense map: {f['n_dots']} dots, held-out (cross-validated) error <b>{f['cv_rms_mm']:.3f} mm</b>")
-        for m, v in ver.items():
-            if m.startswith("radial_"):
-                continue
-            rows.append(f"<b>{m}</b>: " + (f"RMS {v['rms_mm']:.3f} mm, max {v['max_mm']:.3f} mm" if v else "<span style='color:%s'>not detected</span>" % BAD))
-        self.res.setText("<br>".join(rows))
-        for m, rb in self.radio.items():
-            rb.setEnabled(m in self.E.maps)
-        self.radio[self.E.method].setChecked(True)
-        self.pick(self.E.method)
-        self.complete = True
-        before = (self.E.pc.copy(), self.E.pr)
-        derived = self.E.adopt_derived_projector_circle()
+        f = self.E.report.get("dense_fit")
+        if f:
+            rows.append(f"dense map: {f['n_dots']} dots, cross-validated error <b>{f['cv_rms_mm']:.3f} mm</b>")
+        for key in ("heldout", "radial", "multiboard"):
+            v = suite.get(key) or {}
+            ok = v.get("pass")
+            col = GOOD if ok else (WARN if key == "multiboard" else BAD)
+            tag = "PASS" if ok else ("CHECK" if key == "multiboard" else "FAIL")
+            rows.append(f"<span style='color:{col}'><b>{tag}</b></span> {v.get('message', '')}")
+        cb = suite.get("chessboard")
+        if cb:
+            rows.append(f"centred chessboard: RMS {cb['rms_mm']:.3f} mm, max {cb['max_mm']:.3f} mm")
+        for m, v in self.E.verification.items():
+            if m in self.E.maps and m != self.E.method and v:
+                rows.append(f"<i>legacy {m}: chessboard RMS {v['rms_mm']:.3f} mm</i>")
         if derived is not None:
-            dc = float(np.hypot(*(derived[0] - before[0])))
-            self.res.setText(self.res.text() + f"<br>projector arena set from the physical edge through the <b>{self.E.method}</b> map "
-                             f"(moved {dc:.1f} px, radius {derived[1] - before[1]:+.1f} px)")
+            rows.append(f"projector arena re-derived from the coating edge through the map (moved {np.hypot(*(derived[0] - before[0])):.1f} px)")
+        head = f"<h3 style='color:{GOOD if suite.get('pass') else BAD}'>{'VERIFIED' if suite.get('pass') else 'NOT VERIFIED'}</h3>"
+        self.res.setText(head + "<br>".join(rows))
+        self.complete = bool(suite.get("pass"))
+        self.show("heldout_image", "held-out")
 
-    def radial(self):
-        if not self.E.maps:
-            self.win.log("build maps first")
+    def show(self, fn, name):
+        img = getattr(self.E, fn)()
+        if img is None:
+            self.win.log(f"no {name} result yet")
             return
-
-        def done(r):
-            col = GOOD if r.get("pass") else BAD
-            self.radial_res.setText(f"<span style='color:{col}'><b>{'PASS' if r.get('pass') else 'FAIL'}</b></span> {r['message']}")
-            img = self.E.radial_grid_image()
-            if img is not None:
-                self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
-                self.win.view.caption = "radial grid: projected (magenta) vs intended (green), ring errors x20"
-
-        self.win.run(lambda: self.E.radial_grid_check(), done)
-
-    def pick(self, m):
-        self.E.method = m
-        img = self.E.verification_image(m)
-        if img is not None:
-            self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
-            self.win.view.caption = f"verification: {m}"
+        self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
+        self.win.view.caption = {"held-out": "held-out lattice: error vectors x50 (yellow < 0.05 mm)",
+                                 "radial": "radial grid: projected (magenta) vs intended (green) over the IR arena, errors x20",
+                                 "chessboards": "multi-scale chessboards: corner errors x50 (green < 0.05 mm)"}[name]
 
 
 class UniformityPage(Page):
-    title = "10. Illumination uniformity"
+    title = "Illumination uniformity"
     instructions = (
         "Projects full fields of each colour at several levels, averages many frames, and maps the brightness "
         "across the arena (projector is off-axis). A per-pixel correction attenuates the brighter regions so "
@@ -961,6 +922,15 @@ class UniformityPage(Page):
         self.body.addLayout(g)
         self.button("Measure", self.measure)
         self.button("Verify correction", self.verify)
+        gl = QtWidgets.QHBoxLayout()
+        for lab, tip in (("A", "Glare map A (current polariser angle)"), ("B", "Glare map B (after rotating the CAMERA polariser ~20-30 deg)")):
+            b = QtWidgets.QPushButton(tip)
+            b.clicked.connect(lambda _=False, lab=lab: self.win.run(lambda: self.E.glare_capture(lab)))
+            gl.addWidget(b)
+        self.body.addLayout(gl)
+        self.label("<i>Optional, before Measure: specular glare changes with the polariser angle, real illumination does not. "
+                   "Capture A, rotate the camera polariser ~20-30&deg;, capture B, rotate back (check the glare page), then Measure. "
+                   "Without it, compact spots &gt;3% above the smooth fall-off are treated as glare.</i>")
         self.use = QtWidgets.QCheckBox("Include correction in calibration")
         self.use.setChecked(True)
         self.use.toggled.connect(lambda on: setattr(self.E, "use_flatfield", on))
@@ -1011,7 +981,7 @@ class UniformityPage(Page):
 
 
 class SavePage(Page):
-    title = "11. Save"
+    title = "Save"
     instructions = "Save the calibration. <b>Activate</b> points config.yaml at it so experiments use it. A copy is kept in calibrations/history/."
     live = False
 
@@ -1024,12 +994,15 @@ class SavePage(Page):
         self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
         self.activate.setChecked(not win.simulated)
         self.body.addWidget(self.activate)
+        self.force = QtWidgets.QCheckBox("activate anyway (verification suite did not pass)")
+        self.body.addWidget(self.force)
         self.button("Save", self.save)
         self.res = self.label("")
 
     def save(self):
         try:
-            out = self.E.save(out=self.win.out, activate=self.activate.isChecked(), notes=self.notes.toPlainText(), root=self.win.root, simulated=self.win.simulated)
+            out = self.E.save(out=self.win.out, activate=self.activate.isChecked(), notes=self.notes.toPlainText(), root=self.win.root,
+                              simulated=self.win.simulated, force_activate=self.force.isChecked())
         except Exception as e:
             self.win.log(f"save failed: {e}")
             return
@@ -1039,7 +1012,7 @@ class SavePage(Page):
 
 
 class FinishPage(Page):
-    title = "12. Back to experiment mode"
+    title = "Back to experiment mode"
     instructions = (
         "<ol><li>Set the <b>camera</b> filter to <b>IR</b>.</li>"
         "<li>Set the <b>projector</b> filter to <b>red</b> (red-only stimulation) or <b>none</b>.</li>"
@@ -1062,7 +1035,7 @@ class FinishPage(Page):
 
 # =========================================================================== verification mode
 class VSetupPage(Page):
-    title = "1. Verify: setup"
+    title = "Verify: setup"
     instructions = (
         "Checks that the <b>active calibration</b> is still valid for the rig as it is now, without changing it: "
         "camera ROI, physical arena position, projection accuracy and illumination uniformity. A report is saved "
@@ -1090,7 +1063,7 @@ def _verdict(r):
 
 
 class VArenaPage(Page):
-    title = "2. Verify: arena position"
+    title = "Verify: arena position"
     instructions = "Camera filter <b>IR</b>; the IR backlight is switched on. The arena edge is detected and compared with the calibration (tolerance 1 mm)."
 
     def __init__(self, win):
@@ -1122,32 +1095,43 @@ class VArenaPage(Page):
 
 
 class VProjectionPage(Page):
-    title = "4. Verify: projection accuracy"
+    title = "Verify: projection accuracy"
     instructions = (
-        "Projects a chessboard through the active calibration and measures where its corners land (tolerance RMS 0.3 mm, "
-        "max 0.6 mm), then a <b>radial mm grid</b> (rings every 5 mm out to the arena edge, spokes every 30&deg;) with "
-        "the IR-backlit arena overlaid, measuring ring/spoke positions everywhere (tolerance RMS 0.3 mm, p95 0.5 mm)."
+        "Projects through the active calibration: centred chessboard, <b>held-out dot lattice</b> (pass/fail: RMS 0.1 mm, "
+        "p95 0.2 mm, to 1 mm inside the coating edge), <b>radial grid</b> over the IR arena and <b>multi-scale chessboards</b>."
     )
     live = False
 
     def __init__(self, win):
         super().__init__(win)
         self.button("Check projection", self.run_)
+        row = QtWidgets.QHBoxLayout()
+        for name, fn in (("held-out", "heldout_image"), ("radial", "radial_grid_image"), ("chessboards", "multiboard_image")):
+            b = QtWidgets.QPushButton(f"show {name}")
+            b.clicked.connect(lambda _=False, fn=fn: self._show(fn))
+            row.addWidget(b)
+        self.body.addLayout(row)
         self.res = self.label("")
+
+    def _show(self, fn):
+        img = getattr(self.E, fn)()
+        if img is not None:
+            self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
 
     def run_(self):
         def work():
-            return self.E.check_projection(), self.E.radial_grid_check()
+            return self.E.check_projection(), self.E.verify_all()
 
         def done(rr):
-            r, g = rr
+            r, suite = rr
             self.win.vreport["projection"] = r
-            self.win.vreport["radial_grid"] = g
-            self.res.setText(_verdict(r) + "<br>" + _verdict(g))
-            img = self.E.radial_grid_image()
-            if img is not None:
-                self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
-                self.win.view.caption = "radial grid: projected (magenta) vs intended (green) over the IR arena"
+            for k in ("heldout", "radial", "multiboard"):
+                v = suite[k]
+                self.win.vreport[k] = {kk: vv for kk, vv in v.items() if kk not in ("boards",)}
+            mb = self.win.vreport["multiboard"]  # advisory: shown, never fails the report on its own
+            mb["advisory_pass"], mb["pass"] = mb.get("pass"), None
+            self.res.setText("<br>".join(_verdict(x) for x in (r, suite["heldout"], suite["radial"], suite["multiboard"])))
+            self._show("heldout_image")
             self.complete = True
 
         self.E.use_calibration_exposure()
@@ -1155,7 +1139,7 @@ class VProjectionPage(Page):
 
 
 class VUniformityPage(Page):
-    title = "5. Verify: uniformity"
+    title = "Verify: uniformity"
     instructions = "Projects flat-field-corrected full fields per channel and measures the remaining non-uniformity (tolerance CV 3%)."
     live = False
 
@@ -1174,7 +1158,7 @@ class VUniformityPage(Page):
 
 
 class VReportPage(Page):
-    title = "6. Verify: report"
+    title = "Verify: report"
     instructions = "Summary of all checks. <b>Save report</b> writes calibrations/verification/verify_&lt;time&gt;.json."
     live = False
 
@@ -1187,8 +1171,12 @@ class VReportPage(Page):
 
     def enter(self):
         rows = [f"<b>{k}</b>: {_verdict(v)}" for k, v in self.win.vreport.items() if isinstance(v, dict) and "message" in v]
-        verdicts = [v.get("pass") for v in self.win.vreport.values() if isinstance(v, dict) and "pass" in v]
-        overall = all(p is not False for p in verdicts) and len(verdicts) > 0
+        verdicts = {k: v.get("pass") for k, v in self.win.vreport.items() if isinstance(v, dict) and "pass" in v}
+        required = ("roi", "arena", "projection", "heldout")
+        missing = [k for k in required if verdicts.get(k) is None]
+        overall = not missing and all(p is not False for p in verdicts.values())
+        if missing:
+            self.win.log(f"verification incomplete: {missing} not run")
         self.win.vreport["overall_pass"] = overall
         head = f"<h3 style='color:{GOOD if overall else BAD}'>{'CALIBRATION VALID' if overall else 'RECALIBRATION NEEDED'}</h3>"
         self.res.setText(head + "<br>".join(rows))
@@ -1205,6 +1193,11 @@ class VReportPage(Page):
         self.win.log(f"verification report saved: {path}")
 
 
+# Projector arena is no longer a step: registration estimates it automatically (AprilTag +
+# physical coating edge) and re-derives it from the final map. ProjectorArenaPage stays
+# available as a manual fallback (calibrate.py --manual-arena).
+CALIBRATION_PAGES = (SetupPage, CameraPositionPage, CameraFocusPage, FilterPage, ProjectorFocusPage, EdgesPage,
+                     RegistrationPage, VerifyPage, UniformityPage, SavePage, FinishPage)
 VERIFY_PAGES = (VSetupPage, VArenaPage, FilterPage, VProjectionPage, VUniformityPage, VReportPage)
 
 
@@ -1221,6 +1214,8 @@ class EdgeSavePage(Page):
         self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
         self.activate.setChecked(not win.simulated)
         self.body.addWidget(self.activate)
+        self.force = QtWidgets.QCheckBox("activate anyway (ROI differs or the coating edge moved > 1 mm)")
+        self.body.addWidget(self.force)
         self.button("Save", self.save)
         self.button("Close", win.close)
         self.res = self.label("")
@@ -1230,7 +1225,8 @@ class EdgeSavePage(Page):
 
     def save(self):
         try:
-            out = self.E.save_edges(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked(), root=self.win.root)
+            out = self.E.save_edges(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked(), root=self.win.root,
+                                     force_activate=self.force.isChecked())
         except Exception as e:
             self.win.log(f"save failed: {e}")
             return
@@ -1307,9 +1303,11 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         rw = QtWidgets.QWidget()
         rw.setLayout(right)
         h.addWidget(rw, 1)
-        page_classes = pages or (SetupPage, CameraPositionPage, CameraFocusPage, FilterPage, ProjectorFocusPage, ProjectorArenaPage, EdgesPage, RegistrationPage, VerifyPage, UniformityPage, SavePage, FinishPage)
+        page_classes = pages or CALIBRATION_PAGES
         self.pages: List[Page] = [cls(self) for cls in page_classes]
-        for p in self.pages:
+        for i, p in enumerate(self.pages):
+            p.title = f"{i + 1}. {p.title}"
+            p.heading.setText(f"<h2>{p.title}</h2>")
             self.stack.addWidget(p)
             self.steps.addItem(p.title)
         self.steps.currentRowChanged.connect(self.goto)
