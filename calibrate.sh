@@ -22,7 +22,9 @@ export DISPLAY="${DISPLAY:-:0}"
 pause() { { read -r -p "Press Enter to close" _ </dev/tty; } 2>/dev/null || true; }
 
 # Only one program can use the camera at a time (simulated / replay / autotest runs don't use it).
-busy="$(pgrep -af "scripts/(calibrate|run_experiment)\.py" | grep -Ev -- "--camera (synthetic|replay)|--replay|--autotest|--simulate|--smoke|--help" || true)"
+# Only python processes actually running the scripts count (not shells that merely mention them).
+busy="$(pgrep -af "scripts/(calibrate|run_experiment)\.py" | awk '$2 ~ /(^|\/)python[0-9.]*$/' \
+        | grep -Ev -- "--camera (synthetic|replay)|--replay|--autotest|--simulate|--smoke|--help" || true)"
 if [ -n "$busy" ]; then
     echo "The camera is in use (a calibration or experiment is already running):" >&2
     echo "$busy" >&2

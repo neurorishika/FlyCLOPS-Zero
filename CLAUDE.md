@@ -14,6 +14,7 @@ Goal: full feature parity with legacy, but faster, reliable, measured and mainta
 Use the conda env `flyclops-zero` (Python 3.9, `~/mambaforge/envs/flyclops-zero/bin/python`). The package is installed editable from `src/`. Scripts `chdir` to the repo root themselves.
 
 ```bash
+./run_experiments.sh                                               # quick start: run console (also FlyCLOPS-Zero.desktop / Desktop icon)
 python scripts/run_experiment.py                                   # RUN CONSOLE: dataset -> flies -> live run -> review -> next
 python scripts/run_experiment.py --dataset OrcoCsChr_trail         # console with a dataset preselected
 python scripts/run_experiment.py --metadata pre.json [--add-group]   # one dataset run, no UI (autofill, auto review)
