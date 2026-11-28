@@ -73,6 +73,9 @@ class CalibrationEngine:
         self.bright_threshold = 0.6  # mean drive level counted as "bright"
         self.cooldown_s = 0.0 if type(rig).__name__ == "SimulatedRig" else 240.0  # the simulator has no heat
         self.last_bright_t: Optional[float] = None
+        #: ``status(label, frac)`` sink for long operations (the wizard's busy dialog); frac in
+        #: [0, 1] or None when unknown. Set by the UI; a no-op otherwise.
+        self.status_cb: Optional[Callable[[str, Optional[float]], None]] = None
         _show = rig.show
 
         def _watched_show(img, _show=_show):
@@ -851,7 +854,9 @@ class CalibrationEngine:
 
         rad = np.hypot(*(cam_pred - self.cc).T)
         corr = np.zeros_like(cam_pred)
-        for _ in range(6):
+        for it in range(6):
+            self.status(f"Dense dots: locating (pass {it + 1}, {int(np.all(np.isfinite(cam), axis=1).sum())}/{len(cam)} found)",
+                        np.all(np.isfinite(cam), axis=1).mean())
             todo = np.nonzero(~np.all(np.isfinite(cam), axis=1))[0]
             got = 0
             for i in todo:
@@ -959,6 +964,14 @@ class CalibrationEngine:
         self.log(f"dense map: thin-plate spline (smoothing {best:g}), cross-validated error {cv[best]:.3f} mm on held-out dots")
         return out
 
+    def status(self, label: str, frac: Optional[float] = None) -> None:
+        """Report what a long operation is doing (shown in the wizard's busy dialog)."""
+        if self.status_cb is not None:
+            try:
+                self.status_cb(str(label), None if frac is None else float(min(1.0, max(0.0, frac))))
+            except Exception:
+                pass
+
     def wait_for_cool_projector(self, stop: Optional[Callable[[], bool]] = None) -> float:
         """Register in the cool state experiments run in: if a bright full field was shown within
         ``cooldown_s``, show black until that much time has passed (count-down in the log)."""
@@ -972,9 +985,14 @@ class CalibrationEngine:
                  "(bright white grows/shifts the image ~0.1 mm; maps are made in the cool state experiments use)")
         t_end = time.monotonic() + remaining
         next_msg = time.monotonic() + 30
+        next_status = 0.0
         while time.monotonic() < t_end:
             if stop is not None and stop():
                 break
+            if time.monotonic() >= next_status:
+                left = t_end - time.monotonic()
+                self.status(f"Projector cooling before registration: {left:.0f} s left (projector shows black)", 1.0 - left / remaining)
+                next_status = time.monotonic() + 0.5
             time.sleep(0.25)
             if time.monotonic() >= next_msg:
                 self.log(f"  cooling: {t_end - time.monotonic():.0f} s left")
@@ -1001,14 +1019,18 @@ class CalibrationEngine:
         self.dense = None
         self.cam_markers = self.proj_markers = None
         self.wait_for_cool_projector()
+        self.status("Registration 1/3: projector arena (AprilTag + coating edge)", None)
         if self.report.get("projector_arena_source") != "manual":
             self.bootstrap_projector_circle()  # every run: the coating edge may have been re-measured
         else:
             self.run_apriltag()
         if legacy_markers:
+            self.status("Registration: legacy 18 markers", None)
             self.markers_image()
             self.detect_markers_auto()
+        self.status("Registration 2/3: chessboard", None)
         rms = self.run_chessboard()
+        self.status("Registration 3/3: dense dots", None)
         dense = self.run_dense_dots()
         return {"H_refined_rms_proj_px": rms, **dense}
 

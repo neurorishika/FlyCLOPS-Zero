@@ -140,6 +140,111 @@ class Worker(QtCore.QThread):
             self.failed.emit(f"{e}\n{traceback.format_exc(limit=3)}")
 
 
+class BusyOverlay(QtWidgets.QWidget):
+    """Full-window overlay while a background task runs: dims and blocks the whole wizard
+    (mouse and keyboard) and shows a dialog with the task, its live status, a progress bar
+    (busy indicator when the task reports no fraction), elapsed time and, for tasks that can
+    stop early, a Stop button."""
+
+    def __init__(self, parent: QtWidgets.QWidget):
+        super().__init__(parent)
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, False)
+        self.setFocusPolicy(QtCore.Qt.StrongFocus)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setAlignment(QtCore.Qt.AlignCenter)
+        self.box = QtWidgets.QFrame(self)
+        self.box.setObjectName("busybox")
+        self.box.setStyleSheet("#busybox { background: palette(window); border: 1px solid palette(mid); border-radius: 8px; }")
+        self.box.setMinimumWidth(560)
+        self.box.setMaximumWidth(760)
+        b = QtWidgets.QVBoxLayout(self.box)
+        b.setContentsMargins(24, 20, 24, 20)
+        self.title = QtWidgets.QLabel()
+        self.title.setWordWrap(True)
+        self.detail = QtWidgets.QLabel()
+        self.detail.setWordWrap(True)
+        self.detail.setMinimumHeight(40)
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setTextVisible(True)
+        self.elapsed = QtWidgets.QLabel()
+        self.stop_btn = QtWidgets.QPushButton("Stop")
+        self.stop_btn.clicked.connect(self._stop)
+        for w in (self.title, self.detail, self.bar):
+            b.addWidget(w)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.elapsed, 1)
+        row.addWidget(self.stop_btn)
+        b.addLayout(row)
+        lay.addWidget(self.box)
+        self._stop_fn: Optional[Callable] = None
+        self._t0 = 0.0
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.hide()
+
+    def start(self, label: str, stop: Optional[Callable] = None) -> None:
+        self._t0 = time.monotonic()
+        self._stop_fn = stop
+        self.title.setText(f"<h3>{label}</h3>")
+        self.detail.setText("<i>working...</i>")
+        self.bar.setRange(0, 0)  # busy indicator until a fraction arrives
+        self.stop_btn.setVisible(stop is not None)
+        self.stop_btn.setEnabled(True)
+        self.stop_btn.setText("Stop")
+        self._tick()
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self.timer.start(500)
+
+    def finish(self) -> None:
+        self.timer.stop()
+        self.hide()
+
+    def set_status(self, label: str, frac) -> None:
+        if label:
+            self.detail.setText(label)
+        if frac is not None and frac >= 0:
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int(round(1000 * frac)))
+            self.bar.setFormat(f"{100 * frac:.0f} %")
+
+    def set_line(self, line: str) -> None:
+        """Latest log line, as a fallback status for tasks that report nothing else."""
+        self.detail.setText(line)
+
+    def _stop(self) -> None:
+        if self._stop_fn is not None:
+            self._stop_fn()
+            self.stop_btn.setEnabled(False)
+            self.stop_btn.setText("Stopping...")
+
+    def _tick(self) -> None:
+        t = time.monotonic() - self._t0
+        self.elapsed.setText(f"elapsed {int(t // 60)}:{int(t % 60):02d}   (the wizard is locked while this runs)")
+
+    def paintEvent(self, ev):
+        p = QtGui.QPainter(self)
+        p.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 150))
+
+    # swallow all input so nothing underneath can be clicked or typed into
+    def mousePressEvent(self, ev):
+        ev.accept()
+
+    def mouseReleaseEvent(self, ev):
+        ev.accept()
+
+    def mouseDoubleClickEvent(self, ev):
+        ev.accept()
+
+    def wheelEvent(self, ev):
+        ev.accept()
+
+    def keyPressEvent(self, ev):
+        ev.accept()
+
+
 class Smoother:
     """Rolling median of a live score plus its spread, so meters do not jump with
     projector/camera beat flicker or sensor noise."""
@@ -922,6 +1027,7 @@ class VerifyPage(Page):
 
         def prog(label, frac):
             self.win.progress_signal.emit(int(frac * 100))
+            self.win.status_signal.emit(str(label), float(frac))
 
         def done(rows):
             img = stability_plot(rows)
@@ -929,7 +1035,8 @@ class VerifyPage(Page):
                 self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
                 self.win.view.caption = "stability: held-out error vs time with a fixed map"
 
-        self.win.run(lambda: self.E.stability_test(dur, 30.0, load, stop=lambda: self._stop, progress=prog), done)
+        self.win.run(lambda: self.E.stability_test(dur, 30.0, load, stop=lambda: self._stop, progress=prog), done,
+                     label=f"Stability test ({self.st_min.value():g} min)", stop=lambda: setattr(self, "_stop", True))
 
     def run_(self):
         def work():
@@ -1028,6 +1135,7 @@ class UniformityPage(Page):
 
     def _prog(self, label, frac):
         self.win.progress_signal.emit(int(frac * 100))
+        self.win.status_signal.emit(str(label), float(frac))
 
     def measure(self):
         self.win.run(lambda: self.E.measure_uniformity(n_frames=self.frames.value(), smooth_mm=self.smooth.value(), target_percentile=self.pct.value(), progress=self._prog), self.show_res)
@@ -1372,6 +1480,7 @@ class CalibrationWindow(QtWidgets.QMainWindow):
     projector_signal = QtCore.Signal(object)
     log_signal = QtCore.Signal(str)
     progress_signal = QtCore.Signal(int)
+    status_signal = QtCore.Signal(str, float)  # busy dialog: label, fraction (-1 = unknown)
 
     def __init__(self, engine_factory, projector_screen, simulated=False, previous=None, out=None, root=".", experiment_exposure_us=9000, pages=None, title=None, active_cal=None):
         super().__init__()
@@ -1397,6 +1506,7 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self._gui_thread = threading.current_thread()
         self.last_projector = None
         self.E: CalibrationEngine = engine_factory(self.show_projector, self.log)
+        self.E.status_cb = lambda label, frac: self.status_signal.emit(label, -1.0 if frac is None else frac)
         # layout
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -1444,7 +1554,15 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.timer.timeout.connect(self.tick)
         self.timer.start(70)
         self.resize(1700, 1000)
+        self.overlay = BusyOverlay(self)
+        self.status_signal.connect(self.overlay.set_status)
+        self.progress_signal.connect(lambda v: self.overlay.set_status("", v / 100.0))
         self.goto(0)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if hasattr(self, "overlay"):
+            self.overlay.setGeometry(self.rect())
 
     # ------------------------------------------------------------ projector
     def show_projector(self, img):
@@ -1473,26 +1591,33 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.pages[i].enter()
         self.pages[i].setFocus()
 
-    def run(self, fn, on_done=None):
+    def run(self, fn, on_done=None, label: Optional[str] = None, stop: Optional[Callable] = None):
+        """Run ``fn`` in a worker thread behind the busy overlay (the wizard is locked until it
+        finishes). ``label`` titles the dialog (default: the current step); ``stop`` adds a Stop
+        button for tasks that can end early."""
         if self.worker is not None and self.worker.isRunning():
             self.log("busy")
             return
+        page = self.stack.currentWidget()
         self.busy.setText("<b>working...</b>")
         self.back.setEnabled(False)
         self.next.setEnabled(False)
+        self.overlay.start(label or (page.title if page is not None else "Working"), stop)
         self.worker = Worker(fn)
 
-        def finished(res):
+        def end():
+            self.overlay.finish()
             self.busy.setText("")
             self.back.setEnabled(True)
             self.next.setEnabled(True)
+
+        def finished(res):
+            end()
             if on_done:
                 on_done(res)
 
         def failed(msg):
-            self.busy.setText("")
-            self.back.setEnabled(True)
-            self.next.setEnabled(True)
+            end()
             self.log("ERROR: " + msg)
 
         self.worker.done.connect(finished)
@@ -1508,6 +1633,8 @@ class CalibrationWindow(QtWidgets.QMainWindow):
             self._logfile.flush()
         if hasattr(self, "logbox"):
             self.logbox.appendPlainText(line)
+        if hasattr(self, "overlay") and self.overlay.isVisible() and not line.endswith(" busy"):
+            self.overlay.set_line(line[9:] if len(line) > 9 else line)
         else:
             print(line)
 
