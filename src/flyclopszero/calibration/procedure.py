@@ -1773,6 +1773,44 @@ class CalibrationEngine:
         self.log(f"saved {out}")
         return out
 
+    def save_uniformity(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".") -> str:
+        """Uniformity-only update of an existing calibration: copy ``src`` with the newly measured
+        flat-field (correction, gamma, profile, glare mask). Maps and edges are unchanged."""
+        u = self.uniformity
+        if u is None:
+            raise RuntimeError("measure uniformity first")
+        if not u.metrics_after:
+            raise RuntimeError("verify the correction first")
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        base = os.path.splitext(os.path.basename(src))[0]
+        out = out or os.path.join(root, "calibrations", f"{base}_ff_{stamp}.h5")
+        shutil.copy(src, out)
+        with h5py.File(out, "a") as f:
+            for k in ("flatfield", "uniformity_profile", "uniformity_glare_mask"):
+                if k in f:
+                    del f[k]
+            f.create_dataset("flatfield", data=u.correction.astype(np.float32), compression="gzip", compression_opts=4)
+            f.create_dataset("uniformity_profile", data=u.profile.astype(np.float32), compression="gzip", compression_opts=4)
+            if getattr(u, "glare", None) is not None:
+                f.create_dataset("uniformity_glare_mask", data=u.glare.astype(np.uint8), compression="gzip", compression_opts=4)
+            f.attrs["flatfield_gamma"] = np.asarray(u.gamma, dtype=np.float64)
+            f.attrs["uniformity_before"] = str(u.metrics_before)
+            f.attrs["uniformity_after"] = str(u.metrics_after)
+            f.attrs["uniformity_method"] = str(getattr(u, "method", ""))
+            f.attrs["uniformity_refine"] = str(self.report.get("uniformity_refine", ""))
+            f.attrs["flatfield_note"] = f"{stamp}: flat-field re-measured (uniformity-only update)"
+            f.attrs["source_file"] = src
+        os.makedirs(os.path.join(root, "calibrations", "history"), exist_ok=True)
+        shutil.copy(out, os.path.join(root, "calibrations", "history", os.path.basename(out)))
+        if activate:
+            cfg_path = os.path.join(root, "config.yaml")
+            txt = open(cfg_path).read()
+            txt = re.sub(r"(\n  calibration: )\S+", rf"\g<1>{os.path.relpath(out, root)}", txt, count=1)
+            open(cfg_path, "w").write(txt)
+            self.log(f"config.yaml rig.calibration -> {os.path.relpath(out, root)}")
+        self.log(f"saved {out}")
+        return out
+
     # ------------------------------------------------------------------ reuse
     def load_previous(self, path: str) -> dict:
         got = {}

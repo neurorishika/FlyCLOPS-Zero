@@ -29,6 +29,7 @@ def main() -> int:
     ap.add_argument("--autotest", metavar="DIR", help="drive every step automatically (simulated rig) and save screenshots")
     ap.add_argument("--verify", action="store_true", help="verification mode: check the active calibration against the rig as it is now")
     ap.add_argument("--manual-arena", action="store_true", help="include the manual projector-arena page (fallback if the AprilTag fails)")
+    ap.add_argument("--uniformity", action="store_true", help="uniformity only: re-measure the flat-field of the active calibration (maps and edges unchanged)")
     ap.add_argument("--edges", action="store_true", help="edges only: re-measure the machined rim + coating edge of the active calibration (maps unchanged)")
     ap.add_argument("--calibration", default=None, help="calibration to verify (default: config.yaml rig.calibration)")
     ap.add_argument("--smoke", metavar="DIR", help="real rig: open camera + projector window, screenshot the filter page and visibility check, quit")
@@ -38,7 +39,7 @@ def main() -> int:
     import numpy as np
     from PySide2 import QtCore, QtWidgets
 
-    from flyclopszero.calibration.gui import CALIBRATION_PAGES, EDGE_PAGES, VERIFY_PAGES, CalibrationWindow, EdgesPage, ProjectorArenaPage
+    from flyclopszero.calibration.gui import CALIBRATION_PAGES, EDGE_PAGES, UNIFORMITY_PAGES, VERIFY_PAGES, CalibrationWindow, EdgesPage, ProjectorArenaPage
     from flyclopszero.calibration.model import load_calibration
     from flyclopszero.calibration.procedure import CalibrationEngine
     from flyclopszero.calibration.rig import RealRig, SimulatedRig
@@ -83,16 +84,17 @@ def main() -> int:
 
     previous = args.previous if args.previous else (None if sim else cfg["rig"]["calibration"])
     active = None
-    if args.verify or args.edges:
+    if args.verify or args.edges or args.uniformity:
         active = load_calibration(args.calibration or cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
         if active.camera_offset is not None:  # verify with the camera configured as in config.yaml
             cam_cfg.setdefault("offset_x", active.camera_offset[0])
     win = CalibrationWindow(
         engine_factory, screen, simulated=sim, previous=previous, out=args.out, root=ROOT,
         experiment_exposure_us=float(cam_cfg.get("exposure_us", 9000)),
-        pages=VERIFY_PAGES if args.verify else (EDGE_PAGES if args.edges else (
+        pages=VERIFY_PAGES if args.verify else (EDGE_PAGES if args.edges else UNIFORMITY_PAGES if args.uniformity else (
             tuple(p for c in CALIBRATION_PAGES for p in ((ProjectorArenaPage, c) if c is EdgesPage else (c,))) if args.manual_arena else None)),
-        title="FlyCLOPS-Zero calibration check" if args.verify else ("FlyCLOPS-Zero arena edges" if args.edges else None), active_cal=active,
+        title="FlyCLOPS-Zero calibration check" if args.verify else ("FlyCLOPS-Zero arena edges" if args.edges else
+                                                                     "FlyCLOPS-Zero flat-field" if args.uniformity else None), active_cal=active,
     )
     if win.projector is not None:
         win.projector.show()

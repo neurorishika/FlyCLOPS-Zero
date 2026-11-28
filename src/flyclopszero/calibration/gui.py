@@ -1315,6 +1315,40 @@ class EdgeSavePage(Page):
 EDGE_PAGES = (VSetupPage, FilterPage, EdgesPage, EdgeSavePage)
 
 
+class UniformitySavePage(Page):
+    title = "Save flat-field"
+    instructions = (
+        "Writes a <b>copy</b> of the active calibration with the newly measured flat-field (maps and edges unchanged). "
+        "<b>Activate</b> points config.yaml at the copy."
+    )
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
+        self.activate.setChecked(not win.simulated)
+        self.body.addWidget(self.activate)
+        self.button("Save", self.save)
+        self.button("Close", win.close)
+        self.res = self.label("")
+
+    def enter(self):
+        self.E.show_white(0)
+
+    def save(self):
+        try:
+            out = self.E.save_uniformity(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked(), root=self.win.root)
+        except Exception as e:
+            self.win.log(f"save failed: {e}")
+            return
+        self.win.saved = out
+        self.res.setText(f"<span style='color:{GOOD}'>saved {out}</span>")
+        self.complete = True
+
+
+UNIFORMITY_PAGES = (VSetupPage, FilterPage, UniformityPage, UniformitySavePage)
+
+
 # =========================================================================== window
 class CalibrationWindow(QtWidgets.QMainWindow):
     projector_signal = QtCore.Signal(object)
