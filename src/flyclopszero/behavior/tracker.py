@@ -216,8 +216,9 @@ class FlyTracker:
             meas[:, 3] *= self.scale**2
         return meas
 
-    def process(self, gray: np.ndarray, t: float, return_debug: bool = False):
-        """Track one frame. ``t`` is the capture time in seconds (camera clock preferred)."""
+    def process(self, gray: np.ndarray, t: float, return_debug: bool = False, debug_size: int = 0):
+        """Track one frame. ``t`` is the capture time in seconds (camera clock preferred).
+        ``debug_size`` > 0 renders the debug image with that longest side (live view)."""
         fg = self._foreground(gray)
         meas = self._detect(fg)
         self.n_detected = len(meas)
@@ -235,7 +236,7 @@ class FlyTracker:
         elif n > 0:
             self._update_tracks(meas, t, dt)
 
-        debug = self._debug_image(gray, fg) if return_debug else None
+        debug = self._debug_image(gray, fg, debug_size) if return_debug else None
         return self._estimates(), debug
 
     def _update_tracks(self, meas: np.ndarray, t: float, dt: float) -> None:
@@ -334,19 +335,39 @@ class FlyTracker:
             )
         return out
 
-    def _debug_image(self, gray, fg):
-        g = gray if self.scale == 1 else cv2.resize(gray, (self.proc_shape[1], self.proc_shape[0]))
-        img = cv2.cvtColor(g, cv2.COLOR_GRAY2BGR)
+    def _debug_image(self, gray, fg, size: int = 0):
+        """Frame with the foreground tinted red and the tracks drawn. With ``size`` > 0 it is
+        built directly at that longest side (the live views show it small; building and
+        JPEG-encoding the full 2048² frame cost ~18 ms of tracker time per debug frame)."""
+        ph, pw = self.proc_shape
+        f = 1.0 if size <= 0 or max(ph, pw) <= size else size / max(ph, pw)
+        oh, ow = max(1, round(ph * f)), max(1, round(pw * f))
+        if (oh, ow) == gray.shape[:2]:
+            g = gray
+        else:
+            g = cv2.resize(gray, (ow, oh), interpolation=cv2.INTER_AREA if f < 1 or self.scale > 1 else cv2.INTER_LINEAR)
         x0, y0, x1, y1 = self.roi
-        sub = img[y0:y1, x0:x1]
-        sub[fg > 0] = (0.5 * sub[fg > 0] + (0, 0, 127)).astype(np.uint8)
+        ox0, oy0 = int(round(x0 * f)), int(round(y0 * f))
+        ox1, oy1 = max(ox0 + 1, int(round(x1 * f))), max(oy0 + 1, int(round(y1 * f)))
+        m = fg if f == 1.0 else cv2.resize(fg, (ox1 - ox0, oy1 - oy0), interpolation=cv2.INTER_NEAREST)
+        # Foreground tinted red: B = G = g/2, R = g/2 + 127 (integer ops on one channel, then merge)
+        sub = g[oy0:oy1, ox0:ox1]
+        half = sub >> 1
+        on = m > 0
+        bg_ch = g.copy()
+        np.copyto(bg_ch[oy0:oy1, ox0:ox1], half, where=on)
+        r_ch = g.copy()
+        np.copyto(r_ch[oy0:oy1, ox0:ox1], half + 127, where=on)
+        img = cv2.merge((bg_ch, bg_ch, r_ch))
+        k = f / self.scale  # full-res px -> debug image px
+        lw = 1 if k < 0.6 else 2
         for trk in self.tracks:
             if not np.all(np.isfinite(trk.pos)):
                 continue
-            x, y = trk.pos / self.scale
-            cv2.circle(img, (int(x), int(y)), max(4, int(20 / self.scale)), (0, 255, 0), 2)
+            x, y = trk.pos * k
+            cv2.circle(img, (int(x), int(y)), max(4, int(20 * k)), (0, 255, 0), lw)
             if np.isfinite(trk.heading):
-                L = 40 / self.scale
-                cv2.line(img, (int(x), int(y)), (int(x + L * np.cos(trk.heading)), int(y + L * np.sin(trk.heading))), (0, 255, 255), 2)
-            cv2.putText(img, str(trk.id), (int(x) + 8, int(y) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 0), 2)
+                L = max(8.0, 40 * k)
+                cv2.line(img, (int(x), int(y)), (int(x + L * np.cos(trk.heading)), int(y + L * np.sin(trk.heading))), (0, 255, 255), lw)
+            cv2.putText(img, str(trk.id), (int(x) + 8, int(y) - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.8 if k >= 0.6 else 0.5, (255, 255, 0), lw)
         return img

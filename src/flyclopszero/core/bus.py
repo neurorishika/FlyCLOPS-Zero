@@ -14,6 +14,7 @@ Large arrays never travel over ZMQ; they go through :mod:`flyclopszero.core.shm`
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 
 import msgpack
@@ -84,14 +85,19 @@ class StreamSender:
         self.sock.setsockopt(zmq.LINGER, 5000)  # let queued rows flush on close
         self.sock.connect(address)
         self.dropped = 0
+        self.dropped_by_topic: dict = {}
 
     def send(self, topic: str, obj: Any) -> None:
         try:
             self.sock.send(pack((topic, obj)), zmq.NOBLOCK)
-        except zmq.Again:
+        except zmq.Again:  # never block the hot path; count it (reported at close, in summary.json)
             self.dropped += 1
+            self.dropped_by_topic[topic] = self.dropped_by_topic.get(topic, 0) + 1
 
     def close(self) -> None:
+        if self.dropped:
+            # One fixed-format line per stage log; analysis.summary collects these.
+            logging.getLogger("bus").warning("log rows dropped: %d %s", self.dropped, self.dropped_by_topic)
         self.sock.close()
 
 

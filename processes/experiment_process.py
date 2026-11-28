@@ -85,6 +85,9 @@ def main(ctx: ProcessContext) -> None:
 
     start_on = ecfg.get("start_on", "tracking")  # "tracking" | "immediate"
     max_duration = ecfg.get("max_duration_s")  # optional hard cap
+    # Give up if tracking never initialises (the tracker needs exactly n_targets blobs for
+    # min_detection_counts frames): a wrong fly count otherwise waits forever. 0/None = wait.
+    init_timeout = float(ecfg.get("init_timeout_s", 300.0) or 0.0)
     fallback_s = 1.0 / float(ecfg.get("min_update_hz", 60))
     flies: Dict[int, Fly] = {}
     last_msg = None
@@ -96,6 +99,7 @@ def main(ctx: ProcessContext) -> None:
     t = 0.0
     prog = ctx.progress  # shared [t, n_detected, started] for the supervisor / run console
     ctx.set_ready(NAME)
+    wait_since = time.monotonic()
     try:
         while not ctx.stop.is_set():
             msg = sub.poll(timeout_ms=int(fallback_s * 1000))
@@ -118,9 +122,18 @@ def main(ctx: ProcessContext) -> None:
                         prog[1] = last_msg["n_detected"]
                     scene_pub.send({"seq": seq, "frame_id": -1, "t_logic_ns": t_now, "started": False, "verts": Scene().pack()})
                     seq += 1
+                    nd = last_msg["n_detected"] if last_msg else 0
+                    waited = time.monotonic() - wait_since
+                    if init_timeout > 0 and waited > init_timeout:
+                        result["reason"] = "init_timeout"
+                        result["error"] = (f"tracking did not initialise in {init_timeout:.0f} s: {nd} of {ectx.n_targets} "
+                                           f"flies detected (check the fly count / n_targets and the arena)")
+                        log.error(result["error"])
+                        log_event("tracking_init_timeout", n_detected=nd, n_targets=ectx.n_targets, waited_s=round(waited, 1))
+                        ctx.stop.set()
+                        break
                     if status_lim.ok():
-                        nd = last_msg["n_detected"] if last_msg else 0
-                        ctx.set_status(NAME, f"waiting for tracking ({nd}/{ectx.n_targets} detected)")
+                        ctx.set_status(NAME, f"waiting for tracking ({nd}/{ectx.n_targets} detected, {waited:.0f}s)")
                     continue
             t = (t_now - t0_ns) / 1e9
             if prog is not None:
@@ -190,8 +203,6 @@ def main(ctx: ProcessContext) -> None:
             exp.teardown()
         except Exception:
             log.exception("teardown failed")
-        if stream.dropped:
-            log.warning("log rows dropped: %d", stream.dropped)
         sub.close()
         scene_pub.close()
         stream.close()

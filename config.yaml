@@ -56,7 +56,8 @@ tracker:
   mask_arena: true
   arena_mask_margin_mm: 2.0
   prediction_lead_s: 0.03 # lead time for future_x/future_y (approx. capture->photon latency)
-  debug_every: 10 # publish a tracker debug image every N frames (0 = off); see scripts/view_debug.py
+  debug_every: 10 # publish a tracker debug image every N frames (0 = off): run-console live view, scripts/view_live.py
+  debug_size: 1024 # debug image longest side in px (0 = full 2048²: ~18 ms of tracker time per image instead of ~2)
 
 display:
   position: [0, 0] # projector top-left in the X screen
@@ -113,6 +114,10 @@ realtime:
   # (e.g. IDE helpers) cannot preempt them. Remove or edit for a different machine.
   cpu_affinity: {} # e.g. {renderer: [15], camera: [14], tracker: [12, 13]}; measured no benefit on this host
   nice: {}
+  # SCHED_FIFO priority for a stage's main thread, e.g. {tracker: 50, renderer: 50} (needs ulimit -r).
+  # Off: replay A/B 2026-11-28 showed single-core pinning + FIFO starving the stage's own ZMQ
+  # thread (track->logic p99 1.2 s); refused for stages pinned to one CPU.
+  sched_fifo: {}
 
 logging:
   level: INFO

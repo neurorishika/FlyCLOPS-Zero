@@ -94,7 +94,8 @@ Each session folder contains:
 - spawns one process per stage;
 - coordinates them with multiprocessing Events (ready barrier, stop, logger drain) and heartbeats;
 - switches the IR backlight (Kasa plug) and LED panel;
-- shuts down in order;
+- shuts down in order (Ctrl+C, SIGTERM and SIGHUP all take this path; after SIGHUP its messages go to `logs/supervisor.log`);
+- if the supervisor itself dies (SIGKILL, crash), each stage's parent watch stops it and the logger closes `data.h5` after a 10 s grace, so nothing is orphaned and the camera ring leaves `/dev/shm`;
 - prints a latency/drop summary.
 
 ```
@@ -125,10 +126,14 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
   - A Kalman filter per fly with a white-noise-acceleration model and real dt (camera clock), plus Hungarian assignment.
   - Head/tail are resolved from motion. Misses are flagged rather than given stale values.
   - Outputs: `x/y_px`, `x/y_mm`, speeds in px/s and mm/s, `future_*`.
+  - Live-view debug image every `debug_every` frames, built at `debug_size` (1024 px): 2.1 ms. At full 2048² it cost ~18 ms per image and caused ~10 % skipped frames.
 - **`experiment_process`**
   - Loads the experiment through `experiments/registry.py` and calls `update(t, flies) -> Scene`. Passes run metadata and the balancing history in `ExperimentContext`, and writes `experiment_result.json`.
   - Runs on every tracking result, with a ≥60 Hz fallback timer, so the stimulus never freezes.
   - The clock starts when tracking initialises. With `n_targets: 0` it waits for an empty arena.
+  - If tracking has not initialised after `experiment.init_timeout_s` (default 300 s; 0 = wait forever), the run ends as **failed** (`init_timeout`, "k of n flies detected"). Before this, a wrong fly count waited forever.
+  - The lasso kernel (numba) is warmed up in `TrailTask.__init__`, before ready. Its first call costs ~0.1 s even from the cache, and used to land on the first engagement.
+  - Log rows a stage could not queue are counted per topic, logged at exit and listed in `summary.json: log_rows_dropped`.
 - **`renderer_process`** (`projection/gl_renderer.py`, moderngl)
   1. Scene triangles are drawn into an MSAA camera-space canvas.
   2. A full-screen shader samples the canvas through the `proj_to_cam` map texture, applying the arena mask and gain.
@@ -257,6 +262,7 @@ Tools:
 | memory | flat: 10-min soak, 64,914 frames, 0 lost | |
 | all 28 legacy-equivalent experiments on the real rig (`--fit-duration 30`) | exit 0, 0 frames lost, 10.1–10.6 ms p50 / ≤ 22 ms p99, all segments shown | |
 | missed vblanks | ~0.05–0.15 % (≈ 1 per 1–2 min) under background load; 0 on an idle machine | |
+| legacy replay, 108 fps, 2026-11-28 (2 runs each): small debug image | skipped 1 % (was 10 %), frame→tracked p95 10.5 ms (was 19.8), frame→flip p50/p95/p99 13.9/18.5/21.8 ms | 15.6/29.8/33.8 ms |
 
 True photon latency needs a photodiode, because the camera is IR-filtered and can't see the stimulus. The table adds the projector's own latency on top.
 
@@ -297,6 +303,7 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
   - Done: physical arena edge detection, ROI selection, focus metrics, and the projector circle derived from the camera circle (`projector_circle_from_camera`).
   - Done since: automatic projector arena, dense dot registration, the measured radial-grid check, and frame-locked exposures. **Not yet run on the real rig.**
   - Possible next: structured light (Gray code + phase shift) for per-pixel correspondences, if the real-rig radial check shows residual structure.
+- **SCHED_FIFO / pinning** (`realtime.sched_fifo`, `cpu_affinity`): off. On the replay A/B, pinning each stage to one CPU with a FIFO main thread starved that stage's own ZMQ thread (track→logic p99 1.2 s). FIFO is refused for single-CPU stages. Under heavy load on CPUs 0–15, pinned+FIFO kept tracking at 15 ms where the default reached 49 ms, but that layout's tail needs work first.
 - **Background CPU load:** the VS Code unittest-discovery processes (about 60 % CPU each since October) are the likely cause of the residual missed vblanks; kill them on the rig PC.
 - **Photodiode latency test.** Measure true capture→photon latency.
 - **Hardware camera trigger.** Not implemented in either system.

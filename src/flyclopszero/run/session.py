@@ -430,7 +430,10 @@ class RunSession:
             except (OSError, ValueError):
                 pass
         reason = res.get("reason", "no result")
-        if self.exit_code != 0 or reason == "error":
+        if reason == "init_timeout" and not self.failure:
+            self.failure = res.get("error", "tracking did not initialise")
+            self.exit_code = 1
+        if self.exit_code != 0 or reason in ("error", "init_timeout"):
             status = "failed"
         elif reason == "schedule_complete":
             status = "completed"

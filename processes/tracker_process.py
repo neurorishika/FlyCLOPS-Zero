@@ -66,6 +66,7 @@ def main(ctx: ProcessContext) -> None:
     pub = LatestPublisher(zctx, ctx.addresses["estimates"])
     stream = StreamSender(zctx, ctx.addresses["log"])
     debug_every = int(tcfg.get("debug_every", 0))
+    debug_size = int(tcfg.get("debug_size", 1024))  # live-view image, longest side (0 = full res)
     debug_pub = LatestPublisher(zctx, ctx.addresses["debug"]) if debug_every else None
     reader = LatestReader(ring)
     stats = StageStats(log, NAME)
@@ -87,7 +88,7 @@ def main(ctx: ProcessContext) -> None:
             t0 = time.perf_counter()
             t_s = (meta.t_cam_ns if meta.t_cam_ns >= 0 else meta.t_host_ns) / 1e9
             want_debug = bool(debug_every) and tracker.frame_count % debug_every == 0
-            ests, dbg = tracker.process(frame, t_s, return_debug=want_debug)
+            ests, dbg = tracker.process(frame, t_s, return_debug=want_debug, debug_size=debug_size)
             t_track = now_ns()
             flies = []
             for e in ests:

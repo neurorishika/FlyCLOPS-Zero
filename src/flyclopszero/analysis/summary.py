@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Dict
 
 import h5py
 import numpy as np
+
+_DROPPED = re.compile(r"log rows dropped: (\d+)")
 
 
 def _pct(a: np.ndarray) -> Dict[str, float]:
@@ -55,6 +58,23 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
             ev = tables["events"][()]
             out["events"] = [f"{e['source'].decode()}:{e['event'].decode()} {e['data'].decode() if isinstance(e['data'], bytes) else e['data']}" for e in ev]
 
+    # Rows a stage could not hand to the logger (StreamSender never blocks; it counts and
+    # logs "log rows dropped: N {...}" at exit). Never silent: summary.json and the text.
+    dropped = {}
+    log_dir = os.path.join(session_dir, "logs")
+    if os.path.isdir(log_dir):
+        for fn in sorted(os.listdir(log_dir)):
+            if fn.endswith(".log"):
+                try:
+                    with open(os.path.join(log_dir, fn), errors="replace") as lf:
+                        for line in lf:
+                            m = _DROPPED.search(line)
+                            if m:
+                                dropped[fn[:-4]] = dropped.get(fn[:-4], 0) + int(m.group(1))
+                except OSError:
+                    pass
+    out["log_rows_dropped"] = dropped
+
     def fmt(d):
         return " ".join(f"{k}={v:.1f}" for k, v in d.items()) if d else "n/a"
 
@@ -67,6 +87,8 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
         f"video: camera {out.get('camera_video_frames', 0)} frames (missing ids {out.get('camera_video_missing_ids', 'n/a')}), "
         f"stimulus {out.get('stimulus_video_frames', 0)} frames"
     )
+    if dropped:
+        lines.append(f"!! log rows dropped: {dropped}")
     for e in out.get("events", [])[-8:]:
         lines.append(f"  event {e}")
     lines.append("=" * 72)

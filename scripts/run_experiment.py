@@ -101,7 +101,21 @@ def run_cli(run) -> int:
             print("\nforcing exit")
             run.kill()
 
+    def on_term(signum, _frame):
+        # SIGTERM (kill, systemd, timeout) / SIGHUP (terminal closed): stop and finalise like
+        # the first Ctrl+C. Without this the supervisor died at once: no ordered shutdown,
+        # the IR backlight left on, orphaned stages holding the camera ring.
+        if signum == signal.SIGHUP:  # the terminal is gone; keep the messages in the session
+            try:
+                sys.stdout = sys.stderr = open(os.path.join(run.session_dir, "logs", "supervisor.log"), "a", buffering=1)
+            except OSError:
+                sys.stdout = sys.stderr = open(os.devnull, "w")
+        print(f"\n{signal.Signals(signum).name}: stopping (data is being finalised)")
+        run.request_stop()
+
     signal.signal(signal.SIGINT, on_sigint)
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGHUP, on_term)
     try:
         run.start()
     except Exception as e:

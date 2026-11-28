@@ -18,6 +18,7 @@ import logging
 import os
 import signal
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
@@ -61,12 +62,15 @@ class ProcessContext:
         self.ready[name].set()
 
     def wait_all_ready(self, timeout: float = 60.0, exclude: tuple = ()) -> bool:
+        """True once every stage (except ``exclude``) is ready; False on timeout or as soon as
+        ``stop`` is set (a stage that died before ready must not leave the others waiting)."""
         deadline = time.monotonic() + timeout
         for n, ev in self.ready.items():
             if n in exclude:
                 continue
-            if not ev.wait(max(0.0, deadline - time.monotonic())):
-                return False
+            while not ev.wait(min(0.1, max(0.0, deadline - time.monotonic()))):
+                if self.stop.is_set() or time.monotonic() >= deadline:
+                    return False
         return True
 
     @property
@@ -133,7 +137,41 @@ def init_stage(ctx: ProcessContext, name: str) -> logging.Logger:
             os.nice(int(nice))
         except Exception as e:  # negative nice needs privileges; harmless if refused
             logger.info("nice %s not applied: %s", nice, e)
+    prio = (rt.get("sched_fifo") or {}).get(name)
+    if prio and cpus and len(cpus) == 1:
+        # Measured 2026-11-28 (replay, 108 fps): FIFO main thread + its own ZMQ I/O / OpenCV
+        # threads on the same single CPU -> the I/O thread starves until RT throttling, and
+        # track->logic latency reached p99 1.2 s. Refuse that combination.
+        logger.warning("SCHED_FIFO not applied: %s is pinned to a single CPU %s (priority inversion with its helper threads)", name, cpus)
+        prio = None
+    if prio:
+        # Main thread only: SCHED_RESET_ON_FORK keeps threads started later (OpenCV / numba
+        # pools, ZMQ I/O) on the normal policy. Needs RLIMIT_RTPRIO >= prio (ulimit -r).
+        try:
+            os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(int(prio)))
+            logger.info("SCHED_FIFO priority %d (main thread)", int(prio))
+        except Exception as e:  # pragma: no cover - platform / limits dependent
+            logger.warning("SCHED_FIFO %s not applied: %s", prio, e)
+    _start_parent_watch(ctx, name, logger)
     return logger
+
+
+def _start_parent_watch(ctx: ProcessContext, name: str, logger: logging.Logger, grace_s: float = 10.0) -> None:
+    """Stop this stage if the supervisor dies (SIGKILL, crash): stages are not daemonic, so
+    without this they run on forever, holding the camera ring and the logger's data.h5.
+    The logger waits ``grace_s`` for the producers to drain, then closes data.h5 normally."""
+    ppid = os.getppid()
+
+    def watch() -> None:
+        while os.getppid() == ppid:
+            time.sleep(1.0)
+        logger.error("supervisor (pid %d) is gone; stopping this stage", ppid)
+        ctx.stop.set()
+        if ctx.logger_stop is not None and name == "logger":
+            time.sleep(grace_s)
+            ctx.logger_stop.set()
+
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
 
 
 class RateLimiter:

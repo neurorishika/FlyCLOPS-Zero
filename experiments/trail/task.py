@@ -53,6 +53,25 @@ def _lasso_integrate(r, theta, r_dot, theta_dot, r0, k_r, c_r, w, c_theta, eps, 
     return out[:n]
 
 
+def _lasso(r, theta, r_dot, theta_dot, r0, k_r, c_r, w, c_theta, eps, dt, max_steps):
+    """One argument signature (11 float64 + int64), so the warm-up compiles/loads exactly the
+    specialisation the run uses (a YAML int like ``k_r: 1`` would otherwise compile anew)."""
+    return _lasso_integrate(float(r), float(theta), float(r_dot), float(theta_dot), float(r0), float(k_r), float(c_r),
+                            float(w), float(c_theta), float(eps), float(dt), int(max_steps))
+
+
+_LASSO_WARM = False
+
+
+def warm_up_lasso() -> None:
+    """Load the numba kernel before the run (first call ~0.1 s even from the on-disk cache;
+    otherwise it lands on the first engagement and stalls the stimulus loop)."""
+    global _LASSO_WARM
+    if not _LASSO_WARM:
+        _lasso(30.0, 0.0, 1.0, 0.1, 40.0, 1.0, 2.0, 1.0, 1.0, 0.5, 0.01, 4)
+        _LASSO_WARM = True
+
+
 @dataclass
 class LassoParams:
     k_r: float = 1.0
@@ -110,7 +129,7 @@ def make_lasso(fly, radius: float, width: float, p: LassoParams, other_paths: Se
     w_ = p.w * np.sign(theta_dot)
     c_r = p.c_r if p.c_r is not None else 2 * np.sqrt(p.k_r)
     max_steps = int(p.t_max / p.dt)
-    traj = _lasso_integrate(r, theta, r_dot, theta_dot, radius, p.k_r, c_r, w_, p.c_theta, p.epsilon_mm, p.dt, max_steps)
+    traj = _lasso(r, theta, r_dot, theta_dot, radius, p.k_r, c_r, w_, p.c_theta, p.epsilon_mm, p.dt, max_steps)
     R, TH, RD, THD = traj[:, 0], traj[:, 1], traj[:, 2], traj[:, 3]
     cos, sin = np.cos(TH), np.sin(TH)
     xy = np.c_[R * cos, R * sin]
@@ -187,6 +206,8 @@ class TrailTask:
         self.bg_color = tuple(background_color)
         self.lasso = lasso
         self.lp = lasso_params or LassoParams()
+        if lasso:
+            warm_up_lasso()
         if task_boundary_mm is not None:
             self.lp.task_boundary_mm = task_boundary_mm
         assert mode in ("visible", "surround")
