@@ -1,0 +1,1423 @@
+"""Calibration wizard (PySide2).
+
+Main window (operator monitor): step list | instructions + controls | live camera view.
+Projector window: frameless, full screen on the projector output.
+
+All heavy work runs in a worker thread; the projector is updated in the GUI thread via a
+blocking signal so the engine (calibration.procedure) stays UI-agnostic.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+import traceback
+from typing import Callable, List, Optional
+
+import cv2
+import numpy as np
+from PySide2 import QtCore, QtGui, QtWidgets
+
+from . import uniformity as U
+from .procedure import CalibrationEngine
+
+GOOD = "#2e7d32"
+BAD = "#c62828"
+WARN = "#ef6c00"
+
+
+def to_qimage(img: np.ndarray) -> QtGui.QImage:
+    img = np.ascontiguousarray(img)
+    if img.ndim == 2:
+        h, w = img.shape
+        return QtGui.QImage(img.data, w, h, w, QtGui.QImage.Format_Grayscale8).copy()
+    h, w, _ = img.shape
+    return QtGui.QImage(img.data, w, h, 3 * w, QtGui.QImage.Format_RGB888).copy()
+
+
+# =========================================================================== widgets
+class ImageView(QtWidgets.QWidget):
+    """Aspect-preserving image display with overlays and clicks in image coordinates."""
+
+    clicked = QtCore.Signal(float, float, int)  # x, y (image px), button
+    wheeled = QtCore.Signal(float, float, int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(400, 300)
+        self._img: Optional[QtGui.QImage] = None
+        self._size = (1, 1)
+        self.circles: List[tuple] = []  # (cx, cy, r, QColor)
+        self.points: List[tuple] = []  # (x, y, QColor, label)
+        self.caption = ""
+        self.setMouseTracking(True)
+
+    def set_image(self, img: np.ndarray, full_size=None, max_side: int = 1200):
+        h, w = img.shape[:2]
+        self._size = full_size or (w, h)
+        s = max_side / max(h, w)
+        if s < 1:
+            img = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+        self._img = to_qimage(img)
+        self.update()
+
+    def _geom(self):
+        W, H = self.width(), self.height()
+        iw, ih = self._size
+        s = min(W / iw, H / ih)
+        return s, (W - iw * s) / 2, (H - ih * s) / 2
+
+    def paintEvent(self, ev):
+        p = QtGui.QPainter(self)
+        p.fillRect(self.rect(), QtGui.QColor(20, 20, 20))
+        if self._img is None:
+            return
+        s, ox, oy = self._geom()
+        iw, ih = self._size
+        p.drawImage(QtCore.QRectF(ox, oy, iw * s, ih * s), self._img)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        for cx, cy, r, col in self.circles:
+            p.setPen(QtGui.QPen(col, 2))
+            p.drawEllipse(QtCore.QPointF(ox + cx * s, oy + cy * s), r * s, r * s)
+        for x, y, col, label in self.points:
+            p.setPen(QtGui.QPen(col, 2))
+            X, Y = ox + x * s, oy + y * s
+            p.drawLine(QtCore.QPointF(X - 8, Y), QtCore.QPointF(X + 8, Y))
+            p.drawLine(QtCore.QPointF(X, Y - 8), QtCore.QPointF(X, Y + 8))
+            if label:
+                p.drawText(QtCore.QPointF(X + 6, Y - 6), label)
+        if self.caption:
+            p.setPen(QtGui.QColor(255, 235, 59))
+            f = p.font()
+            f.setPointSize(11)
+            p.setFont(f)
+            p.drawText(QtCore.QPointF(10, 22), self.caption)
+
+    def _to_img(self, pos):
+        s, ox, oy = self._geom()
+        return (pos.x() - ox) / s, (pos.y() - oy) / s
+
+    def mousePressEvent(self, ev):
+        x, y = self._to_img(ev.pos())
+        self.clicked.emit(x, y, 1 if ev.button() == QtCore.Qt.LeftButton else 2)
+
+    def wheelEvent(self, ev):
+        x, y = self._to_img(ev.pos())
+        self.wheeled.emit(x, y, 1 if ev.angleDelta().y() > 0 else -1)
+
+
+class ProjectorWindow(QtWidgets.QLabel):
+    def __init__(self, screen: Optional[QtGui.QScreen], size):
+        super().__init__()
+        self.setWindowFlags(QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.Tool)
+        self.setStyleSheet("background: black")
+        self.setCursor(QtCore.Qt.BlankCursor)
+        if screen is not None:
+            self.setGeometry(screen.geometry())
+        else:
+            self.resize(*size)
+        self.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
+
+    def show_image(self, img):
+        self.setPixmap(QtGui.QPixmap.fromImage(to_qimage(img)))
+        self.repaint()
+
+
+class Worker(QtCore.QThread):
+    done = QtCore.Signal(object)
+    failed = QtCore.Signal(str)
+
+    def __init__(self, fn: Callable):
+        super().__init__()
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.done.emit(self.fn())
+        except Exception as e:  # pragma: no cover - surfaced in the UI
+            self.failed.emit(f"{e}\n{traceback.format_exc(limit=3)}")
+
+
+class Smoother:
+    """Rolling median of a live score plus its spread, so meters do not jump with
+    projector/camera beat flicker or sensor noise."""
+
+    def __init__(self, n: int):
+        self.n = n
+        self.v: List[float] = []
+
+    def add(self, x: float):
+        self.v = (self.v + [float(x)])[-self.n :]
+        a = np.asarray(self.v)
+        med = float(np.median(a))
+        spread = float((np.percentile(a, 90) - np.percentile(a, 10)) / max(abs(med), 1e-9)) if len(a) >= 3 else 1.0
+        return med, spread
+
+    @property
+    def full(self) -> bool:
+        return len(self.v) >= self.n
+
+    def clear(self):
+        self.v = []
+
+
+# =========================================================================== pages
+class Page(QtWidgets.QWidget):
+    title = ""
+    instructions = ""
+    live = True  # show the live camera in the main view
+
+    def __init__(self, win: "CalibrationWindow"):
+        super().__init__()
+        self.win = win
+        self.E: CalibrationEngine = win.E
+        lay = QtWidgets.QVBoxLayout(self)
+        h = QtWidgets.QLabel(f"<h2>{self.title}</h2>")
+        lay.addWidget(h)
+        t = QtWidgets.QLabel(self.instructions)
+        t.setWordWrap(True)
+        t.setTextFormat(QtCore.Qt.RichText)
+        lay.addWidget(t)
+        self.body = QtWidgets.QVBoxLayout()
+        lay.addLayout(self.body)
+        lay.addStretch(1)
+        self.complete = False
+
+    def enter(self):
+        pass
+
+    def leave(self):
+        pass
+
+    def tick(self, frame):  # live frame hook (GUI thread)
+        return frame
+
+    def button(self, text, fn):
+        b = QtWidgets.QPushButton(text)
+        b.clicked.connect(fn)
+        self.body.addWidget(b)
+        return b
+
+    def label(self, text=""):
+        lb = QtWidgets.QLabel(text)
+        lb.setWordWrap(True)
+        lb.setTextFormat(QtCore.Qt.RichText)
+        self.body.addWidget(lb)
+        return lb
+
+
+class SetupPage(Page):
+    title = "1. Setup"
+    instructions = (
+        "This wizard calibrates the camera &harr; projector mapping (legacy FlyProjection method, "
+        "with measured verification) and the projector's illumination uniformity.<br><br>"
+        "Steps 2-3 (camera position/ROI, focus) use the IR backlight and the camera IR filter; steps 4-10 use the "
+        "polarisers with the backlight off. Optionally load the arena circles and markers of a previous calibration."
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.info = self.label("")
+        row = QtWidgets.QHBoxLayout()
+        self.prev = QtWidgets.QLineEdit(win.previous or "")
+        b = QtWidgets.QPushButton("Browse")
+        b.clicked.connect(self.browse)
+        row.addWidget(self.prev)
+        row.addWidget(b)
+        self.body.addLayout(row)
+        self.button("Load previous values", self.load_prev)
+
+    def enter(self):
+        r = self.E.rig
+        ok = r.set_backlight(True)
+        self.info.setText(
+            f"Camera: {r.camera_size[0]}x{r.camera_size[1]} &nbsp; Projector: {r.projector_size[0]}x{r.projector_size[1]}<br>"
+            f"Camera ROI offset: ({self.E.cam_cfg.get('offset_x', 0)}, {self.E.cam_cfg.get('offset_y', 0)})<br>"
+            f"IR backlight: {'on (positioning/focus); switched off for the projector steps' if ok else 'not controlled'}"
+        )
+        self.E.show_white(0)
+        self.complete = True
+
+    def browse(self):
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Previous calibration", "calibrations", "HDF5 (*.h5)")
+        if f:
+            self.prev.setText(f)
+
+    def load_prev(self):
+        p = self.prev.text().strip()
+        if not p or not os.path.exists(p):
+            self.win.log("no previous calibration file")
+            return
+        got = self.E.load_previous(p)
+        if "projector" in got:
+            self.E.set_projector_circle(*got["projector"])
+        if "camera" in got:
+            self.E.set_camera_circle(*got["camera"])
+        if "markers" in got:
+            self.win.prev_markers = got["markers"]
+        self.win.log(f"loaded previous values from {p}: {', '.join(got)}")
+
+
+class FilterPage(Page):
+    title = "4. Filters & glare"
+    instructions = (
+        "<ol><li>Set the <b>camera</b> filter to <b>polariser</b> and the <b>projector</b> filter to <b>polariser</b>.</li>"
+        "<li>Press <b>Auto exposure</b> (the projector shows a white field). This sets the <b>calibration</b> exposure: "
+        "deliberately bright so projected patterns are easy to detect, and a whole number of projector frames long "
+        "so the image does not flicker. It is only used for projector measurements, never for experiments.</li>"
+        "<li>Rotate the polariser(s) until the glare disappears: <b>no red (saturated) pixels</b> in the live view "
+        "and the <b>hotspot ratio</b> as low as possible (green when &lt;1.5).</li>"
+        "<li>Press <b>Auto exposure</b> again, then <b>Check projector visibility</b>.</li></ol>"
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.metrics = self.label("")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Exposure (ms)"))
+        self.exp = QtWidgets.QDoubleSpinBox()
+        self.exp.setRange(0.05, 1000)
+        self.exp.setDecimals(2)
+        self.exp.setSingleStep(1)
+        self.exp.valueChanged.connect(self._manual_exp)
+        row.addWidget(self.exp)
+        self.body.addLayout(row)
+        row2 = QtWidgets.QHBoxLayout()
+        row2.addWidget(QtWidgets.QLabel("White level %"))
+        self.level = QtWidgets.QSpinBox()
+        self.level.setRange(5, 100)
+        self.level.setValue(100)
+        self.level.valueChanged.connect(lambda v: self.E.show_white(v / 100))
+        row2.addWidget(self.level)
+        self.body.addLayout(row2)
+        self.button("Auto exposure", self.auto)
+        self.button("Check projector visibility", self.vis)
+        self.history: List[float] = []
+
+    def enter(self):
+        self.E.rig.set_backlight(False)
+        self.E.show_white(self.level.value() / 100)
+        if self.E.calibration_exposure_us is None:
+            self.auto()
+        else:
+            self.E.use_calibration_exposure()
+            self._sync_exp()
+
+    def _sync_exp(self):
+        self.exp.blockSignals(True)
+        self.exp.setValue(self.E.rig.exposure_us / 1000)
+        self.exp.blockSignals(False)
+
+    def tick(self, frame):
+        m = self.E.glare_metrics(frame[::4, ::4])
+        self.history = (self.history + [m["hotspot_ratio"]])[-40:]
+        col = GOOD if m["saturated_pct"] < 0.05 and m["hotspot_ratio"] < 1.5 else (WARN if m["hotspot_ratio"] < 3 else BAD)
+        if m["saturated_pct"] > 20:
+            self.metrics.setText(f"<span style='color:{BAD}; font-size:15px'><b>over-exposed ({m['saturated_pct']:.0f}% saturated)</b> &mdash; press Auto exposure</span>")
+            self.complete = False
+            vis = cv2.cvtColor(frame.astype(np.uint8), cv2.COLOR_GRAY2RGB)
+            vis[frame >= 250] = (255, 0, 0)
+            return vis
+        spark = "".join("▁▂▃▄▅▆▇█"[min(7, int(h / max(max(self.history), 1e-6) * 7.99))] for h in self.history)
+        self.metrics.setText(
+            f"<span style='color:{col}; font-size:15px'><b>hotspot ratio {m['hotspot_ratio']:.2f}</b> &nbsp; saturated {m['saturated_pct']:.2f}%</span><br>"
+            f"p99 {m['p99']:.0f} &nbsp; median lit {m['median_lit']:.0f}<br><tt>{spark}</tt>"
+        )
+        self.complete = m["saturated_pct"] < 1.0
+        vis = cv2.cvtColor(frame.astype(np.uint8), cv2.COLOR_GRAY2RGB)
+        vis[frame >= 250] = (255, 0, 0)
+        return vis
+
+    def _manual_exp(self, v):
+        self.E.rig.set_exposure(v * 1000)
+        self.E.calibration_exposure_us = v * 1000  # manual override is remembered for the projector steps
+
+    def auto(self):
+        def done(e):
+            self._sync_exp()
+            self.E.show_white(self.level.value() / 100)
+
+        self.win.run(lambda: self.E.auto_exposure(), done)
+
+    def vis(self):
+        def done(c):
+            self.win.log(f"projector visibility: white-black p90 = {c:.0f} grey levels ({'OK' if c >= 20 else 'TOO LOW - filters?'})")
+            self.E.show_white(self.level.value() / 100)
+
+        self.win.run(lambda: self.E.visibility(), done)
+
+
+class CameraPositionPage(Page):
+    title = "2. Camera position & ROI"
+    instructions = (
+        "<ol><li>Camera filter: <b>IR</b>. The IR backlight is switched <b>on</b>; the camera shows the <b>full sensor</b>.</li>"
+        "<li>Move the camera (swing / height) until the arena is centred: the <b>green</b> circle is the detected "
+        "arena edge, the <b>cyan</b> square the 2048&sup2; ROI it would get. Aim for the arrow to vanish; the "
+        "sensor only allows &plusmn;8 px of vertical ROI shift, so vertical centring must be physical.</li>"
+        "<li>Press <b>Set ROI on arena</b>.</li></ol>"
+        "The <b>experiment exposure</b> (what the tracker will see) is measured automatically on entering this page "
+        "and saved with the calibration."
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+        self.button("Experiment auto exposure (IR)", lambda: self.win.run(self.E.estimate_experiment_exposure))
+        self.button("Set ROI on arena", self.set_roi)
+        self.pos = None
+        self._n = 0
+
+    def enter(self):
+        # IR mode = experiment conditions: the experiment exposure is (re-)estimated here, on the
+        # backlit arena, and used for positioning, ROI and camera focus.
+        self.E.rig.set_backlight(True)
+        self.E.show_white(0)
+        self.win.run(lambda: (self.E.full_sensor(), self.E.estimate_experiment_exposure()))
+
+    def leave(self):
+        # Leaving (forward or back) must never leave the camera on the full sensor once an
+        # ROI has been chosen: every later step measures geometry in ROI coordinates.
+        if self.E.report.get("roi"):
+            self.win.run(self.E.restore_roi)
+
+    def tick(self, frame):
+        self._n += 1
+        if self._n % 6 == 0:  # ~2 Hz edge detection on a 4x downscaled frame
+            from . import legacy_method as L
+
+            small = cv2.resize(frame, (frame.shape[1] // 4, frame.shape[0] // 4), interpolation=cv2.INTER_AREA)
+            res = L.detect_arena_edge(small.astype(np.float32), polarity=0)
+            self.pos = None if res is None else self.E.position_from_circle(res[0] * 4, res[1] * 4, (frame.shape[1], frame.shape[0]))
+        vis = cv2.cvtColor(frame.astype(np.uint8), cv2.COLOR_GRAY2RGB)
+        h, w = frame.shape[:2]
+        cv2.drawMarker(vis, (w // 2, h // 2), (255, 255, 255), cv2.MARKER_CROSS, 120, 3)
+        p = self.pos
+        if p is None:
+            self.res.setText(f"<span style='color:{BAD}'>arena edge not found &mdash; check IR backlight / exposure</span>")
+            return vis
+        c = tuple(int(v) for v in p["center"])
+        cv2.circle(vis, c, int(p["radius"]), (0, 255, 0), 6)
+        ox, oy = p["roi_offset"]
+        cv2.rectangle(vis, (ox, oy), (ox + 2048, oy + 2048), (0, 255, 255), 5)
+        off = np.asarray(p["offset_mm"])
+        if np.hypot(*off) > 0.5:
+            cv2.arrowedLine(vis, c, (w // 2, h // 2), (255, 80, 80), 8, tipLength=0.15)
+        ok = p["roi_fits"] and abs(p["offset_px"][1]) <= p["slack_px"][1] + 2
+        col = GOOD if ok and np.hypot(*off) < 3 else (WARN if p["roi_fits"] else BAD)
+        self.res.setText(
+            f"<span style='color:{col}; font-size:15px'><b>arena offset from sensor centre: x {off[0]:+.1f} mm, y {off[1]:+.1f} mm</b></span><br>"
+            f"arena radius {p['radius']:.0f} px &rarr; {self.E.arena_mm / p['radius'] * 1000:.1f} &micro;m/px; "
+            f"ROI margin {p['roi_margin_px']:.0f} px {'(fits)' if p['roi_fits'] else '(DOES NOT FIT: move camera)'}"
+        )
+        return vis
+
+    def set_roi(self):
+        def work():
+            self.E.full_sensor()
+            pos = self.E.camera_position()
+            if pos is None:
+                raise RuntimeError("arena edge not found")
+            self.E.quality["camera_position"] = {"offset_mm": pos["offset_mm"].round(2).tolist(), "roi_margin_px": round(pos["roi_margin_px"], 1)}
+            return self.E.apply_roi(center=pos["center"], radius=pos["radius"])
+
+        def done(roi):
+            self.res.setText(self.res.text() + f"<br><span style='color:{GOOD}'>ROI set: {roi['width']}x{roi['height']}+{roi['offset_x']}+{roi['offset_y']}</span>")
+            self.complete = True
+
+        self.win.run(work, done)
+
+
+class CameraFocusPage(Page):
+    title = "3. Camera focus"
+    instructions = (
+        "Place a <b>fly-sized object</b> with fine detail (e.g. a dead fly) in the arena. <b>Click it</b> in the live view "
+        "to select it, then turn the camera focus ring to <b>maximise the sharpness</b> (the bar shows the best value "
+        "seen so far). The zoomed inset is shown top-left."
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("click the object in the live view")
+        self.button("Reset best", self.reset)
+        self.box = None
+        self.best = 0.0
+        self.hist: List[float] = []
+        self.smooth = Smoother(8)
+
+    def enter(self):
+        # experiment conditions: projector dark (a white field left by step 4 would add to the IR
+        # image whenever the camera is not on its IR filter), IR backlight on, experiment exposure
+        self.E.show_white(0)
+        self.E.rig.set_backlight(True)
+        self.E.use_experiment_exposure()
+        self.win.view.clicked.connect(self.click)
+
+    def leave(self):
+        try:
+            self.win.view.clicked.disconnect(self.click)
+        except Exception:
+            pass
+
+    def reset(self):
+        self.best = 0.0
+        self.hist = []
+        self.smooth.clear()
+
+    def click(self, x, y, b):
+        r = 60
+        self.box = (x - r, y - r, x + r, y + r)
+        self.reset()
+
+    def tick(self, frame):
+        vis = cv2.cvtColor(frame.astype(np.uint8), cv2.COLOR_GRAY2RGB)
+        if self.box is None:
+            return vis
+        s, spread = self.smooth.add(self.E.focus_score(frame, self.box))
+        if self.smooth.full:
+            self.best = max(self.best, s)
+        self.hist = (self.hist + [s])[-60:]
+        frac = s / max(self.best, 1e-9)
+        col = GOOD if frac > 0.95 else (WARN if frac > 0.7 else BAD)
+        spark = "".join("▁▂▃▄▅▆▇█"[min(7, int(h / max(self.best, 1e-9) * 7.99))] for h in self.hist)
+        self.res.setText(f"<span style='color:{col}; font-size:15px'><b>sharpness {s:.1f}</b> ({100 * frac:.0f}% of best {self.best:.1f})</span><br><tt>{spark}</tt>")
+        self.complete = frac > 0.95
+        self.E.quality["camera_focus"] = {"score": round(s, 2), "best": round(self.best, 2)}
+        x0, y0, x1, y1 = [int(v) for v in self.box]
+        cv2.rectangle(vis, (x0, y0), (x1, y1), (0, 255, 255), 3)
+        crop = vis[max(0, y0) : y1, max(0, x0) : x1]
+        if crop.size:
+            z = cv2.resize(crop, (min(600, vis.shape[1] // 3), min(600, vis.shape[1] // 3)), interpolation=cv2.INTER_NEAREST)
+            vis[: z.shape[0], : z.shape[1]] = z
+        return vis
+
+
+class ProjectorFocusPage(Page):
+    title = "5. Projector focus"
+    instructions = (
+        "The projector shows a fine grid (legacy focus pattern). Turn the <b>projector focus</b> to maximise the "
+        "sharpness of the grid in the camera image (centre of the arena). Exposure is kept from the previous step."
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("grid step (px)"))
+        self.step = QtWidgets.QSpinBox()
+        self.step.setRange(5, 100)
+        self.step.setValue(20)
+        self.step.valueChanged.connect(lambda v: self.E.rig.show(self.E.grid_image(v)))
+        row.addWidget(self.step)
+        self.body.addLayout(row)
+        self.button("Reset best", self.reset)
+        self.best = 0.0
+        self.smooth = Smoother(30)  # ~1 s of frames: rides out projector/camera beat flicker
+        self.hist: List[float] = []
+
+    def reset(self):
+        self.best = 0.0
+        self.smooth.clear()
+        self.hist = []
+
+    def enter(self):
+        self.E.rig.set_backlight(False)
+        self.E.use_calibration_exposure()
+        self.E.rig.show(self.E.grid_image(self.step.value()))
+        self.reset()
+
+    def tick(self, frame):
+        if self.E.cc is None:
+            h, w = frame.shape[:2]
+            r = 0.3 * min(h, w)
+            box = (w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r)
+            raw = self.E.focus_score(frame, box)
+        else:
+            raw = self.E.projector_focus_score(frame)
+        s, spread = self.smooth.add(raw)
+        if self.smooth.full:
+            self.best = max(self.best, s)
+        self.hist = (self.hist + [s])[-60:]
+        frac = s / max(self.best, 1e-9)
+        col = GOOD if frac > 0.97 else (WARN if frac > 0.8 else BAD)
+        spark = "".join("▁▂▃▄▅▆▇█"[min(7, int(h / max(self.best, 1e-9) * 7.99))] for h in self.hist)
+        steady = "steady" if spread < 0.03 else f"flicker &plusmn;{50 * spread:.0f}%"
+        self.res.setText(
+            f"<span style='color:{col}; font-size:15px'><b>grid sharpness {s:.0f}</b> ({100 * frac:.0f}% of best {self.best:.0f})</span>"
+            f"<br>1 s median; {steady}<br><tt>{spark}</tt>"
+        )
+        self.complete = frac > 0.95
+        self.E.quality["projector_focus"] = {"score": round(s, 1), "best": round(self.best, 1)}
+        return frame
+
+
+class ProjectorArenaPage(Page):
+    title = "6. Projector arena"
+    instructions = (
+        "<b>Recommended: press Auto.</b> It projects an AprilTag, maps the <b>physical arena edge</b> measured in "
+        "step 2 into projector pixels and shows it as a ring. <b>Look at the rig</b>: the ring should sit on the "
+        "dish rim all the way round (this is the check that does not depend on the camera). It is refined "
+        "automatically from the dense maps in step 9.<br>"
+        "Manual fallback: align the projected circle with the arena edge.<br>"
+        "&bull; Click in the <b>projector preview</b> (small) to move the centre; scroll to change the radius.<br>"
+        "&bull; Fine-tune with the spin boxes or keys: arrows move (Shift = 10 px), +/- radius.<br>"
+        "&bull; <i>Filled</i> lights the whole arena, which makes the edge easier to judge."
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        g = QtWidgets.QGridLayout()
+        self.spins = []
+        for i, (name, mx) in enumerate((("centre x", 2000), ("centre y", 2000), ("radius", 2000))):
+            sp = QtWidgets.QDoubleSpinBox()
+            sp.setRange(0, mx)
+            sp.setDecimals(1)
+            sp.valueChanged.connect(self.changed)
+            g.addWidget(QtWidgets.QLabel(name), i, 0)
+            g.addWidget(sp, i, 1)
+            self.spins.append(sp)
+        self.body.addLayout(g)
+        self.button("Auto: from the physical arena edge", self.auto)
+        self.res = self.label("")
+        self.filled = QtWidgets.QCheckBox("Filled")
+        self.filled.toggled.connect(self.changed)
+        self.body.addWidget(self.filled)
+        self.preview = ImageView()
+        self.preview.setMinimumSize(320, 200)
+        self.preview.clicked.connect(self.click)
+        self.preview.wheeled.connect(self.wheel)
+        self.body.addWidget(self.preview)
+
+    def enter(self):
+        self.E.rig.set_backlight(False)
+        self.E.use_calibration_exposure()
+        for sp, v in zip(self.spins, (*self.E.pc, self.E.pr)):
+            sp.blockSignals(True)
+            sp.setValue(float(v))
+            sp.blockSignals(False)
+        self.changed()
+        self.complete = True
+
+    def auto(self):
+        def done(r):
+            self._load()
+            self.res.setText(f"<span style='color:{GOOD}'>auto: centre ({r[0][0]:.1f}, {r[0][1]:.1f}), r {r[1]:.1f} px</span> "
+                             "&mdash; check the ring on the dish rim by eye")
+
+        self.win.run(self.E.bootstrap_projector_circle, done)
+
+    def _load(self):
+        for sp, v in zip(self.spins, (*self.E.pc, self.E.pr)):
+            sp.blockSignals(True)
+            sp.setValue(float(v))
+            sp.blockSignals(False)
+        self.changed()
+
+    def changed(self, *_):
+        self.E.set_projector_circle((self.spins[0].value(), self.spins[1].value()), self.spins[2].value())
+        self.E.show_circle(filled=self.filled.isChecked(), width=3)
+        img = np.zeros((self.E.P[1], self.E.P[0], 3), np.uint8)
+        cv2.circle(img, tuple(int(v) for v in self.E.pc), int(self.E.pr), (255, 255, 255), 3)
+        self.preview.set_image(img, max_side=640)
+
+    def click(self, x, y, b):
+        self.spins[0].setValue(x)
+        self.spins[1].setValue(y)
+
+    def wheel(self, x, y, d):
+        self.spins[2].setValue(self.spins[2].value() + 2 * d)
+
+    def keyPressEvent(self, ev):
+        k = ev.key()
+        step = 10 if ev.modifiers() & QtCore.Qt.ShiftModifier else 1
+        m = {QtCore.Qt.Key_Left: (0, -step), QtCore.Qt.Key_Right: (0, step), QtCore.Qt.Key_Up: (1, -step), QtCore.Qt.Key_Down: (1, step), QtCore.Qt.Key_Plus: (2, step), QtCore.Qt.Key_Equal: (2, step), QtCore.Qt.Key_Minus: (2, -step)}
+        if k in m:
+            i, d = m[k]
+            self.spins[i].setValue(self.spins[i].value() + d)
+
+
+class EdgesPage(Page):
+    title = "7. Arena edges"
+    instructions = (
+        "Two circles are measured every calibration:<br>"
+        "&bull; <b>Coating edge</b> (orange): edge of the sprayed coating, as the IR backlight shows it. Stimuli are "
+        "clipped to it and every run's arena check compares against it. Measured automatically.<br>"
+        "&bull; <b>Machined rim</b> (green): your <b>marker lines</b>, visible with the projector lit. It <i>is</i> the "
+        "arena radius below (scale and centre). The view shows the <b>whole rim unwrapped</b> (4 strips of 90&deg;, angle "
+        "left&rarr;right, radius downward = outward, orange = coating edge). Press <b>Find marks</b> (each dot's "
+        "<b>centre</b> marks the machined edge), check the red crosses, add any missed dot by clicking its centre "
+        "(right click = undo; at least 4, spread around the rim), then <b>Fit machined rim</b>."
+    )
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+        self.button("Find marks (automatic)", self.find)
+        self.button("Fit machined rim", self.fit)
+        self.button("Clear clicks", self.clear)
+        self.button("Re-measure (IR coating edge + rim image)", self.measure)
+        self.button("No marker lines: use the coating edge as the arena", self.use_coating)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(QtWidgets.QLabel("Arena (machined) radius (mm)"))
+        self.mm = QtWidgets.QDoubleSpinBox()
+        self.mm.setRange(1, 500)
+        self.mm.setDecimals(2)
+        self.mm.setValue(self.E.arena_mm)
+        self.mm.valueChanged.connect(lambda v: (setattr(self.E, "arena_mm", v), self.update_label()))
+        row.addWidget(self.mm)
+        self.body.addLayout(row)
+        self.pts: List[tuple] = []
+        self.meta = None
+
+    def enter(self):
+        self.win.view.clicked.connect(self.on_click)
+        if self.E.rim_image is None:
+            self.measure()
+        else:
+            self.redraw()
+        self.update_label()
+
+    def leave(self):
+        try:
+            self.win.view.clicked.disconnect(self.on_click)
+        except Exception:
+            pass
+
+    def measure(self):
+        def work():
+            self.E.ir_coating_edge()
+            return self.E.capture_rim_image()
+
+        def done(_):
+            self.redraw()
+            self.update_label()
+
+        self.win.run(work, done)
+
+    def redraw(self):
+        if self.E.rim_image is None:
+            return
+        keep = self.E.machined_points
+        if self.E.machined is None:
+            self.E.machined_points = np.asarray(self.pts, float) if self.pts else None
+        mosaic, self.meta = self.E.rim_mosaic()
+        self.E.machined_points = keep if self.E.machined is not None else None
+        self.win.view.set_image(mosaic, full_size=(mosaic.shape[1], mosaic.shape[0]), max_side=1800)
+        self.win.view.caption = "unwrapped rim (projector lit): click each marker; orange = coating edge, green = fitted rim"
+
+    def on_click(self, x, y, b):
+        if self.meta is None:
+            return
+        if b == 1:
+            p = self.E.mosaic_to_camera(x, y, self.meta)
+            if p is None:
+                return
+            self.pts.append((p[0], p[1]))
+        elif self.pts:
+            self.pts.pop()
+        if self.E.machined is not None:  # editing after a fit: start a new fit
+            self.E.machined = None
+            self.complete = False
+        self.redraw()
+        self.update_label()
+
+    def find(self):
+        def done(pts):
+            self.pts = list(pts)
+            self.E.machined = None
+            self.redraw()
+            self.update_label()
+            self.win.log("check every red cross sits on a dot centre (right click removes the last one; click to add), then Fit")
+
+        self.win.run(self.E.find_rim_marks, done)
+
+    def fit(self):
+        try:
+            self.E.set_machined_edge(self.pts)
+        except Exception as e:
+            self.win.log(str(e))
+            return
+        self.redraw()
+        self.update_label()
+
+    def clear(self):
+        self.pts = []
+        self.E.machined = None
+        self.E.machined_points = None
+        if self.E.coating is not None:
+            self.E.cc, self.E.cr = self.E.coating[0].copy(), self.E.coating[1]
+        self.redraw()
+        self.update_label()
+
+    def use_coating(self):
+        if self.E.coating is None:
+            self.win.log("measure the coating edge first")
+            return
+        self.clear()
+        self.E.report["camera_arena_source"] = "coating edge used as arena (no machined rim clicks)"
+        self.win.log("WARNING arena radius now refers to the coating edge, not the machined rim")
+        self.complete = True
+        self.update_label()
+
+    def update_label(self):
+        E = self.E
+        rows = []
+        if E.coating is not None:
+            rows.append(f"<span style='color:#ffa000'>coating edge</span>: centre ({E.coating[0][0]:.1f}, {E.coating[0][1]:.1f}), r {E.coating[1]:.1f} px")
+        rows.append(f"clicked points: {len(self.pts)}")
+        if E.machined is not None:
+            m = E.report.get("machined_edge", {})
+            rows.append(f"<span style='color:{GOOD}'><b>machined rim</b>: r {E.machined[1]:.1f} px &rarr; {E.arena_mm / E.machined[1]:.5f} mm/px, "
+                        f"fit RMS {m.get('fit_rms_mm', 0):.3f} mm</span>")
+            if "coating_radius_mm" in m:
+                rows.append(f"coating edge at <b>{m['coating_radius_mm']:.2f} mm</b> (rim {E.arena_mm:g} mm), centres {m['coating_offset_mm']:.2f} mm apart")
+            self.complete = True
+        self.res.setText("<br>".join(rows))
+
+
+class RegistrationPage(Page):
+    title = "8. Pattern registration"
+    instructions = (
+        "Projects an AprilTag (coarse mapping), the 18 detail markers (legacy layout; detected automatically), "
+        "a 20&times;20 chessboard (fine homography) and then <b>~650 dense dots</b> every 5 mm out to the arena edge, "
+        "each measured in the camera (legacy measured 18 and interpolated the rest). Press <b>Run</b>. If marker "
+        "detection fails, use <b>Click markers</b> and click the numbered dots in order (0 first) in the camera view."
+    )
+    live = True
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+        self.button("Run", self.run_all)
+        self.button("Click markers manually", self.manual)
+        self.button("Use previous markers", self.use_prev)
+        self.clicks = None
+
+    def run_all(self):
+        def work():
+            self.E.run_apriltag()
+            self.E.markers_image()
+            self.E.detect_markers_auto()
+            rms = self.E.run_chessboard()
+            self.E.run_dense_dots()
+            return rms
+
+        self.win.run(work, self.done)
+
+    def done(self, rms):
+        dn = self.E.report.get("dense", {})
+        dense = f"<br>dense dots: {dn.get('n_detected', 0)}/{dn.get('n_dots', 0)} measured, out to {dn.get('max_radius_mm', 0):.1f} mm" if dn else ""
+        self.res.setText(f"<span style='color:{GOOD}'>AprilTag &#10003; markers &#10003; chessboard &#10003;</span><br>H_refined RMS {rms:.2f} projector px{dense}")
+        self.complete = True
+        self.win.view.points = [(x, y, QtGui.QColor(0, 255, 255), str(i)) for i, (x, y) in enumerate(self.E.cam_markers)]
+
+    def manual(self):
+        self.E.rig.show(self.E.markers_image(numbered=True))
+        self.clicks = []
+        self.win.view.clicked.connect(self.on_click)
+        self.win.log("click the 18 dots in index order (right click = undo)")
+
+    def on_click(self, x, y, b):
+        if b == 1:
+            self.clicks.append((x, y))
+        elif self.clicks:
+            self.clicks.pop()
+        self.win.view.points = [(px, py, QtGui.QColor(0, 255, 0), str(i)) for i, (px, py) in enumerate(self.clicks)]
+        n = len(self.E.proj_markers)
+        if len(self.clicks) == n:
+            self.win.view.clicked.disconnect(self.on_click)
+            self.E.set_markers(self.clicks)
+
+            def work():
+                if self.E.H0 is None:
+                    self.E.run_apriltag()
+                rms = self.E.run_chessboard()
+                self.E.run_dense_dots()
+                return rms
+
+            self.win.run(work, self.done)
+
+    def use_prev(self):
+        if getattr(self.win, "prev_markers", None) is None:
+            self.win.log("no previous markers loaded (Setup page)")
+            return
+        self.E.set_markers(self.win.prev_markers)
+
+        def work():
+            self.E.run_apriltag()
+            rms = self.E.run_chessboard()
+            self.E.run_dense_dots()
+            return rms
+
+        self.win.run(work, self.done)
+
+    def leave(self):
+        self.win.view.points = []
+
+
+class VerifyPage(Page):
+    title = "9. Maps & verification"
+    instructions = (
+        "Builds the projector&rarr;camera maps: <b>dense</b> (thin-plate spline through ~650 measured dots, smoothing "
+        "chosen by cross-validation), legacy <b>distortion</b> (18 markers) and <b>homography</b>. Then projects a "
+        "chessboard <i>through each map</i> and measures where its corners land (arrows &times;20); the lowest error "
+        "is selected and the projector arena is re-derived from the physical edge through it. "
+        "<b>Radial grid check</b> measures rings/spokes to the arena edge over the IR arena (legacy tester)."
+    )
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+        self.button("Build maps && verify", self.run_)
+        self.button("Radial grid check (dense, to the arena edge)", self.radial)
+        self.radial_res = self.label("")
+        self.radio = {}
+        for m in ("dense", "distortion", "homography"):
+            rb = QtWidgets.QRadioButton(m)
+            rb.toggled.connect(lambda on, m=m: on and self.pick(m))
+            self.body.addWidget(rb)
+            self.radio[m] = rb
+
+    def run_(self):
+        def work():
+            self.E.build_maps()
+            return self.E.verify()
+
+        self.win.run(work, self.done)
+
+    def done(self, ver):
+        rows = []
+        if "dense_fit" in self.E.report:
+            f = self.E.report["dense_fit"]
+            rows.append(f"dense map: {f['n_dots']} dots, held-out (cross-validated) error <b>{f['cv_rms_mm']:.3f} mm</b>")
+        for m, v in ver.items():
+            if m.startswith("radial_"):
+                continue
+            rows.append(f"<b>{m}</b>: " + (f"RMS {v['rms_mm']:.3f} mm, max {v['max_mm']:.3f} mm" if v else "<span style='color:%s'>not detected</span>" % BAD))
+        self.res.setText("<br>".join(rows))
+        for m, rb in self.radio.items():
+            rb.setEnabled(m in self.E.maps)
+        self.radio[self.E.method].setChecked(True)
+        self.pick(self.E.method)
+        self.complete = True
+        before = (self.E.pc.copy(), self.E.pr)
+        derived = self.E.adopt_derived_projector_circle()
+        if derived is not None:
+            dc = float(np.hypot(*(derived[0] - before[0])))
+            self.res.setText(self.res.text() + f"<br>projector arena set from the physical edge through the <b>{self.E.method}</b> map "
+                             f"(moved {dc:.1f} px, radius {derived[1] - before[1]:+.1f} px)")
+
+    def radial(self):
+        if not self.E.maps:
+            self.win.log("build maps first")
+            return
+
+        def done(r):
+            col = GOOD if r.get("pass") else BAD
+            self.radial_res.setText(f"<span style='color:{col}'><b>{'PASS' if r.get('pass') else 'FAIL'}</b></span> {r['message']}")
+            img = self.E.radial_grid_image()
+            if img is not None:
+                self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
+                self.win.view.caption = "radial grid: projected (magenta) vs intended (green), ring errors x20"
+
+        self.win.run(lambda: self.E.radial_grid_check(), done)
+
+    def pick(self, m):
+        self.E.method = m
+        img = self.E.verification_image(m)
+        if img is not None:
+            self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
+            self.win.view.caption = f"verification: {m}"
+
+
+class UniformityPage(Page):
+    title = "10. Illumination uniformity"
+    instructions = (
+        "Projects full fields of each colour at several levels, averages many frames, and maps the brightness "
+        "across the arena (projector is off-axis). A per-pixel correction attenuates the brighter regions so "
+        "every channel is uniform; it is applied automatically by the renderer. <b>Measure</b>, then "
+        "<b>Verify correction</b> to see the improvement. Keep the camera exposure fixed (no saturation)."
+    )
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        g = QtWidgets.QGridLayout()
+        self.frames = QtWidgets.QSpinBox()
+        self.frames.setRange(1, 500)
+        self.frames.setValue(30)
+        self.smooth = QtWidgets.QDoubleSpinBox()
+        self.smooth.setRange(2.0, 20)  # finer would "correct" surface specks
+        self.smooth.setValue(3.0)
+        self.pct = QtWidgets.QDoubleSpinBox()
+        self.pct.setRange(0, 50)
+        self.pct.setValue(2.0)
+        for i, (n, w) in enumerate((("frames per level", self.frames), ("smoothing (mm)", self.smooth), ("target percentile", self.pct))):
+            g.addWidget(QtWidgets.QLabel(n), i, 0)
+            g.addWidget(w, i, 1)
+        self.body.addLayout(g)
+        self.button("Measure", self.measure)
+        self.button("Verify correction", self.verify)
+        self.use = QtWidgets.QCheckBox("Include correction in calibration")
+        self.use.setChecked(True)
+        self.use.toggled.connect(lambda on: setattr(self.E, "use_flatfield", on))
+        self.body.addWidget(self.use)
+        self.progress = QtWidgets.QProgressBar()
+        self.body.addWidget(self.progress)
+        win.progress_signal.connect(self.progress.setValue)
+        self.res = self.label("")
+        self.complete = True  # optional step
+
+    def _prog(self, label, frac):
+        self.win.progress_signal.emit(int(frac * 100))
+
+    def measure(self):
+        self.win.run(lambda: self.E.measure_uniformity(n_frames=self.frames.value(), smooth_mm=self.smooth.value(), target_percentile=self.pct.value(), progress=self._prog), self.show_res)
+
+    def verify(self):
+        if self.E.uniformity is None:
+            self.win.log("measure first")
+            return
+        self.win.run(lambda: self.E.verify_uniformity(n_frames=self.frames.value(), progress=self._prog), self.show_res)
+
+    def show_res(self, res):
+        self.progress.setValue(100)
+        lines = []
+        for i, c in enumerate(U.CHANNELS):
+            b = res.metrics_before[c]
+            a = res.metrics_after.get(c)
+            s = f"<b>{c}</b> &gamma;={res.gamma[i]:.2f}: CV {100 * b['cv']:.1f}%, min/max {b['min_over_max']:.2f}"
+            if a:
+                s += f" &rarr; <span style='color:{GOOD}'>CV {100 * a['cv']:.1f}%, min/max {a['min_over_max']:.2f}</span>"
+            lines.append(s)
+        self.res.setText("<br>".join(lines))
+        ys, xs = np.nonzero(res.mask)
+        y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+        tiles = []
+        for c in range(3):
+            t = np.ascontiguousarray(U.heatmap(res.profile[..., c], res.mask)[y0:y1, x0:x1])
+            cv2.putText(t, U.CHANNELS[c], (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 2)
+            tiles.append(np.pad(t, ((0, 0), (0, 10), (0, 0))))
+        img = np.hstack(tiles)
+        bar = np.ascontiguousarray(cv2.applyColorMap(np.linspace(0, 255, img.shape[1]).astype(np.uint8)[None].repeat(30, 0), cv2.COLORMAP_TURBO)[..., ::-1])
+        cv2.putText(bar, "0.6", (5, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        cv2.putText(bar, "1.4 x median", (img.shape[1] - 160, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+        img = np.vstack([img, bar])
+        self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]), max_side=1800)
+        self.win.view.caption = "relative brightness at 100% before correction (arena only)"
+
+
+class SavePage(Page):
+    title = "11. Save"
+    instructions = "Save the calibration. <b>Activate</b> points config.yaml at it so experiments use it. A copy is kept in calibrations/history/."
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.notes = QtWidgets.QPlainTextEdit()
+        self.notes.setPlaceholderText("notes (filters, focus, anything unusual)")
+        self.notes.setMaximumHeight(90)
+        self.body.addWidget(self.notes)
+        self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
+        self.activate.setChecked(not win.simulated)
+        self.body.addWidget(self.activate)
+        self.button("Save", self.save)
+        self.res = self.label("")
+
+    def save(self):
+        try:
+            out = self.E.save(out=self.win.out, activate=self.activate.isChecked(), notes=self.notes.toPlainText(), root=self.win.root, simulated=self.win.simulated)
+        except Exception as e:
+            self.win.log(f"save failed: {e}")
+            return
+        self.win.saved = out
+        self.res.setText(f"<span style='color:{GOOD}'>saved {out}</span>")
+        self.complete = True
+
+
+class FinishPage(Page):
+    title = "12. Back to experiment mode"
+    instructions = (
+        "<ol><li>Set the <b>camera</b> filter to <b>IR</b>.</li>"
+        "<li>Set the <b>projector</b> filter to <b>red</b> (red-only stimulation) or <b>none</b>.</li>"
+        "<li>Press <b>IR backlight on</b> and check the live view shows the backlit arena.</li></ol>"
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.button("IR backlight on", self.ir)
+        self.button("Close", win.close)
+        self.complete = True
+
+    def enter(self):
+        self.E.show_white(0)
+
+    def ir(self):
+        self.win.log(f"IR backlight on: {'ok' if self.E.rig.set_backlight(True) else 'not controlled'}")
+        self.E.use_experiment_exposure()
+
+
+# =========================================================================== verification mode
+class VSetupPage(Page):
+    title = "1. Verify: setup"
+    instructions = (
+        "Checks that the <b>active calibration</b> is still valid for the rig as it is now, without changing it: "
+        "camera ROI, physical arena position, projection accuracy and illumination uniformity. A report is saved "
+        "in calibrations/verification/."
+    )
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+
+    def enter(self):
+        cal = self.win.active_cal
+        self.E.load_for_verification(cal)
+        r = self.E.check_roi(cal, self.E.cam_cfg)
+        self.win.vreport["calibration"] = cal.source
+        self.win.vreport["roi"] = r
+        self.res.setText(f"calibration: <b>{os.path.basename(cal.source)}</b> ({cal.method})<br>ROI: " + _verdict(r))
+        self.complete = True
+
+
+def _verdict(r):
+    if r.get("pass") is None:
+        return f"<span style='color:{WARN}'>n/a</span> &mdash; {r['message']}"
+    return f"<span style='color:{GOOD if r['pass'] else BAD}'><b>{'PASS' if r['pass'] else 'FAIL'}</b></span> &mdash; {r['message']}"
+
+
+class VArenaPage(Page):
+    title = "2. Verify: arena position"
+    instructions = "Camera filter <b>IR</b>; the IR backlight is switched on. The arena edge is detected and compared with the calibration (tolerance 1 mm)."
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.button("Auto exposure (IR)", lambda: self.win.run(self.E.auto_exposure_scene))
+        self.button("Check arena", self.run_)
+        self.res = self.label("")
+
+    def enter(self):
+        self.E.rig.set_backlight(True)
+        self.E.show_white(0)
+        self.E.use_experiment_exposure()
+
+    def run_(self):
+        def done(r):
+            self.win.vreport["arena"] = r
+            self.res.setText(_verdict(r))
+            self.complete = True
+
+        self.win.run(lambda: self.E.check_arena(self.win.active_cal), done)
+
+    def tick(self, frame):
+        cal = self.win.active_cal
+        self.win.view.circles = [(cal.arena_center_px[0], cal.arena_center_px[1], cal.arena_radius_px, QtGui.QColor(255, 60, 60))]
+        r = self.win.vreport.get("arena", {})
+        if "detected_center" in r:
+            self.win.view.circles.append((r["detected_center"][0], r["detected_center"][1], r["detected_radius"], QtGui.QColor(0, 255, 0)))
+        return frame
+
+
+class VProjectionPage(Page):
+    title = "4. Verify: projection accuracy"
+    instructions = (
+        "Projects a chessboard through the active calibration and measures where its corners land (tolerance RMS 0.3 mm, "
+        "max 0.6 mm), then a <b>radial mm grid</b> (rings every 5 mm out to the arena edge, spokes every 30&deg;) with "
+        "the IR-backlit arena overlaid, measuring ring/spoke positions everywhere (tolerance RMS 0.3 mm, p95 0.5 mm)."
+    )
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.button("Check projection", self.run_)
+        self.res = self.label("")
+
+    def run_(self):
+        def work():
+            return self.E.check_projection(), self.E.radial_grid_check()
+
+        def done(rr):
+            r, g = rr
+            self.win.vreport["projection"] = r
+            self.win.vreport["radial_grid"] = g
+            self.res.setText(_verdict(r) + "<br>" + _verdict(g))
+            img = self.E.radial_grid_image()
+            if img is not None:
+                self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
+                self.win.view.caption = "radial grid: projected (magenta) vs intended (green) over the IR arena"
+            self.complete = True
+
+        self.E.use_calibration_exposure()
+        self.win.run(work, done)
+
+
+class VUniformityPage(Page):
+    title = "5. Verify: uniformity"
+    instructions = "Projects flat-field-corrected full fields per channel and measures the remaining non-uniformity (tolerance CV 3%)."
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.button("Check uniformity", self.run_)
+        self.res = self.label("")
+        self.complete = True
+
+    def run_(self):
+        def done(r):
+            self.win.vreport["uniformity"] = {k: v for k, v in r.items()}
+            self.res.setText(_verdict(r))
+
+        self.win.run(lambda: self.E.check_uniformity(self.win.active_cal), done)
+
+
+class VReportPage(Page):
+    title = "6. Verify: report"
+    instructions = "Summary of all checks. <b>Save report</b> writes calibrations/verification/verify_&lt;time&gt;.json."
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.res = self.label("")
+        self.button("Save report", self.save)
+        self.button("Close", win.close)
+        self.complete = True
+
+    def enter(self):
+        rows = [f"<b>{k}</b>: {_verdict(v)}" for k, v in self.win.vreport.items() if isinstance(v, dict) and "message" in v]
+        verdicts = [v.get("pass") for v in self.win.vreport.values() if isinstance(v, dict) and "pass" in v]
+        overall = all(p is not False for p in verdicts) and len(verdicts) > 0
+        self.win.vreport["overall_pass"] = overall
+        head = f"<h3 style='color:{GOOD if overall else BAD}'>{'CALIBRATION VALID' if overall else 'RECALIBRATION NEEDED'}</h3>"
+        self.res.setText(head + "<br>".join(rows))
+
+    def save(self):
+        import json
+
+        d = os.path.join(self.win.root, "calibrations", "verification")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, time.strftime("verify_%Y%m%d_%H%M%S") + ("_sim" if self.win.simulated else "") + ".json")
+        with open(path, "w") as f:
+            json.dump(self.win.vreport, f, indent=2, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+        self.win.saved = path
+        self.win.log(f"verification report saved: {path}")
+
+
+VERIFY_PAGES = (VSetupPage, VArenaPage, FilterPage, VProjectionPage, VUniformityPage, VReportPage)
+
+
+class EdgeSavePage(Page):
+    title = "Save arena edges"
+    instructions = (
+        "Writes a <b>copy</b> of the active calibration with the measured machined rim (arena circle, scale) and coating "
+        "edge (stimulus mask, arena check). Maps are unchanged. <b>Activate</b> points config.yaml at the copy."
+    )
+    live = False
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
+        self.activate.setChecked(not win.simulated)
+        self.body.addWidget(self.activate)
+        self.button("Save", self.save)
+        self.button("Close", win.close)
+        self.res = self.label("")
+
+    def enter(self):
+        self.E.show_white(0)
+
+    def save(self):
+        try:
+            out = self.E.save_edges(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked(), root=self.win.root)
+        except Exception as e:
+            self.win.log(f"save failed: {e}")
+            return
+        self.win.saved = out
+        self.res.setText(f"<span style='color:{GOOD}'>saved {out}</span>")
+        self.complete = True
+
+
+EDGE_PAGES = (VSetupPage, FilterPage, EdgesPage, EdgeSavePage)
+
+
+# =========================================================================== window
+class CalibrationWindow(QtWidgets.QMainWindow):
+    projector_signal = QtCore.Signal(object)
+    log_signal = QtCore.Signal(str)
+    progress_signal = QtCore.Signal(int)
+
+    def __init__(self, engine_factory, projector_screen, simulated=False, previous=None, out=None, root=".", experiment_exposure_us=9000, pages=None, title=None, active_cal=None):
+        super().__init__()
+        self.setWindowTitle((title or "FlyCLOPS-Zero calibration") + (" (SIMULATED RIG)" if simulated else ""))
+        self.simulated = simulated
+        self.previous = previous
+        self.out = out
+        self.root = root
+        self.saved = None
+        self.prev_markers = None
+        self.vreport: dict = {}
+        self.active_cal = active_cal
+        self.experiment_exposure_us = experiment_exposure_us
+        self.worker: Optional[Worker] = None
+        # projector output
+        self.projector = None if simulated else ProjectorWindow(projector_screen, (1280, 800))
+        self.projector_signal.connect(self._show_projector, QtCore.Qt.BlockingQueuedConnection)
+        self.log_signal.connect(self._append_log)
+        log_dir = os.path.join(root, "calibrations", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        self.logfile_path = os.path.join(log_dir, time.strftime("calibration_%Y%m%d_%H%M%S") + ("_sim" if simulated else "") + ".log")
+        self._logfile = open(self.logfile_path, "w")
+        self._gui_thread = threading.current_thread()
+        self.last_projector = None
+        self.E: CalibrationEngine = engine_factory(self.show_projector, self.log)
+        # layout
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+        h = QtWidgets.QHBoxLayout(central)
+        self.steps = QtWidgets.QListWidget()
+        self.steps.setMaximumWidth(220)
+        h.addWidget(self.steps)
+        self.stack = QtWidgets.QStackedWidget()
+        self.stack.setMinimumWidth(420)
+        self.stack.setMaximumWidth(520)
+        left = QtWidgets.QVBoxLayout()
+        left.addWidget(self.stack)
+        nav = QtWidgets.QHBoxLayout()
+        self.back = QtWidgets.QPushButton("< Back")
+        self.next = QtWidgets.QPushButton("Next >")
+        self.back.clicked.connect(lambda: self.goto(self.stack.currentIndex() - 1))
+        self.next.clicked.connect(lambda: self.goto(self.stack.currentIndex() + 1))
+        nav.addWidget(self.back)
+        nav.addWidget(self.next)
+        left.addLayout(nav)
+        self.busy = QtWidgets.QLabel("")
+        left.addWidget(self.busy)
+        lw = QtWidgets.QWidget()
+        lw.setLayout(left)
+        h.addWidget(lw)
+        right = QtWidgets.QVBoxLayout()
+        self.view = ImageView()
+        right.addWidget(self.view, 1)
+        self.logbox = QtWidgets.QPlainTextEdit()
+        self.logbox.setReadOnly(True)
+        self.logbox.setMaximumHeight(140)
+        right.addWidget(self.logbox)
+        rw = QtWidgets.QWidget()
+        rw.setLayout(right)
+        h.addWidget(rw, 1)
+        page_classes = pages or (SetupPage, CameraPositionPage, CameraFocusPage, FilterPage, ProjectorFocusPage, ProjectorArenaPage, EdgesPage, RegistrationPage, VerifyPage, UniformityPage, SavePage, FinishPage)
+        self.pages: List[Page] = [cls(self) for cls in page_classes]
+        for p in self.pages:
+            self.stack.addWidget(p)
+            self.steps.addItem(p.title)
+        self.steps.currentRowChanged.connect(self.goto)
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(70)
+        self.resize(1700, 1000)
+        self.goto(0)
+
+    # ------------------------------------------------------------ projector
+    def show_projector(self, img):
+        self.last_projector = img
+        if threading.current_thread() is self._gui_thread:
+            self._show_projector(img)
+        else:
+            self.projector_signal.emit(img)
+
+    def _show_projector(self, img):
+        if self.projector is not None:
+            self.projector.show_image(img)
+
+    # ------------------------------------------------------------ navigation & work
+    def goto(self, i):
+        if i < 0 or i >= len(self.pages) or (self.worker is not None and self.worker.isRunning()):
+            return
+        cur = self.stack.currentWidget()
+        if cur is not None and cur is not self.pages[i]:
+            cur.leave()
+        self.view.points, self.view.circles, self.view.caption = [], [], ""
+        self.stack.setCurrentIndex(i)
+        self.steps.blockSignals(True)
+        self.steps.setCurrentRow(i)
+        self.steps.blockSignals(False)
+        self.pages[i].enter()
+        self.pages[i].setFocus()
+
+    def run(self, fn, on_done=None):
+        if self.worker is not None and self.worker.isRunning():
+            self.log("busy")
+            return
+        self.busy.setText("<b>working...</b>")
+        self.back.setEnabled(False)
+        self.next.setEnabled(False)
+        self.worker = Worker(fn)
+
+        def finished(res):
+            self.busy.setText("")
+            self.back.setEnabled(True)
+            self.next.setEnabled(True)
+            if on_done:
+                on_done(res)
+
+        def failed(msg):
+            self.busy.setText("")
+            self.back.setEnabled(True)
+            self.next.setEnabled(True)
+            self.log("ERROR: " + msg)
+
+        self.worker.done.connect(finished)
+        self.worker.failed.connect(failed)
+        self.worker.start()
+
+    def log(self, msg):
+        self.log_signal.emit(time.strftime("%H:%M:%S ") + str(msg))  # thread-safe (queued to GUI thread)
+
+    def _append_log(self, line):
+        if self._logfile is not None:
+            self._logfile.write(line + "\n")
+            self._logfile.flush()
+        if hasattr(self, "logbox"):
+            self.logbox.appendPlainText(line)
+        else:
+            print(line)
+
+    def tick(self):
+        for i, p in enumerate(self.pages):
+            it = self.steps.item(i)
+            it.setText(("✓ " if p.complete else "   ") + p.title)
+        page = self.stack.currentWidget()
+        if not page.live:
+            return
+        frame = self.E.rig.latest()
+        if frame is None:
+            return
+        vis = page.tick(np.asarray(frame))
+        self.view.set_image(vis.astype(np.uint8) if vis.dtype != np.uint8 else vis, full_size=(vis.shape[1], vis.shape[0]))
+
+    def shutdown(self):
+        """Idempotent cleanup (also connected to QApplication.aboutToQuit)."""
+        if getattr(self, "_shut", False):
+            return
+        self._shut = True
+        self.timer.stop()
+        if self.worker is not None and self.worker.isRunning():
+            self.worker.wait(30000)
+        try:
+            self.E.show_white(0)
+        except Exception:
+            pass
+        if self.projector is not None:
+            self.projector.close()
+        try:
+            self.E.rig.close()
+        except Exception:
+            pass
+        if self._logfile is not None:
+            self._logfile.close()
+
+    def closeEvent(self, ev):
+        self.shutdown()
+        super().closeEvent(ev)

@@ -1,0 +1,298 @@
+"""Projector illumination uniformity: measurement and flat-field correction.
+
+The projector is off-axis, so a "100 %" field is brighter on one side of the arena.
+Using the calibrated camera (polariser filters on both camera and projector, IR
+backlight off) we:
+
+1. Measure a dark frame and full-field images per channel (R, G, B) at several levels,
+   averaging many frames.
+2. Resample each dark-subtracted image into *projector* pixels through ``proj_to_cam``
+   and low-pass it (``smooth_mm``) so the arena surface texture is not "corrected".
+3. Per channel, fit the projector response ``I(level) = a * level ** gamma`` (spatial
+   mean) -> ``gamma``; spatial profile ``P(q) = I_full(q) / median`` -> non-uniformity.
+4. Correction (linear light): ``corr(q) = clip(target / P(q), 0, 1)`` with ``target`` a
+   low percentile of P inside the arena (we can only attenuate). The renderer applies
+   ``out = (in ** gamma * corr) ** (1 / gamma)`` per channel.
+5. Re-measure with the correction applied and report coefficient of variation (CV) and
+   min/max ratio before and after.
+
+Caveat: the camera measures light scattered toward it, which includes the camera lens
+vignetting. With the camera centred above the arena this is radially symmetric and small
+for this lens; pass ``camera_flat`` (a normalised image of a uniformly lit target) to
+remove it if needed. A photometer spot-check is the ground truth.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, Sequence
+
+import cv2
+import numpy as np
+
+CHANNELS = ("red", "green", "blue")
+
+
+@dataclass
+class UniformityResult:
+    gamma: np.ndarray  # (3,)
+    profile: np.ndarray  # (ph, pw, 3) relative intensity at full level (median 1 inside arena)
+    correction: np.ndarray  # (ph, pw, 3) multiplicative linear-light gain in [0, 1]
+    target: np.ndarray  # (3,)
+    mask: np.ndarray  # (ph, pw) bool: projector pixels inside the analysed arena region
+    metrics_before: Dict[str, dict] = field(default_factory=dict)
+    metrics_after: Dict[str, dict] = field(default_factory=dict)
+    levels: Sequence[float] = ()
+    response: Dict[str, list] = field(default_factory=dict)
+
+
+def arena_mask_projector(p2c: np.ndarray, cam_center, cam_radius, fraction: float = 0.95) -> np.ndarray:
+    ok = p2c[..., 0] >= 0
+    d = np.hypot(p2c[..., 0] - cam_center[0], p2c[..., 1] - cam_center[1])
+    return ok & (d < fraction * cam_radius)
+
+
+def to_projector(cam_img: np.ndarray, p2c: np.ndarray) -> np.ndarray:
+    return cv2.remap(cam_img.astype(np.float32), p2c[..., 0], p2c[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+
+
+def smooth_masked(img: np.ndarray, mask: np.ndarray, sigma_px: float) -> np.ndarray:
+    """Gaussian low-pass that ignores pixels outside ``mask`` (normalised convolution)."""
+    m = mask.astype(np.float32)
+    num = cv2.GaussianBlur(img * m, (0, 0), sigma_px)
+    den = cv2.GaussianBlur(m, (0, 0), sigma_px)
+    return np.where(den > 1e-3, num / np.maximum(den, 1e-3), 0)
+
+
+def reject_glare(profile: np.ndarray, mask: np.ndarray, px_per_mm: float, thresh: float = 1.03, broad_mm: float = 12.0, grow_mm: float = 4.0):
+    """Remove specular glare from a brightness profile (h, w, 3). Apply it to a lightly
+    smoothed profile, *before* the final smoothing, or the glare's blurred halo survives as a
+    ring.
+
+    Glare is a mirror reflection of the projector lens seen only by the camera: a compact
+    spot brighter than the smooth off-axis fall-off. Pixels where any channel exceeds the
+    broad (``broad_mm``) trend by more than ``thresh`` are grown by ``grow_mm`` and replaced
+    by the trend computed without them, blended in with a soft edge (no seam).
+    Returns (profile without glare, glare mask)."""
+    big = max(1.0, broad_mm * px_per_mm)
+    ratio = np.zeros(mask.shape, np.float32)
+    for c in range(profile.shape[-1]):
+        trend = smooth_masked(profile[..., c], mask, big)
+        ratio = np.maximum(ratio, np.where(mask & (trend > 0), profile[..., c] / np.maximum(trend, 1e-6), 0))
+    core = cv2.morphologyEx(((ratio > thresh) & mask).astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(core)
+    glare = np.zeros(mask.shape, bool)
+    for i in range(1, n):  # compact spots only (glare), not broad bright regions (real fall-off)
+        if st[i, cv2.CC_STAT_AREA] < (15 * px_per_mm) ** 2:
+            glare |= lab == i
+    if not glare.any():
+        return profile.copy(), glare
+    k = int(2 * grow_mm * px_per_mm) | 1
+    glare = cv2.dilate(glare.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))).astype(bool) & mask
+    w = np.clip(2.0 * cv2.GaussianBlur(glare.astype(np.float32), (0, 0), grow_mm * px_per_mm / 2), 0, 1)[..., None]
+    keep = mask & ~glare
+    fill = np.dstack([smooth_masked(profile[..., c], keep, big / 2) for c in range(profile.shape[-1])])
+    return (profile * (1 - w) + fill * w).astype(np.float32), glare
+
+
+def correction_from_profile(profile: np.ndarray, mask: np.ndarray, sigma: float, target_percentile: float = 2.0):
+    """Flat-field gain (linear light, attenuation only) from a relative-brightness profile."""
+    target = np.array([np.percentile(profile[..., c][mask], target_percentile) for c in range(profile.shape[-1])])
+    corr = np.where(mask[..., None], np.clip(target / np.maximum(profile, 1e-3), 0, 1), 1.0).astype(np.float32)
+    for c in range(profile.shape[-1]):  # outside the arena: extend smoothly (no seams)
+        inside = corr[..., c].copy()
+        inside[~mask] = 0
+        ext = smooth_masked(inside, mask, sigma * 2)
+        corr[..., c] = np.where(mask, corr[..., c], np.where(ext > 0, ext, 1.0))
+    return corr, target
+
+
+def stats(profile: np.ndarray, mask: np.ndarray) -> dict:
+    v = profile[mask]
+    return {
+        "cv": float(np.std(v) / np.mean(v)),
+        "min_over_max": float(np.percentile(v, 1) / np.percentile(v, 99)),
+        "p1": float(np.percentile(v, 1)),
+        "p99": float(np.percentile(v, 99)),
+    }
+
+
+class FieldCapture:
+    """Dark-subtracted captures of projected fields, optionally with an exposure sweep.
+
+    Without ``hdr`` every field is taken at the current exposure and dark-subtracted with a
+    dark frame at that exposure (legacy behaviour). With ``hdr`` (see
+    ``CalibrationEngine._hdr``) each field is first probed at the base exposure, then captured
+    at the *longest* whole-projector-frame exposure (1..n_max frames) that keeps the arena's
+    p99.9 below ``sat_level``: dim fields (low levels, the weak channel) use the camera's full
+    dynamic range instead of a few grey levels, and whole-frame exposures integrate complete
+    projector refreshes, so there is no beat flicker and dithered grey levels average out.
+    Results are returned in grey levels *per base exposure* (linear in exposure time), so
+    fields taken at different exposures are directly comparable.
+    """
+
+    def __init__(self, rig, n_frames: int, settle: float, hdr: Optional[dict] = None, camera_flat: Optional[np.ndarray] = None):
+        self.rig, self.n, self.settle, self.hdr, self.flat = rig, n_frames, settle, hdr, camera_flat
+        self._dark: Dict[float, np.ndarray] = {}
+        self.used: Dict[str, float] = {}
+        if hdr is not None:
+            w, h = rig.camera_size
+            yy, xx = np.mgrid[0:h, 0:w]
+            c, r = hdr["cam_center"], hdr["cam_radius"]
+            self.cam_mask = np.hypot(xx - c[0], yy - c[1]) < 0.95 * r
+
+    def _grab(self, n=None):
+        f = self.rig.capture(settle=self.settle, n=n or self.n)
+        return f / self.flat if self.flat is not None else f
+
+    def dark(self, exposure_us: float) -> np.ndarray:
+        key = round(float(exposure_us), 1)
+        if key not in self._dark:
+            w, h = self.rig.projector_size
+            current = getattr(self.rig, "current", None)
+            self.rig.show(np.zeros((h, w, 3), np.uint8))
+            self.rig.set_exposure(exposure_us)
+            self._dark[key] = self._grab()
+            if current is not None:
+                self.rig.show(current)
+        return self._dark[key]
+
+    def field(self, img: np.ndarray, label: str = "") -> np.ndarray:
+        """Show ``img`` and return the dark-subtracted camera image (grey levels @ base exposure)."""
+        if self.hdr is None:
+            e = float(self.rig.exposure_us)
+            d = self.dark(e)
+            self.rig.show(img)
+            f = self._grab()
+            if np.percentile(f, 99.9) >= 250:
+                raise RuntimeError(f"camera saturated on {label} (p99.9 >= 250); reduce exposure or fix glare")
+            return f - d
+        H = self.hdr
+        base, fu = H["base_us"], H["frame_us"]
+        d0 = self.dark(base)
+        self.rig.show(img)
+        self.rig.set_exposure(base)
+        probe = self._grab(2)
+        p0 = float(np.percentile(probe[self.cam_mask], 99.9))
+        black = float(np.percentile(d0[self.cam_mask], 50))
+        if p0 >= 250:
+            raise RuntimeError(f"camera saturated on {label} even at the base exposure {base:.0f} us; fix glare / polariser angle")
+        signal_per_us = max(p0 - black, 0.5) / base
+        n = int(np.clip(np.floor((H["sat_level"] - black) / signal_per_us / fu), 1, H["n_max"]))
+        e = n * fu
+        d = self.dark(e)
+        self.rig.show(img)
+        self.rig.set_exposure(e)
+        f = self._grab()
+        if np.percentile(f[self.cam_mask], 99.9) >= 250:  # non-linear surprise: fall back one frame
+            e = max(1, n - 1) * fu
+            d = self.dark(e)
+            self.rig.show(img)
+            self.rig.set_exposure(e)
+            f = self._grab()
+        self.used[label] = e
+        self.rig.set_exposure(base)
+        return (f - d) * (base / e)
+
+
+def field_image(size, channel: int, level: float, correction: Optional[np.ndarray] = None, gamma: Optional[np.ndarray] = None) -> np.ndarray:
+    """Full-field projector image for one channel; optionally flat-field corrected (as the renderer does)."""
+    w, h = size
+    img = np.zeros((h, w, 3), np.float32)
+    img[..., channel] = level
+    if correction is not None:
+        g = gamma[channel]
+        img[..., channel] = ((level**g) * correction[..., channel]) ** (1.0 / g)
+    return np.clip(np.round(img * 255), 0, 255).astype(np.uint8)
+
+
+def measure(
+    rig,
+    p2c: np.ndarray,
+    cam_center,
+    cam_radius: float,
+    mm_per_cam_px: float,
+    levels: Sequence[float] = (0.25, 0.5, 0.75, 1.0),
+    n_frames: int = 20,
+    settle: float = 0.4,
+    smooth_mm: float = 3.0,
+    target_percentile: float = 2.0,
+    camera_flat: Optional[np.ndarray] = None,
+    progress: Optional[Callable[[str, float], None]] = None,
+    hdr: Optional[dict] = None,
+) -> UniformityResult:
+    w, h = rig.projector_size
+    mask = arena_mask_projector(p2c, cam_center, cam_radius)
+    # projector px per mm (approx.) for the smoothing kernel
+    proj_px_per_mm = np.sqrt(mask.sum() / np.pi) / (0.95 * cam_radius * mm_per_cam_px)
+    sigma = max(1.0, smooth_mm * proj_px_per_mm)
+
+    cap = FieldCapture(rig, n_frames, settle, hdr, camera_flat)
+
+    def grab(img, label, frac):
+        if progress:
+            progress(label, frac)
+        return cap.field(img, label)
+
+    steps = 3 * len(levels)
+    k = 0
+    gamma = np.zeros(3)
+    profile = np.zeros((h, w, 3), np.float32)
+    response = {}
+    for c in range(3):
+        means = []
+        full = None
+        for lv in levels:
+            f = grab(field_image((w, h), c, lv), f"{CHANNELS[c]} {int(lv * 100)}%", k / steps)
+            k += 1
+            raw = to_projector(f, p2c)
+            pimg = smooth_masked(raw, mask, sigma)
+            means.append(float(np.median(pimg[mask])))
+            if lv == max(levels):
+                full = smooth_masked(raw, mask, max(1.0, 0.5 * proj_px_per_mm))  # light; final smoothing after glare rejection
+        lv = np.asarray(levels, float)
+        m = np.asarray(means, float)
+        good = m > 0
+        gamma[c] = float(np.polyfit(np.log(lv[good]), np.log(m[good]), 1)[0]) if good.sum() >= 2 else 2.2
+        response[CHANNELS[c]] = means
+        profile[..., c] = full / np.median(full[mask])
+    profile_clean, glare = reject_glare(profile, mask, proj_px_per_mm)
+    profile_clean = np.dstack([smooth_masked(profile_clean[..., c], mask, sigma) for c in range(3)])
+    profile_clean /= np.median(profile_clean[mask], axis=0)
+    profile = np.dstack([smooth_masked(profile[..., c], mask, sigma) for c in range(3)])  # displayed / stats: as measured
+    profile /= np.median(profile[mask], axis=0)
+    corr, target = correction_from_profile(profile_clean, mask, sigma, target_percentile)
+    res = UniformityResult(gamma=gamma, profile=profile, correction=corr, target=target, mask=mask, levels=list(levels), response=response)
+    res.glare = glare
+    if hdr is not None and hdr.get("log") and glare.any():
+        hdr["log"](f"uniformity: specular glare excluded from the correction ({100 * glare.sum() / mask.sum():.1f}% of the arena)")
+    res.exposures = dict(cap.used)
+    if hdr is not None and cap.used and hdr.get("log"):
+        hdr["log"]("uniformity exposures (projector frames): " + ", ".join(f"{k} {v / hdr['frame_us']:.0f}" for k, v in cap.used.items()))
+    for c in range(3):
+        res.metrics_before[CHANNELS[c]] = stats(profile[..., c], mask)
+    return res
+
+
+def verify(rig, res: UniformityResult, p2c, cam_center, cam_radius, mm_per_cam_px, n_frames=20, settle=0.4, smooth_mm=3.0, progress=None, hdr=None) -> UniformityResult:
+    """Project corrected full fields and measure the achieved uniformity."""
+    w, h = rig.projector_size
+    mask = res.mask
+    proj_px_per_mm = np.sqrt(mask.sum() / np.pi) / (0.95 * cam_radius * mm_per_cam_px)
+    sigma = max(1.0, smooth_mm * proj_px_per_mm)
+    cap = FieldCapture(rig, n_frames, settle, hdr)
+    for c in range(3):
+        if progress:
+            progress(f"verify {CHANNELS[c]}", c / 3)
+        f = cap.field(field_image((w, h), c, 1.0, res.correction, res.gamma), f"verify {CHANNELS[c]}")
+        p = smooth_masked(to_projector(f, p2c), mask, sigma)
+        res.metrics_after[CHANNELS[c]] = stats(p / np.median(p[mask]), mask)
+    return res
+
+
+def heatmap(profile: np.ndarray, mask: np.ndarray, lo: float = 0.6, hi: float = 1.4) -> np.ndarray:
+    """RGB visualisation of a relative-intensity map (for the GUI)."""
+    v = np.clip((profile - lo) / (hi - lo), 0, 1)
+    img = np.ascontiguousarray(cv2.applyColorMap((v * 255).astype(np.uint8), cv2.COLORMAP_TURBO)[..., ::-1])
+    img[~mask] = 0
+    return img

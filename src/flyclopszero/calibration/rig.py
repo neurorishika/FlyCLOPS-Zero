@@ -1,0 +1,306 @@
+"""Hardware abstraction for calibration: a projector you can show images on and a camera
+that streams continuously (for live preview) and can return *fresh*, averaged frames.
+
+``RealRig``      Basler camera (background grab thread) + an injected projector display.
+``SimulatedRig`` software rig with known geometry, lens-free radial projection distortion,
+                 off-axis illumination fall-off, projector gamma, per-channel camera
+                 sensitivity and polarisation-dependent glare. Used for tests and for
+                 rehearsing the GUI without hardware.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable, Optional, Tuple
+
+import cv2
+import numpy as np
+
+
+class BaseRig:
+    projector_size: Tuple[int, int]  # (w, h)
+    camera_size: Tuple[int, int]  # (w, h)
+    exposure_us: float
+
+    def show(self, img: np.ndarray) -> None:  # (h, w, 3) uint8 RGB in projector pixels
+        raise NotImplementedError
+
+    def latest(self) -> Optional[np.ndarray]:
+        raise NotImplementedError
+
+    def capture(self, settle: float = 0.3, n: int = 1) -> np.ndarray:
+        """Mean of ``n`` frames exposed after now + ``settle`` (float32)."""
+        raise NotImplementedError
+
+    def set_exposure(self, us: float) -> None:
+        raise NotImplementedError
+
+    def set_backlight(self, on: bool) -> bool:
+        return False
+
+    def close(self) -> None:
+        pass
+
+
+class RealRig(BaseRig):
+    def __init__(self, cam_cfg: dict, projector_size, display: Callable[[np.ndarray], None], backlight=None, exposure_us: float = 40000):
+        from ..camera.basler import BaslerCamera
+
+        c = dict(cam_cfg)
+        c["exposure_us"] = exposure_us
+        c["fps"] = 0
+        self.cam = BaslerCamera(c)
+        self.cam.open()
+        self.camera_size = (self.cam.shape[1], self.cam.shape[0])
+        self.projector_size = tuple(projector_size)
+        self._display = display
+        self.backlight = backlight
+        self.exposure_us = exposure_us
+        self._cv = threading.Condition()
+        self._frames = []  # (t_host, frame)
+        self._latest = None
+        self._stop = False
+        self._pause = threading.Event()
+        self._paused = threading.Event()
+        self._t = threading.Thread(target=self._loop, daemon=True)
+        self._t.start()
+
+    # ------------------------------------------------------------ ROI
+    def sensor_size(self):
+        return self.cam.sensor_size()
+
+    def roi(self):
+        return self.cam.roi()
+
+    def roi_increments(self):
+        return self.cam.roi_increments()
+
+    def set_roi(self, width, height, offset_x, offset_y):
+        self._pause.set()
+        self._paused.wait(3.0)
+        try:
+            self.cam.set_roi(width, height, offset_x, offset_y)
+            self.camera_size = (int(width), int(height))
+            with self._cv:
+                self._frames = []
+                self._latest = None
+        finally:
+            self._pause.clear()
+
+    def _loop(self):
+        while not self._stop:
+            if self._pause.is_set():
+                self._paused.set()
+                time.sleep(0.01)
+                continue
+            self._paused.clear()
+            try:
+                g = self.cam.grab(1.0)
+            except Exception:
+                time.sleep(0.05)
+                continue
+            if g is None:
+                continue
+            f = g.frame.copy()
+            self.cam.release()
+            t = time.monotonic()
+            with self._cv:
+                self._latest = f
+                self._frames.append((t, f))
+                if len(self._frames) > 64:
+                    self._frames = self._frames[-64:]
+                self._cv.notify_all()
+
+    def show(self, img):
+        self.current = img
+        self._display(img)
+
+    def latest(self):
+        with self._cv:
+            return self._latest
+
+    def capture(self, settle=0.3, n=1, timeout=10.0):
+        t_req = time.monotonic() + settle + self.exposure_us / 1e6 + 0.02
+        deadline = time.monotonic() + settle + timeout
+        out = []
+        with self._cv:
+            while len(out) < n:
+                fresh = [f for t, f in self._frames if t >= t_req]
+                if len(fresh) >= n:
+                    out = fresh[:n]
+                    break
+                if not self._cv.wait(timeout=max(0.0, deadline - time.monotonic())):
+                    raise TimeoutError("camera produced no fresh frames")
+        return np.mean(np.stack(out).astype(np.float32), axis=0)
+
+    def set_exposure(self, us):
+        self.exposure_us = float(us)
+        self.cam.set_exposure(self.exposure_us)
+
+    def set_backlight(self, on):
+        if self.backlight is None:
+            return False
+        if getattr(self, "_bl", None) is bool(on):  # already in that state: skip the network round trip
+            return True
+        ok = bool(self.backlight.set(on))
+        self._bl = bool(on) if ok else None
+        if ok:
+            time.sleep(0.3)  # LED panel switching settles before the next capture
+        return ok
+
+    def close(self):
+        self._stop = True
+        self._t.join(timeout=2)
+        self.cam.close()
+
+
+class SimulatedRig(BaseRig):
+    """Software rig modelled on the real one: 2472x2064 sensor with a 2048x2048 ROI, the arena
+    off-centre on the sensor (camera "moved"), IR-backlit view with a fly-sized object, adjustable
+    camera/projector defocus, projector distortion, off-axis fall-off, gamma, glare."""
+
+    SENSOR = (2472, 2064)
+
+    def __init__(self, projector_size=(1280, 800), camera_size=(2048, 2048), seed=0, glare_angle=0.0, display=None,
+                 arena_center_sensor=(1130.0, 1040.0), arena_radius=930.0, roi_offset=(212, 8)):
+        self.display = display
+        self.projector_size = tuple(projector_size)
+        self.camera_size = tuple(camera_size)
+        self.roi_offset = tuple(roi_offset)
+        self.rng = np.random.default_rng(seed)
+        self.arena_c = np.array(arena_center_sensor, float)
+        self.arena_r = float(arena_radius)
+        a, sc = np.deg2rad(3.0), 0.37
+        # sensor px -> projector px (arena centre lands near the projector centre)
+        R = np.array([[sc * np.cos(a), -sc * np.sin(a)], [sc * np.sin(a), sc * np.cos(a)]])
+        t = np.array([520.0, 400.0]) - R @ self.arena_c
+        self.H_sensor = np.array([[R[0, 0], R[0, 1], t[0]], [R[1, 0], R[1, 1], t[1]], [1e-6, -2e-6, 1.0]])
+        self.H_sensor[2] -= np.array([0, 0, 1e-6 * self.arena_c[0] - 2e-6 * self.arena_c[1]])
+        self.k = 6e-7
+        self.gamma = np.array([2.2, 2.0, 2.4])
+        self.chan_sens = np.array([0.55, 1.0, 0.35])
+        self.exposure_us = 40000.0
+        self.glare_angle = glare_angle
+        self.backlight = False
+        self.cam_defocus = 0.0  # px sigma
+        self.proj_defocus = 0.0
+        self.current = np.zeros((self.projector_size[1], self.projector_size[0], 3), np.uint8)
+        self._build()
+
+    # ------------------------------------------------------------ geometry
+    @property
+    def H_true(self):
+        """ROI camera px -> projector px (for the current ROI)."""
+        T = np.array([[1, 0, self.roi_offset[0]], [0, 1, self.roi_offset[1]], [0, 0, 1.0]])
+        return self.H_sensor @ T
+
+    def _distort(self, q):
+        c = np.array(self.projector_size) / 2
+        d = q - c
+        return c + d * (1 + self.k * (d**2).sum(-1, keepdims=True))
+
+    def _build(self):
+        sw, sh = self.SENSOR
+        yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float64)
+        landed = cv2.perspectiveTransform(np.c_[xx.ravel(), yy.ravel()].reshape(-1, 1, 2), self.H_sensor).reshape(-1, 2)
+        q = landed.copy()
+        for _ in range(8):
+            q = q - (self._distort(q) - landed)
+        self.map = q.reshape(sh, sw, 2).astype(np.float32)
+        pw, ph = self.projector_size
+        py, px = np.mgrid[0:ph, 0:pw] / np.array([ph, pw])[:, None, None]
+        base = 1.0 - 0.35 * px - 0.10 * py
+        self.falloff = np.stack([base * (1 - 0.05 * py), base, base * (1 + 0.08 * px - 0.04)], -1).clip(0.2, 1.2).astype(np.float32)
+        tex = (1 + 0.03 * self.rng.standard_normal((sh // 8, sw // 8))).astype(np.float32)
+        self.texture = cv2.resize(tex, (sw, sh), interpolation=cv2.INTER_LINEAR)
+        # Machined rim (defines the 75 mm) sits ~1.3 mm outside the sprayed-coating edge that the IR
+        # backlight shows, slightly off-centre; the operator's marker line on it is visible only
+        # with the projector lit (dark line in the projected-light texture).
+        self.machined_c = self.arena_c + np.array([3.0, -2.0])
+        self.machined_r = self.arena_r + 17.0
+        # marker lines: a few short marks at irregular angles (not a continuous line)
+        self.marker_angles = np.array([18.0, 77.0, 131.0, 196.0, 262.0, 318.0])
+        dm = np.hypot(xx - self.machined_c[0], yy - self.machined_c[1])
+        am = np.degrees(np.arctan2(yy - self.machined_c[1], xx - self.machined_c[0])) % 360
+        near = np.min(np.abs(((am[..., None] - self.marker_angles) + 180) % 360 - 180), axis=-1) < 2.5
+        self.marker = np.where((np.abs(dm - self.machined_r) < 1.5) & near, 0.35, 1.0).astype(np.float32)
+        self.glare_spot = np.exp(-(((xx - self.arena_c[0] + 80) ** 2 + (yy - self.arena_c[1] + 250) ** 2) / (2 * 120.0**2))).astype(np.float32)
+        # IR-backlit scene: dark arena floor inside a bright ring, dark lens surround, a fly-sized object
+        d = np.hypot(xx - self.arena_c[0], yy - self.arena_c[1])
+        ir = np.where(d < self.arena_r, 150.0, 205.0)
+        ir = np.where(np.hypot(xx - sw / 2, yy - sh / 2) > 1250, 25.0, ir)
+        ir = ir * self.texture
+        obj = np.zeros((sh, sw), np.uint8)
+        oc = (int(self.arena_c[0] + 200), int(self.arena_c[1] - 150))
+        cv2.ellipse(obj, oc, (16, 6), 30, 0, 360, 1, -1)
+        cv2.line(obj, (oc[0] - 25, oc[1] + 12), (oc[0] + 25, oc[1] - 12), 1, 1)  # fine detail (legs)
+        ir[obj > 0] = 40.0
+        self.ir_scene = ir.astype(np.float32)
+        self.focus_object = np.array(oc, float)
+
+    # ------------------------------------------------------------ ROI API (mirrors RealRig)
+    def sensor_size(self):
+        return self.SENSOR
+
+    def roi(self):
+        return (*self.camera_size, *self.roi_offset)
+
+    def roi_increments(self):
+        return (4, 2, 4, 2)
+
+    def set_roi(self, width, height, offset_x, offset_y):
+        self.camera_size = (int(width), int(height))
+        self.roi_offset = (int(offset_x), int(offset_y))
+        self._version = getattr(self, "_version", 0) + 1
+
+    def set_backlight(self, on):
+        self.backlight = bool(on)
+        self._version = getattr(self, "_version", 0) + 1
+        return True
+
+    # ------------------------------------------------------------ imaging
+    def show(self, img):
+        self.current = img if img.ndim == 3 else np.repeat(img[..., None], 3, axis=2)
+        self._version = getattr(self, "_version", 0) + 1
+        if self.display is not None:
+            self.display(self.current)
+
+    def _render(self, noise=True):
+        ox, oy = self.roi_offset
+        w, h = self.camera_size
+        scale = 200.0 * (self.exposure_us / 40000.0)
+        if self.backlight:
+            img = self.ir_scene[oy : oy + h, ox : ox + w] * (self.exposure_us / 9000.0)
+        else:
+            proj = self.current.astype(np.float32) / 255.0
+            if self.proj_defocus > 0:
+                proj = cv2.GaussianBlur(proj, (0, 0), self.proj_defocus)
+            lin = proj**self.gamma * self.falloff
+            mono = (lin * self.chan_sens).sum(-1)
+            m = self.map[oy : oy + h, ox : ox + w]
+            cam = cv2.remap(mono, m[..., 0], m[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) * self.texture[oy : oy + h, ox : ox + w] * self.marker[oy : oy + h, ox : ox + w]
+            glare = (np.sin(np.deg2rad(self.glare_angle)) ** 2) * self.glare_spot[oy : oy + h, ox : ox + w] * mono.mean() * 40
+            img = 6 + scale * (cam + glare)
+        if self.cam_defocus > 0:
+            img = cv2.GaussianBlur(img, (0, 0), self.cam_defocus)
+        if noise:
+            img = img + self.rng.normal(0, 2.0, img.shape)
+        return np.clip(img, 0, 255).astype(np.float32)
+
+    def latest(self):
+        key = (getattr(self, "_version", 0), self.exposure_us, self.glare_angle, self.cam_defocus, self.proj_defocus)
+        if getattr(self, "_cache_key", None) != key:
+            self._cache = self._render(noise=False).astype(np.uint8)
+            self._cache_key = key
+        return self._cache
+
+    def capture(self, settle=0.0, n=1):
+        return np.mean([self._render() for _ in range(n)], axis=0).astype(np.float32)
+
+    def set_exposure(self, us):
+        self.exposure_us = float(us)
+
+    def cam_of_projector_point(self, q):
+        landed = self._distort(np.asarray(q, float))
+        return cv2.perspectiveTransform(landed.reshape(-1, 1, 2), np.linalg.inv(self.H_true)).reshape(-1, 2)
