@@ -25,7 +25,7 @@ def main() -> int:
     ap.add_argument("--simulate", action="store_true")
     ap.add_argument("--previous", default=None, help="calibration .h5 offering starting values (default: active calibration)")
     ap.add_argument("--out", default=None)
-    ap.add_argument("--exposure-us", type=float, default=40000)
+    ap.add_argument("--exposure-us", type=float, default=None, help="initial camera exposure (default: the experiment exposure from config.yaml)")
     ap.add_argument("--autotest", metavar="DIR", help="drive every step automatically (simulated rig) and save screenshots")
     ap.add_argument("--verify", action="store_true", help="verification mode: check the active calibration against the rig as it is now")
     ap.add_argument("--manual-arena", action="store_true", help="include the manual projector-arena page (fallback if the AprilTag fails)")
@@ -78,7 +78,8 @@ def main() -> int:
                 from flyclopszero.io.power import KasaPlug
 
                 plug = KasaPlug(ir["host"])
-            rig = RealRig(cam_cfg, proj_size, display, backlight=plug, exposure_us=args.exposure_us)
+            rig = RealRig(cam_cfg, proj_size, display, backlight=plug,
+                          exposure_us=args.exposure_us or float(cam_cfg.get("exposure_us", 9000)))
         return CalibrationEngine(rig, cam_cfg, arena_mm=float(cfg.get("rig", {}).get("arena_radius_mm", 75.0)), log=log,
                                  projector_hz=float(dcfg.get("refresh_hz", 59.81)))
 

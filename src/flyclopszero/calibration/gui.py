@@ -232,7 +232,9 @@ class SetupPage(Page):
 
     def enter(self):
         r = self.E.rig
+        self.E.show_white(0)  # experiment conditions for the opening view: projector dark,
         ok = r.set_backlight(True)
+        self.E.use_experiment_exposure()  # IR backlight, experiment exposure (not a 40 ms calibration exposure)
         self.info.setText(
             f"Camera: {r.camera_size[0]}x{r.camera_size[1]} &nbsp; Projector: {r.projector_size[0]}x{r.projector_size[1]}<br>"
             f"Camera ROI offset: ({self.E.cam_cfg.get('offset_x', 0)}, {self.E.cam_cfg.get('offset_y', 0)})<br>"
@@ -850,6 +852,12 @@ def stability_plot(rows, w: int = 1400, h: int = 700) -> Optional[np.ndarray]:
         cv2.polylines(img, [pts], False, col, 2, cv2.LINE_AA)
         cv2.putText(img, name, (L + 10 + 230 * k, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
     cv2.putText(img, f"time (min) {t.min():.1f} .. {t.max():.1f}; values in mm", (L, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1)
+    loads = [r.get("load") for r in rows]
+    for i in range(len(rows)):  # mark load changes
+        if loads[i] is not None and (i == 0 or loads[i] != loads[i - 1]):
+            x = X(t[i])
+            cv2.line(img, (x, T), (x, h - B), (110, 110, 110), 1)
+            cv2.putText(img, str(loads[i]), (x + 4, h - B - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (220, 220, 120), 1)
     return img
 
 

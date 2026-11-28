@@ -132,6 +132,7 @@ class CalibrationEngine:
         ``target_median`` (bright: faint projected patterns are what made legacy need 40 ms), then
         snapped to a whole number of projector frames so captures do not flicker. Glare is not
         compensated on purpose: it shows up as saturated pixels for the operator to remove."""
+        self.rig.set_backlight(False)  # projector light only: the IR backlight would bias it low
         self.show_white(1)
         e = float(self.rig.exposure_us)
         med = 0.0
@@ -329,6 +330,15 @@ class CalibrationEngine:
 
     # ------------------------------------------------------------------ verification of an existing calibration
     def load_for_verification(self, cal) -> None:
+        # use the calibration's own capture settings, not a fresh estimate
+        try:
+            with h5py.File(cal.source, "r") as f:
+                ce = f.attrs.get("calibration_exposure_us")
+                if ce is not None and float(ce) > 0:
+                    self.calibration_exposure_us = float(ce)
+                    self.log(f"calibration exposure from the calibration file: {float(ce):.0f} us ({float(ce) / self.frame_us:.2f} projector frames)")
+        except Exception:
+            pass
         self.cc, self.cr = np.asarray(cal.arena_center_px, float), float(cal.arena_radius_px)
         self.coating = (np.asarray(cal.mask_center_px, float), float(cal.mask_radius_px))
         self.machined = (self.cc.copy(), self.cr) if cal.coating_radius_px is not None else None
@@ -1373,11 +1383,23 @@ class CalibrationEngine:
         import csv
         import time as _t
 
+        # load: "white"/"dark"/"white50"/"blue"/... for the whole run, or a sequence
+        # [(load, seconds), ...] (e.g. a brightness sweep); every row records the load shown
+        if isinstance(load, str):
+            seq = [(load, float(duration_s))]
+        else:
+            seq = [(str(n), float(d)) for n, d in load]
+            duration_s = sum(d for _, d in seq)
+        bounds = np.cumsum([d for _, d in seq])
+
+        def load_at(t):
+            return seq[min(int(np.searchsorted(bounds, t, side="right")), len(seq) - 1)][0]
+
         rows = []
         t0 = _t.monotonic()
         out_csv = out_csv or os.path.join("calibrations", "logs", datetime.datetime.now().strftime("stability_%Y%m%d_%H%M%S.csv"))
         os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
-        fields = ["t_s", "rms_mm", "p95_mm", "max_mm", "shift_x_mm", "shift_y_mm", "scale_at_rim_mm", "rotation_at_rim_mm", "remainder_mm", "missing"]
+        fields = ["t_s", "load", "rms_mm", "p95_mm", "max_mm", "shift_x_mm", "shift_y_mm", "scale_at_rim_mm", "rotation_at_rim_mm", "remainder_mm", "missing"]
         with open(out_csv, "w", newline="") as fh:
             wr = csv.writer(fh)
             wr.writerow(fields)
@@ -1388,7 +1410,8 @@ class CalibrationEngine:
                     break
                 r = self.heldout_check()
                 d = r.get("decomposition", {})
-                row = [round(t, 1), r.get("rms_mm"), r.get("p95_mm"), r.get("max_mm"), *(d.get("shift_mm") or [None, None]),
+                cur = load_at(t)
+                row = [round(t, 1), cur, r.get("rms_mm"), r.get("p95_mm"), r.get("max_mm"), *(d.get("shift_mm") or [None, None]),
                        d.get("scale_at_rim_mm"), d.get("rotation_at_rim_mm"), d.get("residual_rms_mm"), r.get("n_missing")]
                 wr.writerow(row)
                 fh.flush()
@@ -1396,10 +1419,7 @@ class CalibrationEngine:
                 if progress:
                     progress(f"stability {t / 60:.1f} min", min(1.0, t / duration_s))
                 k += 1
-                if load == "white":
-                    self.show_white(1)
-                elif load == "dark":
-                    self.show_white(0)
+                self.rig.show(self.load_image(load_at(_t.monotonic() - t0)))
                 t_next = t0 + k * interval_s
                 while _t.monotonic() < t_next:
                     if stop is not None and stop():
@@ -1408,6 +1428,24 @@ class CalibrationEngine:
         self.log(f"stability test: {len(rows)} checks over {(rows[-1]['t_s'] if rows else 0) / 60:.1f} min -> {out_csv}")
         self.stability = rows
         return rows
+
+    def load_image(self, name: str) -> np.ndarray:
+        """Full projector field for a stability load: 'dark', 'white', 'white25' (25 % grey),
+        'blue', 'red', 'green', 'magenta', optionally with a percentage ('blue50')."""
+        import re as _re
+
+        m = _re.fullmatch(r"([a-z]+)(\d+)?", name.strip().lower())
+        if not m:
+            raise ValueError(f"unknown load {name!r}")
+        base, pct = m.group(1), m.group(2)
+        lv = (int(pct) if pct else 100) / 100.0
+        col = {"dark": (0, 0, 0), "black": (0, 0, 0), "white": (1, 1, 1), "red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
+               "magenta": (1, 0, 1), "cyan": (0, 1, 1), "yellow": (1, 1, 0)}.get(base)
+        if col is None:
+            raise ValueError(f"unknown load {name!r}")
+        img = np.zeros((self.P[1], self.P[0], 3), np.uint8)
+        img[:] = np.round(np.array(col) * lv * 255).astype(np.uint8)
+        return img
 
     def heldout_image(self, scale: float = 50.0) -> Optional[np.ndarray]:
         """Captured lattice with error vectors (x ``scale``): yellow < 0.05 mm, red above."""
