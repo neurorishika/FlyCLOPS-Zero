@@ -1,0 +1,10 @@
+# Chord through the centre when a fly heads to the centre (within 15 deg); n=1, 1 min.
+experiment:
+  base: chord
+  n_targets: 1
+  background: [0, 0, 1]
+  chord_color: [1, 0, 0]
+  segments:
+  - {name: stim, duration_s: 60}
+  chord: {half_length: 50.0, width: 7.98, max_engagement_angle_deg: 15, min_speed_mm_s: 11.96,
+    timeout_s: 3.0}

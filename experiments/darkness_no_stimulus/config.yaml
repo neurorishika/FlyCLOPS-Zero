@@ -1,0 +1,2 @@
+# Black projector for 10 min; tracking and recording only.
+experiment: {base: darkness, n_targets: 5, duration_s: 600}

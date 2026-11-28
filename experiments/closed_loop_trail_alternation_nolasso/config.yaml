@@ -1,0 +1,31 @@
+# Alternating black/red (3 mm) and blue/magenta (5 mm) ring, 600 s each x n_repeats(1); 60 s black pre/post. Legacy start_blueback=False.
+experiment:
+  base: trail
+  n_targets: 5
+  trail: {lasso: false}
+  pre_segments:
+  - name: pre
+    duration_s: 60
+    params:
+      show: false
+      background: &id001 [0, 0, 0]
+  segments:
+  - name: noblueback
+    duration_s: 600
+    params:
+      background: *id001
+      trail_color: [1, 0, 0]
+      width: 3
+  - name: blueback
+    duration_s: 600
+    params:
+      background: [0, 0, 1]
+      trail_color: [1, 0, 1]
+      width: 5
+  post_segments:
+  - name: post
+    duration_s: 60
+    params:
+      show: false
+      background: *id001
+  repeat_segments: 1

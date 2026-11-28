@@ -1,0 +1,23 @@
+# 2 min burn-in, then visible ring (10 min) and surround mode (10 min); swap order with start_with_trail.
+experiment:
+  base: trail
+  n_targets: 5
+  trail:
+    background: [0, 0, 1]
+    trail_color: [1, 0, 1]
+    lasso: false
+    surround_radius: 10
+  pre_segments:
+  - name: burn_in
+    duration_s: 120
+    params:
+      show: false
+      background: [0, 0, 0]
+  segments:
+  - name: trail
+    duration_s: 600
+    params: {mode: visible}
+  - name: surround
+    duration_s: 600
+    params: {mode: surround}
+  task_rule: timer

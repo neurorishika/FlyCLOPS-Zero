@@ -1,0 +1,17 @@
+# Static red ring on black, no lasso.
+experiment:
+  base: trail
+  n_targets: 5
+  trail:
+    background: &id001 [0, 0, 0]
+    trail_color: [1, 0, 0]
+    lasso: false
+  pre_segments:
+  - name: burn_in
+    duration_s: 60
+    params:
+      show: false
+      background: *id001
+  segments:
+  - {name: stim, duration_s: 900}
+  task_rule: timer

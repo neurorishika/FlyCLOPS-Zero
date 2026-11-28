@@ -1,0 +1,16 @@
+# Vertical magenta strip on blue for 10 min after 60 s black burn-in. NOTE legacy stroked a 5 mm rectangle with a 5 mm line, so flies saw a ~10 mm band (detector used 5 mm); width here is the visible 10 mm.
+experiment:
+  base: strip
+  n_targets: 5
+  conditions:
+    strip:
+      kind: strip
+      width: 10
+      color: [1, 0, 1]
+      background: [0, 0, 1]
+    burn_in: {kind: blank}
+  segment_duration_s: 600
+  order: fixed
+  sequence: [strip]
+  pre:
+  - {name: burn_in, duration_s: 60, condition: burn_in}

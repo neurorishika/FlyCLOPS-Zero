@@ -1,0 +1,31 @@
+# Blindness verification: alternating blue/magenta and black/red 3 mm ring with lasso, 60 s x 2 repeats, 60 s pre/post (starts blue).
+experiment:
+  base: trail
+  n_targets: 5
+  trail: {lasso: true, width: 3}
+  pre_segments:
+  - name: pre
+    duration_s: 60
+    params:
+      show: false
+      background: &id001 [0, 0, 0]
+  segments:
+  - name: blueback
+    duration_s: 60
+    params:
+      background: [0, 0, 1]
+      trail_color: [1, 0, 1]
+      width: 3
+  - name: noblueback
+    duration_s: 60
+    params:
+      background: *id001
+      trail_color: [1, 0, 0]
+      width: 3
+  post_segments:
+  - name: post
+    duration_s: 60
+    params:
+      show: false
+      background: *id001
+  repeat_segments: 2

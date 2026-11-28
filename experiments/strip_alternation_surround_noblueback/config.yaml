@@ -1,0 +1,14 @@
+# 10 min burn-in, then horizontal 20 mm red strip and strip-surround (5 mm disk), 10 min each.
+experiment:
+  base: strip
+  n_targets: 5
+  conditions:
+    strip: {kind: strip, axis: horizontal}
+    surround: {kind: surround, axis: horizontal, surround_radius: 5}
+    burn_in: {kind: blank}
+  segment_duration_s: 600
+  order: fixed
+  sequence: [strip, surround]
+  pre:
+  - {name: burn_in, duration_s: 600, condition: burn_in}
+  defaults: {axis: horizontal, width: 20.0}

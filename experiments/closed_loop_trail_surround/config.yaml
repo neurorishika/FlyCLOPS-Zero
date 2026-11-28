@@ -1,0 +1,18 @@
+# Invisible ring + invisible lassos; a 10 mm disk around each fly lights while it is on the ring or its own lasso.
+experiment:
+  base: trail
+  n_targets: 5
+  trail:
+    background: [0, 0, 1]
+    trail_color: [1, 0, 1]
+    mode: surround
+    surround_radius: 10
+    lasso: true
+  pre_segments:
+  - name: burn_in
+    duration_s: 60
+    params:
+      show: false
+      background: [0, 0, 0]
+  segments:
+  - {name: stim, duration_s: 900}
