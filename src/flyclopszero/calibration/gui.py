@@ -1047,6 +1047,13 @@ class UniformityPage(Page):
         self.res.setText("<br>".join(lines))
         cvb = [res.metrics_before[c]["cv"] for c in U.CHANNELS]
         after = getattr(res, "profile_after", None) if res.metrics_after else None
+        glare = getattr(res, "glare", None)
+        if after is not None and glare is not None and glare.any():
+            # same treatment as "before": the glare is a camera-only reflection (it stays in every
+            # measurement); show the corrected field with it filled in, outlined, excluded from CV
+            ys, xs = np.nonzero(res.mask)
+            pxmm = max(1.0, (xs.max() - xs.min()) / (2 * 0.95 * 72.0))
+            after = np.dstack([U._soft_fill(after[..., c], res.mask, glare, pxmm) for c in range(3)])
         cva = [res.metrics_after[c]["cv"] for c in U.CHANNELS] if after is not None else None
         # "before" = the profile the correction is computed from: measured brightness with the
         # specular glare (camera-only reflection, outlined) filled in from the surrounding surface
@@ -1054,7 +1061,7 @@ class UniformityPage(Page):
         img = U.comparison_figure(before if before is not None else res.profile, after, res.mask, getattr(res, "glare", None), cvb, cva)
         self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]), max_side=1800)
         self.win.view.caption = ("relative brightness, before" + (" and after" if after is not None else "") +
-                                 " correction (same scale; white = median; black outline = glare: camera-only reflection, filled in and not corrected)")
+                                 " correction (same scale; white = median; black outline = glare: a reflection only the camera sees, filled in on both rows)")
 
 
 class SavePage(Page):
