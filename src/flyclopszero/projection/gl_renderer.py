@@ -1,0 +1,257 @@
+"""OpenGL stimulus renderer (moderngl).
+
+Pass 1: scene triangles (arena mm) -> multisampled camera-space canvas (what the
+        camera *should* see). Resolved to a texture.
+Pass 2: full-screen pass on the projector: each projector pixel looks up its camera
+        coordinate in the calibration map texture (``proj_to_cam``) and samples the
+        canvas. Optional arena mask and per-channel gain.
+Pass 3 (optional): canvas -> small RGB thumbnail for stimulus.mp4 (camera space, so
+        it overlays directly on camera.mp4 like legacy).
+
+The renderer never touches pixels on the CPU except the small thumbnail readback.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Optional, Tuple
+
+import moderngl
+import numpy as np
+
+from ..calibration.model import Calibration
+
+SCENE_VS = """
+#version 330
+uniform vec2 center_px;
+uniform float px_per_mm;
+uniform vec2 canvas_px;
+in vec2 in_mm;
+in vec4 in_color;
+out vec4 v_color;
+void main() {
+    vec2 px = in_mm * px_per_mm + center_px;        // camera pixel coords (x right, y down)
+    vec2 ndc = px / canvas_px * 2.0 - 1.0;          // texture row 0 == camera row 0
+    gl_Position = vec4(ndc, 0.0, 1.0);
+    v_color = in_color;
+}
+"""
+
+SCENE_FS = """
+#version 330
+in vec4 v_color;
+out vec4 f_color;
+void main() { f_color = v_color; }
+"""
+
+QUAD_VS = """
+#version 330
+in vec2 in_pos;
+out vec2 v_uv;
+void main() { v_uv = in_pos * 0.5 + 0.5; gl_Position = vec4(in_pos, 0.0, 1.0); }
+"""
+
+WARP_FS = """
+#version 330
+uniform sampler2D canvas;
+uniform sampler2D p2c;          // RG32F, row 0 = projector top row
+uniform vec2 cam_px;            // full-res camera size the map refers to
+uniform float canvas_scale;     // canvas px per camera px
+uniform int proj_h;
+uniform vec3 gain;
+uniform int use_mask;
+uniform vec2 mask_center_px;
+uniform float mask_radius_px;
+uniform vec3 outside_color;
+uniform int use_flat;
+uniform sampler2D flatfield_tex;         // RGB32F linear-light gain (uniformity correction), row 0 = top
+uniform vec3 flat_gamma;
+out vec4 f_color;
+void main() {
+    ivec2 q = ivec2(int(gl_FragCoord.x), proj_h - 1 - int(gl_FragCoord.y));
+    vec2 cam = texelFetch(p2c, q, 0).xy;
+    if (cam.x < 0.0 || cam.y < 0.0) { f_color = vec4(outside_color, 1.0); return; }
+    if (use_mask == 1 && distance(cam, mask_center_px) > mask_radius_px) {
+        f_color = vec4(outside_color, 1.0); return;
+    }
+    vec2 uv = (cam * canvas_scale + 0.5) / (cam_px * canvas_scale);
+    vec3 c = clamp(texture(canvas, uv).rgb * gain, 0.0, 1.0);
+    if (use_flat == 1) {
+        vec3 g = texelFetch(flatfield_tex, q, 0).rgb;
+        c = pow(pow(c, flat_gamma) * g, 1.0 / flat_gamma);
+    }
+    f_color = vec4(c, 1.0);
+}
+"""
+
+THUMB_FS = """
+#version 330
+uniform sampler2D canvas;
+in vec2 v_uv;
+out vec4 f_color;
+void main() { f_color = vec4(texture(canvas, v_uv).rgb, 1.0); }
+"""
+
+
+def configure_nvidia_env(sync_display: Optional[str] = None) -> None:
+    """Must run before the GL context exists. Minimises queued frames and pins vsync
+    to the projector output when several monitors are attached."""
+    os.environ.setdefault("__GL_SYNC_TO_VBLANK", "1")
+    os.environ.setdefault("__GL_MaxFramesAllowed", "1")
+    os.environ.setdefault("__GL_YIELD", "USLEEP")
+    if sync_display:
+        os.environ["__GL_SYNC_DISPLAY_DEVICE"] = sync_display
+    os.environ.setdefault("SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR", "1")
+
+
+class GLRenderer:
+    def __init__(
+        self,
+        ctx: moderngl.Context,
+        cal: Calibration,
+        canvas_scale: float = 1.0,
+        msaa: int = 4,
+        thumb_size: Optional[Tuple[int, int]] = (512, 512),
+        mask_arena: bool = True,
+        mask_margin_mm: float = 0.0,
+        gain=(1.0, 1.0, 1.0),
+        outside_color=(0.0, 0.0, 0.0),
+        flatfield: bool = True,
+    ):
+        self.ctx = ctx
+        self.cal = cal
+        cw, ch = cal.camera_size
+        self.canvas_scale = float(canvas_scale)
+        self.canvas_size = (max(1, int(round(cw * canvas_scale))), max(1, int(round(ch * canvas_scale))))
+        pw, ph = cal.projector_size
+        self.proj_size = (pw, ph)
+
+        samples = min(msaa, ctx.max_samples) if msaa else 0
+        self.ms_color = ctx.renderbuffer(self.canvas_size, 4, samples=samples)
+        self.ms_fbo = ctx.framebuffer(color_attachments=[self.ms_color])
+        self.canvas_tex = ctx.texture(self.canvas_size, 4)
+        self.canvas_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self.canvas_tex.repeat_x = self.canvas_tex.repeat_y = False
+        self.canvas_fbo = ctx.framebuffer(color_attachments=[self.canvas_tex])
+
+        self.scene_prog = ctx.program(vertex_shader=SCENE_VS, fragment_shader=SCENE_FS)
+        self.scene_prog["center_px"].value = tuple(cal.arena_center_px * canvas_scale)
+        self.scene_prog["px_per_mm"].value = cal.px_per_mm * canvas_scale
+        self.scene_prog["canvas_px"].value = self.canvas_size
+        self._vbo_cap = 0
+        self.vbo = None
+        self.vao = None
+        self.n_vertices = 0
+
+        p2c = np.ascontiguousarray(cal.proj_to_cam.astype(np.float32))
+        self.p2c_tex = ctx.texture((pw, ph), 2, data=p2c.tobytes(), dtype="f4")
+        self.p2c_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+
+        quad = np.array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1], dtype="f4")
+        self.quad_vbo = ctx.buffer(quad.tobytes())
+        self.warp_prog = ctx.program(vertex_shader=QUAD_VS, fragment_shader=WARP_FS)
+        self.warp_prog["canvas"].value = 0
+        self.warp_prog["p2c"].value = 1
+        self.warp_prog["cam_px"].value = (float(cw), float(ch))
+        self.warp_prog["canvas_scale"].value = self.canvas_scale
+        self.warp_prog["proj_h"].value = ph
+        self.warp_prog["use_mask"].value = int(mask_arena)
+        # clip to the calibrated (sprayed) surface, not the machined rim
+        self.warp_prog["mask_center_px"].value = tuple(cal.mask_center_px)
+        self.warp_prog["mask_radius_px"].value = cal.mask_radius_px + mask_margin_mm * cal.px_per_mm
+        self.set_gain(gain)
+        self.warp_prog["outside_color"].value = tuple(outside_color)
+        self.warp_prog["flatfield_tex"].value = 2
+        self.flat_tex = None
+        use_flat = bool(flatfield and cal.flatfield is not None)
+        if use_flat:
+            ff = np.ascontiguousarray(cal.flatfield.astype(np.float32))
+            self.flat_tex = ctx.texture((pw, ph), 3, data=ff.tobytes(), dtype="f4")
+            self.flat_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+            self.warp_prog["flat_gamma"].value = tuple(float(g) for g in cal.flatfield_gamma)
+        else:
+            self.warp_prog["flat_gamma"].value = (2.2, 2.2, 2.2)
+        self.warp_prog["use_flat"].value = int(use_flat)
+        self.warp_vao = ctx.vertex_array(self.warp_prog, [(self.quad_vbo, "2f", "in_pos")])
+
+        self.thumb_size = thumb_size
+        if thumb_size:
+            self.thumb_tex = ctx.texture(thumb_size, 3)
+            self.thumb_fbo = ctx.framebuffer(color_attachments=[self.thumb_tex])
+            self.thumb_prog = ctx.program(vertex_shader=QUAD_VS, fragment_shader=THUMB_FS)
+            self.thumb_prog["canvas"].value = 0
+            self.thumb_vao = ctx.vertex_array(self.thumb_prog, [(self.quad_vbo, "2f", "in_pos")])
+            self._thumb_buf = bytearray(thumb_size[0] * thumb_size[1] * 3)
+
+        self.clear_color = (0.0, 0.0, 0.0)
+
+    def set_gain(self, gain) -> None:
+        self.warp_prog["gain"].value = tuple(float(g) for g in gain)
+
+    # ------------------------------------------------------------ scene
+    def set_vertices(self, verts: np.ndarray) -> None:
+        verts = np.ascontiguousarray(verts, dtype=np.float32)
+        self.n_vertices = len(verts)
+        if self.n_vertices == 0:
+            return
+        nbytes = verts.nbytes
+        if nbytes > self._vbo_cap:
+            cap = max(nbytes, 2 * self._vbo_cap, 1 << 16)
+            if self.vbo is not None:
+                self.vao.release()
+                self.vbo.release()
+            self.vbo = self.ctx.buffer(reserve=cap, dynamic=True)
+            self._vbo_cap = cap
+            self.vao = self.ctx.vertex_array(self.scene_prog, [(self.vbo, "2f 4f", "in_mm", "in_color")])
+        self.vbo.write(verts.tobytes())
+
+    def render_canvas(self) -> None:
+        self.ms_fbo.use()
+        self.ctx.viewport = (0, 0) + self.canvas_size
+        self.ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+        self.ctx.enable(moderngl.BLEND)
+        self.ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        self.ms_fbo.clear(*self.clear_color, 1.0)
+        if self.n_vertices:
+            self.vao.render(moderngl.TRIANGLES, vertices=self.n_vertices)
+        self.ctx.copy_framebuffer(self.canvas_fbo, self.ms_fbo)  # MSAA resolve
+        self.ctx.disable(moderngl.BLEND)
+
+    def render_projector(self, target: Optional[moderngl.Framebuffer] = None) -> None:
+        fbo = target or self.ctx.screen
+        fbo.use()
+        self.ctx.viewport = (0, 0) + self.proj_size
+        self.canvas_tex.use(0)
+        self.p2c_tex.use(1)
+        if self.flat_tex is not None:
+            self.flat_tex.use(2)
+        self.warp_vao.render(moderngl.TRIANGLES)
+
+    def read_thumbnail(self) -> Optional[np.ndarray]:
+        """(h, w, 3) uint8 camera-space thumbnail; row 0 = camera top row."""
+        if not self.thumb_size:
+            return None
+        self.thumb_fbo.use()
+        self.ctx.viewport = (0, 0) + self.thumb_size
+        self.canvas_tex.use(0)
+        self.thumb_vao.render(moderngl.TRIANGLES)
+        self.thumb_fbo.read_into(self._thumb_buf, components=3)
+        w, h = self.thumb_size
+        return np.frombuffer(self._thumb_buf, dtype=np.uint8).reshape(h, w, 3)
+
+    def read_canvas(self) -> np.ndarray:
+        """Full camera-space canvas as (h, w, 3) uint8 (tests / debugging)."""
+        data = self.canvas_fbo.read(components=3)
+        w, h = self.canvas_size
+        return np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3)
+
+
+def offscreen_projector(ctx: moderngl.Context, size: Tuple[int, int]) -> moderngl.Framebuffer:
+    return ctx.framebuffer(color_attachments=[ctx.texture(size, 3)])
+
+
+def read_fbo(fbo: moderngl.Framebuffer, size: Tuple[int, int]) -> np.ndarray:
+    """Read an RGB framebuffer as an image with row 0 at the top."""
+    w, h = size
+    img = np.frombuffer(fbo.read(components=3), dtype=np.uint8).reshape(h, w, 3)
+    return img[::-1]

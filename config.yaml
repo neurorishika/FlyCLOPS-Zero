@@ -1,40 +1,103 @@
-# Rig Hardware Configuration
+# FlyCLOPS-Zero rig configuration. Experiment configs (experiments/<name>/config.yaml)
+# are deep-merged on top of this file; anything can also be overridden on the command
+# line with --set section.key=value.
+
+data_dir: data
+
+rig:
+  # Native calibration (see scripts/import_legacy_calibration.py / scripts/run_calibration.py)
+  calibration: calibrations/calibration_20261127_193719_ff.h5
+  calibration_method: null # only used for legacy calib.h5 files: distortion | homography | none
+
 camera:
+  type: basler # basler | synthetic | replay
   index: 0
+  serial: null # optional: pick camera by serial number
   width: 2048
   height: 2048
-  offset_x: 260
+  offset_x: 256 # MUST match the calibration (checked at startup)
   offset_y: 8
-  gain: 0.0 
-  target_fps: 100
+  exposure_us: 9200 # experiment exposure; set by the calibration wizard (camera-position step)
+  ir_target_level: 143 # wizard: experiment exposure brings the IR-backlit arena to this median (= 9 ms on the real rig, 2026-11-27)
+  max_exposure_us: 9200 # wizard cap for the experiment exposure (keeps ~108 fps)
+  gain: 0.0
+  fps: 0 # 0 = free run (~108 fps at 9 ms exposure); >0 caps the rate
+  nominal_fps: 100 # container frame rate for camera.mp4 when fps=0 (true timing is in data.h5)
+  driver_buffers: 32
+  ring_slots: 128 # shared-memory frame buffer depth (128 x 4 MB = 512 MB, ~1.2 s at 108 fps)
 
-arena:
-  physical_radius: 75.0  # in mm
+tracker:
+  threshold_value: 50
+  morph_kernel_size: 5
+  min_contour_area: 50 # px^2 at full resolution
+  max_contour_area: 500
+  min_detection_counts: 10
+  max_assignment_cost: 25
+  smoothing_tau_s: 0.5 # EMA time constant (legacy alpha=0.1 at ~20 fps)
+  velocity_window_s: 0.05 # raw velocity window (legacy ~50 ms loop)
+  moving_threshold: 5 # px/s
+  fallback_to_prediction: false
+  process_scale: 1 # 2 = track on a 1024x1024 image (faster, slightly less precise)
+  mask_arena: true
+  arena_mask_margin_mm: 2.0
+  prediction_lead_s: 0.03 # lead time for future_x/future_y (approx. capture->photon latency)
+  debug_every: 10 # publish a tracker debug image every N frames (0 = off); see scripts/view_debug.py
 
-projector:
-  width: 1280
-  height: 800
+display:
+  position: [0, 0] # projector top-left in the X screen
+  fullscreen: false # true = exclusive fullscreen on the projector output (bypasses the compositor)
+  sync_display: DP-1 # NVIDIA: vsync to the projector output
+  refresh_hz: 59.81
+  late_latch_ms: 5.0 # render this long before the next vblank (lower = less latency, risk of missed frames)
+  canvas_scale: 0.5 # camera-space canvas resolution relative to the camera (0.5 -> 1024^2, finer than the projector)
+  msaa: 4
+  mask_arena: true # black outside the arena circle
+  mask_margin_mm: 0.0
+  gain: [1.0, 1.0, 1.0] # per-channel projector gain
+  flatfield: true # apply the calibration's illumination-uniformity correction (if it has one)
+  thumb_size: [512, 512] # stimulus.mp4 resolution (camera space)
+  preview: false
+  preview_position: [1400, 100]
+  headless: false
 
-backlight:
-  ir_led_ip: "192.168.0.1"
+recording:
+  camera:
+    enabled: true
+    scale: 1 # 2 = record 1024x1024
+    codec: h264_nvenc
+    preset: p4
+    qp: 20
+    lossless: false
+  stimulus:
+    enabled: true
+    codec: h264_nvenc
+    preset: p4
+    qp: 23
 
-calibration:
-  exposure_time: 40000  # in microseconds
-  detail: 6
+postprocess:
+  legacy_export: true # data_legacy.h5 in the legacy FlyProjection layout (observer.ipynb compatible)
+  overlay_speedup: 20 # overlay_x20.mp4 (camera + stimulus at true timing); 0 = off
+  overlay_size: 1024
 
-experiment: 
-  exposure_time: 9000  # in microseconds (overrides FPS if more than 10e6/FPS)
+hardware:
+  ir_backlight:
+    enabled: true # Kasa smart plug; switched on (and verified) before the camera starts
+    host: 192.168.0.1
+    required: true # abort if the backlight cannot be switched on
+    off_at_end: true # legacy switched it off on exit
+  led_panel:
+    enabled: true # WS2812B panel via LEDClient.py on flyprojection-server (best effort, like legacy)
+    host: flyprojection-server
+    port: 65432
+    rows: 64
+    cols: 8
+    color: [0, 0, 0] # legacy experiments always sent an all-black image
 
-led_panel:
-  hostname: "flyprojection-server"
-  port: 65432
+realtime:
+  # Pin the latency-critical stages to dedicated cores (16-core host) so background load
+  # (e.g. IDE helpers) cannot preempt them. Remove or edit for a different machine.
+  cpu_affinity: {} # e.g. {renderer: [15], camera: [14], tracker: [12, 13]}; measured no benefit on this host
+  nice: {}
 
 logging:
-  level: "INFO"  # Options: DEBUG, INFO, WARNING, ERROR, CRITICAL
-  file: "experiment_{timestamp}.log"  # Log file with timestamp
-
-# ZMQ Socket Addresses (using IPC for speed on a single machine)
-zmq_sockets:
-  camera_frames: "ipc:///tmp/camera_frames.sock"
-  tracking_estimates: "ipc:///tmp/tracking_estimates.sock"
-  stimulus_draw: "ipc:///tmp/stimulus_draw.sock"
+  level: INFO

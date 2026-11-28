@@ -1,280 +1,190 @@
-import zmq
-import time
-import signal
-import sys
-import importlib
+"""Experiment stage: fly estimates -> experiment logic -> scene (arena mm)."""
+
+from __future__ import annotations
+
+import importlib.util
+import inspect
+import json
 import os
-import threading
-import psutil
-from collections import deque
-from flyclopszero.utils.logging import setup_process_logging
+import sys
+import time
+from typing import Dict, List
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if PROJECT_ROOT not in sys.path:
-    sys.path.append(PROJECT_ROOT)
+from flyclopszero.core.bus import LatestPublisher, LatestSubscriber, StreamSender
+from flyclopszero.core.runtime import ProcessContext, RateLimiter, StageStats, init_stage, now_ns
+from flyclopszero.experiments.base import Experiment, ExperimentContext, Fly
+from flyclopszero.stimulus.scene import Scene
 
-from flyclopszero.utils.config_loader import load_config
-from flyclopszero.utils.messaging import unpack_msg, pack_msg
+NAME = "experiment"
 
-running = True
+_FIELD_MAP = {
+    "x_mm": "x",
+    "y_mm": "y",
+    "detected": "detected",
+    "frames_missing": "frames_missing",
+    "heading": "heading",
+    "angle": "angle",
+    "angle_smooth": "angle_smooth",
+    "velocity_mm_s": "speed",
+    "velocity_smooth_mm_s": "speed_smooth",
+    "direction": "direction",
+    "direction_smooth": "direction_smooth",
+    "angular_velocity_smooth": "angular_velocity_smooth",
+    "future_x_mm": "future_x",
+    "future_y_mm": "future_y",
+}
 
 
-class ExperimentPerformanceMonitor:
-    def __init__(self):
-        self.start_time = time.time()
-        self.process = psutil.Process()
+def load_experiment_class(experiment_dir: str):
+    path = os.path.join(experiment_dir, "experiment.py")
+    spec = importlib.util.spec_from_file_location("user_experiment", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["user_experiment"] = mod
+    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+    classes = [
+        c for _, c in inspect.getmembers(mod, inspect.isclass)
+        if issubclass(c, Experiment) and c is not Experiment and c.__module__ == mod.__name__
+    ]
+    if len(classes) != 1:
+        raise RuntimeError(f"{path} must define exactly one Experiment subclass, found {[c.__name__ for c in classes]}")
+    return classes[0]
 
-        # Message processing tracking
-        self.update_times = deque(maxlen=100)
-        self.stimulus_send_times = deque(maxlen=100)
-        self.log_send_times = deque(maxlen=100)
 
-        # Counters
-        self.total_updates = 0
-        self.stimulus_messages_sent = 0
-        self.log_messages_sent = 0
-        self.timeout_warnings = 0
+def main(ctx: ProcessContext) -> None:
+    log = init_stage(ctx, NAME)
+    import zmq
 
-        # Resource monitoring
-        self.cpu_percent = 0
-        self.memory_mb = 0
-        self.last_stats_time = time.time()
+    cfg = ctx.config
+    ecfg = cfg["experiment"]
+    zctx = zmq.Context()
+    sub = LatestSubscriber(zctx, ctx.addresses["estimates"])
+    scene_pub = LatestPublisher(zctx, ctx.addresses["scene"])
+    stream = StreamSender(zctx, ctx.addresses["log"])
 
-    def record_update_time(self, duration_ms):
-        self.update_times.append(duration_ms)
-        self.total_updates += 1
+    def log_event(event: str, /, **data):
+        stream.send("events", {"t_ns": now_ns(), "source": NAME, "event": event, "data": json.dumps(data, default=str)})
 
-        # Warning for slow updates
-        if duration_ms > 100:  # 100ms threshold
-            self.timeout_warnings += 1
-            print(f"[EXPERIMENT WARNING] Slow update: {duration_ms:.1f}ms")
+    from flyclopszero.calibration.model import load_calibration
 
-    def record_stimulus_send(self, duration_ms):
-        self.stimulus_send_times.append(duration_ms)
-        self.stimulus_messages_sent += 1
+    cal = load_calibration(cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
+    ectx = ExperimentContext(
+        config=ecfg,
+        full_config=cfg,
+        arena_radius_mm=cal.arena_radius_mm,
+        n_targets=int(ecfg.get("n_targets", 1)),
+        seed=int(ecfg.get("seed", int(time.time()))),
+        session_dir=ctx.session_dir,
+        log_event=log_event,
+    )
+    cls = load_experiment_class(cfg["_experiment_dir"])
+    exp: Experiment = cls(ectx)
+    exp.setup()
+    fit = ecfg.get("fit_duration_s")
+    if fit and exp.schedule is not None and exp.schedule.total > 0:
+        # Hardware/smoke testing: compress the whole schedule into ``fit`` seconds.
+        from flyclopszero.experiments.base import Schedule
 
-    def record_log_send(self, duration_ms):
-        self.log_send_times.append(duration_ms)
-        self.log_messages_sent += 1
+        k = float(fit) / exp.schedule.total
+        exp.schedule = Schedule([(s.name, s.duration * k, s.params) for s in exp.schedule.segments])
+        log.warning("schedule compressed x%.4f to %.1f s (fit_duration_s)", k, exp.schedule.total)
+    meta = {"class": cls.__name__, "seed": ectx.seed}
+    if exp.schedule is not None:
+        meta["schedule"] = exp.schedule.describe()
+        meta["duration_s"] = exp.schedule.total
+    with open(os.path.join(ctx.session_dir, "experiment_setup.json"), "w") as f:
+        json.dump(meta, f, indent=2, default=str)
+    log_event("experiment_setup", **meta)
+    log.info("loaded %s (seed=%d)", cls.__name__, ectx.seed)
 
-    def update_resources(self):
-        try:
-            self.cpu_percent = self.process.cpu_percent()
-            self.memory_mb = self.process.memory_info().rss / 1024 / 1024
-        except psutil.NoSuchProcess:
-            pass
-
-    def get_stats(self):
-        current_time = time.time()
-        uptime = current_time - self.start_time
-
-        if not self.update_times:
-            return None
-
-        # Calculate rates
-        fps = self.total_updates / uptime if uptime > 0 else 0
-        stimulus_rate = self.stimulus_messages_sent / uptime if uptime > 0 else 0
-        log_rate = self.log_messages_sent / uptime if uptime > 0 else 0
-
-        return {
-            "total_updates": self.total_updates,
-            "stimulus_messages": self.stimulus_messages_sent,
-            "log_messages": self.log_messages_sent,
-            "timeout_warnings": self.timeout_warnings,
-            "fps": fps,
-            "stimulus_rate": stimulus_rate,
-            "log_rate": log_rate,
-            "avg_update_time_ms": sum(self.update_times) / len(self.update_times),
-            "avg_stimulus_send_ms": (
-                sum(self.stimulus_send_times) / len(self.stimulus_send_times)
-                if self.stimulus_send_times
-                else 0
-            ),
-            "avg_log_send_ms": (
-                sum(self.log_send_times) / len(self.log_send_times)
-                if self.log_send_times
-                else 0
-            ),
-            "cpu_percent": self.cpu_percent,
-            "memory_mb": self.memory_mb,
-            "uptime_seconds": uptime,
-        }
-
-    def print_stats(self):
-        stats = self.get_stats()
-        if stats:
-            print(
-                f"[EXPERIMENT] Updates: {stats['total_updates']}, "
-                f"FPS: {stats['fps']:.1f}, "
-                f"Stimulus: {stats['stimulus_messages']}, "
-                f"Logs: {stats['log_messages']}, "
-                f"Avg update: {stats['avg_update_time_ms']:.1f}ms, "
-                f"CPU: {stats['cpu_percent']:.1f}%, "
-                f"Memory: {stats['memory_mb']:.1f}MB"
+    start_on = ecfg.get("start_on", "tracking")  # "tracking" | "immediate"
+    max_duration = ecfg.get("max_duration_s")  # optional hard cap
+    fallback_s = 1.0 / float(ecfg.get("min_update_hz", 60))
+    flies: Dict[int, Fly] = {}
+    last_msg = None
+    t0_ns = None
+    seq = 0
+    stats = StageStats(log, NAME)
+    status_lim = RateLimiter(1.0)
+    ctx.set_ready(NAME)
+    try:
+        while not ctx.stop.is_set():
+            msg = sub.poll(timeout_ms=int(fallback_s * 1000))
+            ctx.beat(NAME)
+            fresh = msg is not None
+            if fresh:
+                last_msg = msg
+            t_now = now_ns()
+            tic = time.perf_counter()
+            if t0_ns is None:
+                tracking_ready = last_msg is not None and last_msg["initialized"]
+                if ectx.n_targets == 0:  # legacy: empty-arena controls start once no blobs are seen
+                    tracking_ready = tracking_ready and last_msg["n_detected"] == 0
+                if start_on == "immediate" or tracking_ready:
+                    t0_ns = t_now
+                    log.info("experiment clock started")
+                    log_event("experiment_started", frame_id=last_msg["frame_id"] if last_msg else -1)
+                else:
+                    scene_pub.send({"seq": seq, "frame_id": -1, "t_logic_ns": t_now, "started": False, "verts": Scene().pack()})
+                    seq += 1
+                    if status_lim.ok():
+                        nd = last_msg["n_detected"] if last_msg else 0
+                        ctx.set_status(NAME, f"waiting for tracking ({nd}/{ectx.n_targets} detected)")
+                    continue
+            t = (t_now - t0_ns) / 1e9
+            if fresh:
+                for e in last_msg["flies"]:
+                    fly = flies.get(e["id"])
+                    if fly is None:
+                        fly = flies[e["id"]] = Fly(id=e["id"])
+                    for src, dst in _FIELD_MAP.items():
+                        if src in e:
+                            setattr(fly, dst, e[src])
+            fly_list: List[Fly] = [flies[k] for k in sorted(flies)]
+            scene = exp.update(t, fly_list)
+            t_logic = now_ns()
+            frame_id = last_msg["frame_id"] if last_msg else -1
+            scene_pub.send(
+                {
+                    "seq": seq,
+                    "frame_id": frame_id,
+                    "t_cam_ns": last_msg["t_cam_ns"] if last_msg else -1,
+                    "t_host_ns": last_msg["t_host_ns"] if last_msg else -1,
+                    "t_track_ns": last_msg["t_track_ns"] if last_msg else -1,
+                    "t_logic_ns": t_logic,
+                    "started": True,
+                    "verts": scene.pack(),
+                }
             )
-
-
-def resource_monitor_thread(perf_monitor):
-    """Background thread to monitor system resources"""
-    while running:
-        perf_monitor.update_resources()
-        time.sleep(1.0)  # Update every second
-
-
-def signal_handler(sig, frame):
-    global running
-    print("Caught signal, shutting down experiment process...")
-    running = False
-
-
-def main(experiment_name: str, session_timestamp: str):
-    global running
-
-    # --- SETUP LOGGING ---
-    log_dir = os.path.join("data", session_timestamp, "logs")
-    setup_process_logging("experiment", log_dir)
-
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
-
-    config = load_config(experiment_name)
-    zmq_config = config["zmq_sockets"]
-
-    context = zmq.Context()
-
-    estimate_sub = context.socket(zmq.SUB)
-    estimate_sub.connect(zmq_config["tracking_estimates"])
-    estimate_sub.setsockopt(zmq.SUBSCRIBE, b"")
-    estimate_sub.setsockopt(zmq.CONFLATE, 1)
-
-    draw_pub = context.socket(zmq.PUB)
-    draw_pub.setsockopt(zmq.SNDHWM, 1)
-    draw_pub.setsockopt(zmq.LINGER, 0)
-    draw_pub.bind(zmq_config["stimulus_draw"])
-    print(
-        f"Draw publisher bound to {zmq_config['stimulus_draw']} (Non-blocking, HWM=1)"
-    )
-
-    log_pub = context.socket(zmq.PUB)
-    log_pub.bind(zmq_config["log_data"])
-
-    shutdown_pub = context.socket(zmq.PUB)
-    shutdown_pub.bind(zmq_config["shutdown_signal"])
-
-    print(f"Experiment process subscribed to {zmq_config['tracking_estimates']}")
-    print(f"Draw publisher bound to {zmq_config['stimulus_draw']}")
-    print(f"Log publisher bound to {zmq_config['log_data']}")
-    print(f"Shutdown publisher bound to {zmq_config['shutdown_signal']}")
-
-    # Initialize performance monitoring
-    perf_monitor = ExperimentPerformanceMonitor()
-
-    # Start resource monitoring thread
-    resource_thread = threading.Thread(
-        target=resource_monitor_thread, args=(perf_monitor,), daemon=True
-    )
-    resource_thread.start()
-
-    stats_timer = time.time()
-
-    try:
-        module_path = f"experiments.{experiment_name}.experiment"
-        ExperimentModule = importlib.import_module(module_path)
-        class_name = (
-            "".join(word.capitalize() for word in experiment_name.split("_"))
-            + "Experiment"
-        )
-        ExperimentClass = getattr(ExperimentModule, class_name)
-
-        experiment = ExperimentClass(config)
-        print(
-            f"Successfully loaded experiment: {experiment_name} (Class: {class_name})"
-        )
-    except (ImportError, AttributeError) as e:
-        print(f"FATAL: Could not load experiment '{experiment_name}'. Error: {e}")
-        import traceback
-
-        traceback.print_exc()
-        sys.exit(1)
-
-    # --- NEW: Variable to prevent spamming the same status message ---
-    last_status_print_time = 0
-    status_print_interval = 1.0  # Print status at most once per second
-
-    try:
-        while running:
-            msg_bytes = estimate_sub.recv()
-            msg_payload = unpack_msg(msg_bytes)
-
-            # Time the experiment update
-            update_start = time.time()
-            outputs = experiment.update(msg_payload)
-            update_time_ms = (time.time() - update_start) * 1000
-            perf_monitor.record_update_time(update_time_ms)
-
-            if experiment.get_phase() == "finished":
-                print("Experiment duration complete. Publishing shutdown signal.")
-                # Send a simple message. The content doesn't matter, just its presence.
-                shutdown_pub.send_string("SHUTDOWN")
-                time.sleep(1)  # Give other processes a moment to receive it
-                running = False  # Break our own loop
-                continue  # Skip the rest of the loop
-
-            if "stimulus_draw" in outputs and outputs["stimulus_draw"]:
-                send_start = time.time()
-                draw_pub.send(pack_msg(outputs["stimulus_draw"]))
-                send_time_ms = (time.time() - send_start) * 1000
-                perf_monitor.record_stimulus_send(send_time_ms)
-
-            if "log_data" in outputs and outputs["log_data"]:
-                send_start = time.time()
-                log_pub.send(pack_msg(outputs["log_data"]))
-                send_time_ms = (time.time() - send_start) * 1000
-                perf_monitor.record_log_send(send_time_ms)
-
-            current_time = time.time()
-            if "status_message" in outputs and (
-                current_time - last_status_print_time > status_print_interval
-            ):
-                # Use a carriage return to keep the status on a single updating line
-                print(f"\r{outputs['status_message']}", end="", flush=True)
-                last_status_print_time = current_time
-
-            # Print stats every 5 seconds
-            if time.time() - stats_timer > 5:
-                perf_monitor.print_stats()
-                stats_timer = time.time()
-
-            if experiment.get_phase() == "finished":
-                print("Experiment duration complete. Shutting down.")
-                running = False
-
-    except Exception as e:
-        print(f"An error occurred in the experiment process: {e}")
-        import traceback
-
-        traceback.print_exc()
+            frow = {"seq": seq, "frame_id": frame_id, "fresh": fresh, "t": t, "t_logic_ns": t_logic, "n_vertices": len(scene) * 3}
+            frow.update(exp.frame_record(t))
+            stream.send("experiment_frames", frow)
+            for fly in fly_list:
+                row = {"seq": seq, "frame_id": frame_id, "t": t, "id": fly.id}
+                row.update(exp.fly_record(fly))
+                stream.send("experiment", row)
+            seq += 1
+            stats.add((time.perf_counter() - tic) * 1e3)
+            if status_lim.ok():
+                st = exp.status(t, fly_list)
+                ctx.set_status(NAME, st)
+                log.info(st)
+            stats.maybe_log(seq=seq)
+            if exp.is_finished(t) or (max_duration is not None and t >= float(max_duration)):
+                log.info("experiment finished at t=%.2fs", t)
+                log_event("experiment_finished", t=t)
+                ctx.stop.set()
+    except Exception:
+        log.exception("experiment stage failed")
+        ctx.stop.set()
+        raise
     finally:
-        print("Experiment process shutting down.")
-        # Print final performance summary
-        final_stats = perf_monitor.get_stats()
-        if final_stats:
-            print(
-                f"[EXPERIMENT FINAL] Total updates: {final_stats['total_updates']}, "
-                f"Avg FPS: {final_stats['fps']:.1f}, "
-                f"Stimulus msgs: {final_stats['stimulus_messages']}, "
-                f"Log msgs: {final_stats['log_messages']}, "
-                f"Avg update: {final_stats['avg_update_time_ms']:.1f}ms, "
-                f"Uptime: {final_stats['uptime_seconds']:.1f}s"
-            )
-
-        draw_pub.close()
-        log_pub.close()
-        estimate_sub.close()
-        shutdown_pub.close()
-        context.term()
-        sys.exit(0)
-
-
-if __name__ == "__main__":
-    main()
+        try:
+            exp.teardown()
+        except Exception:
+            log.exception("teardown failed")
+        if stream.dropped:
+            log.warning("log rows dropped: %d", stream.dropped)
+        sub.close()
+        scene_pub.close()
+        stream.close()
+        zctx.term()
