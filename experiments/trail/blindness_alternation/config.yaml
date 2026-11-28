@@ -1,0 +1,14 @@
+# Magenta-on-blue and red-on-black 3 mm ring with lassos, 60 s each, x2; 60 s black pre/post.
+legacy: blindness_trail_alternation
+experiment:
+  n_targets: 5
+  pre_s: 60
+  post_s: 60
+  blank_background: [0, 0, 0]
+  block_s: 60
+  n_repeats: 2
+  blocks:
+  - {name: blueback, background: [0, 0, 1], trail_color: [1, 0, 1]}
+  - {name: noblueback, background: [0, 0, 0], trail_color: [1, 0, 0]}
+  radius: 50
+  width: 3

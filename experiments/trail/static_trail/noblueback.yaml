@@ -1,0 +1,11 @@
+# Static red ring (r 50 mm, 5 mm) on black after 60 s black.
+legacy: open_loop_trail_noblue_nolasso
+experiment:
+  n_targets: 5
+  pre_s: 60
+  pre_background: [0, 0, 0]
+  stim_s: 900
+  radius: 50
+  width: 5
+  background: [0, 0, 0]
+  trail_color: [1, 0, 0]

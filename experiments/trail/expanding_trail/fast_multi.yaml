@@ -1,0 +1,12 @@
+# Overlapping magenta rings on blue (5 -> 75 mm over 10 s, a new ring at 60 %); 1 s burn-in, 4 min.
+legacy: open_loop_trail_nolasso_dynamic_mult
+experiment:
+  n_targets: 5
+  burn_in_s: 1
+  burn_in_background: [0, 0, 0]
+  stim_s: 240
+  rings: {start: 5, end: 75, expansion_s: 10, spawn_fraction: 0.6}
+  width: 5
+  background: [0, 0, 1]
+  trail_color: [1, 0, 1]
+  in_task_rule: timer

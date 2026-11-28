@@ -1,0 +1,13 @@
+# Thin (5 mm) then thick (10 mm) red strip on black, 10 min each (legacy script crashed
+# before drawing; no reference sessions).
+legacy: closed_loop_trail_strip_noblueback
+experiment:
+  n_targets: 5
+  burn_in_s: 60
+  burn_in_background: [0, 0, 0]
+  strip_s: 600
+  strips:
+  - {name: thin, width: 5}
+  - {name: thick, width: 10}
+  color: [1, 0, 0]
+  background: [0, 0, 0]

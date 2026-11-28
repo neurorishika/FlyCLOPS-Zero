@@ -1,0 +1,12 @@
+# Magenta ring on blue expanding 5 -> 60 mm over 600 s, held 30 s, repeating.
+legacy: closed_loop_trail_blueback_nolasso_dynamic
+experiment:
+  n_targets: 5
+  burn_in_s: 60
+  burn_in_background: [0, 0, 0]
+  stim_s: 900
+  rings: {start: 5, end: 60, expansion_s: 600, hold_s: 30}
+  width: 5
+  background: [0, 0, 1]
+  trail_color: [1, 0, 1]
+  in_task_rule: closed_loop

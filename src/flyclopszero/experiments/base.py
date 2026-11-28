@@ -1,7 +1,10 @@
 """Experiment API.
 
-An experiment lives in ``experiments/<name>/experiment.py`` (one :class:`Experiment`
-subclass) with parameters in ``experiments/<name>/config.yaml`` under ``experiment:``.
+An experiment lives in ``experiments/<family>/<name>/experiment.py`` (one
+:class:`Experiment` subclass) with parameters in ``config.yaml`` next to it, under
+``experiment:``. Code shared by a family lives in the family folder. The experiment
+class defines *behaviour* (what is drawn, the task rule, segment ordering, ``LOOP``);
+the config holds only numbers (durations, sizes, colours, condition parameters).
 
 The framework calls :meth:`Experiment.update` for every new tracking result (and on a
 timer if tracking stalls), passing the elapsed time and the current flies **in arena
@@ -72,12 +75,28 @@ class ExperimentContext:
     seed: int
     session_dir: str
     log_event: Callable[..., None]  # log_event(event: str, /, **data)
+    #: Run metadata collected before the run (``pre`` section of metadata.json), {} if none.
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    #: Segment orders of earlier *included, completed* runs in the same balancing cell
+    #: (dataset x experiment x genotype x sex). Empty for runs outside a dataset.
+    order_history: List[List[str]] = field(default_factory=list)
+    #: Set by :meth:`balanced_order`; recorded in experiment_setup.json and metadata.json.
+    chosen_order: Optional[Dict[str, Any]] = None
 
     @property
     def rng(self) -> np.random.Generator:
         if not hasattr(self, "_rng"):
             self._rng = np.random.default_rng(self.seed)
         return self._rng
+
+    def balanced_order(self, conditions: Sequence[str], scheme: str = "permutations") -> List[str]:
+        """Least-used order of ``conditions`` within this run's balancing cell (random tie-break)."""
+        from .ordering import select_balanced_order
+
+        info = select_balanced_order(conditions, self.order_history, self.rng, scheme)
+        self.chosen_order = info
+        self.log_event("segment_order", **info)
+        return list(info["order"])
 
 
 class Experiment:
@@ -86,6 +105,11 @@ class Experiment:
 
     #: Set to a Schedule in setup() to get phase handling + automatic finish.
     schedule: Optional["Schedule"] = None
+    #: Does the stimulus depend on the flies? "closed", "open" or "mixed" (segments differ).
+    #: Goes into the run tag (co / ol / mixed). Every experiment must set it.
+    LOOP: Optional[str] = None
+    #: Assay label for the run metadata (defaults to the family folder name).
+    ASSAY: Optional[str] = None
 
     def __init__(self, ctx: ExperimentContext):
         self.ctx = ctx
@@ -123,6 +147,15 @@ class Experiment:
 
     def teardown(self) -> None:
         pass
+
+    # ---------------------------------------------------------------- helpers
+    def entered(self, seg: "Segment") -> bool:
+        """True on the first update of a new segment (and logs a ``segment`` event)."""
+        if getattr(self, "_seg_index", None) == seg.index:
+            return False
+        self._seg_index = seg.index
+        self.ctx.log_event("segment", index=seg.index, name=seg.name, params=seg.params)
+        return True
 
 
 # ---------------------------------------------------------------------- schedules

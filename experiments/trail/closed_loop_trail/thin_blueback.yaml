@@ -1,0 +1,11 @@
+# Thin magenta ring (r 40 mm, 1.5 mm wide) on blue.
+legacy: closed_loop_thin_trail_blueback
+experiment:
+  n_targets: 5
+  burn_in_s: 60
+  burn_in_background: [0, 0, 0]
+  stim_s: 900
+  radius: 40
+  width: 1.5
+  background: [0, 0, 1]
+  trail_color: [1, 0, 1]

@@ -1,0 +1,301 @@
+"""Datasets on disk.
+
+::
+
+    <data_dir>/
+      <dataset>/                    one dataset = ONE experiment (variant), any number of genotypes
+        dataset.yaml                name, experiment, genotypes, description, status, defaults
+        runs.csv                    index of all runs (template columns + ours), rebuilt
+        <genotype>/                 one folder per genotype (see schema.genotype_folder)
+          <run_tag>/                a session: metadata.json, data.h5, camera.mp4, ...
+      _unassigned/                  test / hardware-check runs outside any dataset
+
+A dataset's experiment is fixed when it is created: another experiment means another
+dataset. Its genotype list grows only by explicit confirmation (``add_genotype``).
+
+Each session's ``metadata.json`` is the source of truth; ``runs.csv`` is regenerated
+from them after every change, so it can always be rebuilt (``scripts/datasets.py
+reindex``). Counterbalancing history comes only from the dataset's own runs: a new
+dataset starts clean, and runs rejected in review (or not completed) do not count.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as _dt
+import json
+import os
+import re
+import tempfile
+from typing import Any, Dict, Iterable, List, Optional
+
+import yaml
+
+from . import schema as S
+
+DATASET_FILE = "dataset.yaml"
+INDEX_FILE = "runs.csv"
+META_FILE = "metadata.json"
+UNASSIGNED = "_unassigned"
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+EXTRA_COLUMNS = ["dataset", "experiment", "code_hash", "sex", "females_differ", "loop", "genotype", "status", "decision",
+                 "rejection_category", "rejection_reason", "reviewed_by", "order", "session"]
+
+
+def _atomic_write(path: str, text: str) -> None:
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp_", suffix=os.path.basename(path))
+    with os.fdopen(fd, "w", newline="") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def write_json(path: str, obj: Any) -> None:
+    _atomic_write(path, json.dumps(obj, indent=2, default=str) + "\n")
+
+
+def counts_for_balancing(meta: Dict[str, Any]) -> bool:
+    """A run counts towards counterbalancing iff it completed and was not rejected."""
+    return (meta.get("run") or {}).get("status") == "completed" and (meta.get("post") or {}).get("decision") == "include"
+
+
+class Dataset:
+    def __init__(self, path: str):
+        self.path = os.path.abspath(path)
+        self.name = os.path.basename(self.path)
+        with open(os.path.join(self.path, DATASET_FILE)) as f:
+            self.info: Dict[str, Any] = yaml.safe_load(f) or {}
+
+    # ------------------------------------------------------------------ info
+    @property
+    def description(self) -> str:
+        return self.info.get("description", "")
+
+    @property
+    def archived(self) -> bool:
+        return self.info.get("status", "active") == "archived"
+
+    @property
+    def experiment(self) -> str:
+        return self.info.get("experiment", "")
+
+    @property
+    def genotypes(self) -> List[str]:
+        return list(self.info.get("genotypes") or [])
+
+    def add_genotype(self, label: str) -> None:
+        if label and label not in self.genotypes:
+            self.info["genotypes"] = self.genotypes + [label]
+            self.save_info()
+
+    def genotype_dir(self, label: str) -> str:
+        return os.path.join(self.path, S.genotype_folder(label))
+
+    @property
+    def defaults(self) -> Dict[str, Any]:
+        return dict(self.info.get("defaults") or {})
+
+    def save_info(self) -> None:
+        _atomic_write(os.path.join(self.path, DATASET_FILE), yaml.safe_dump(self.info, sort_keys=False))
+
+    def set_archived(self, archived: bool) -> None:
+        self.info["status"] = "archived" if archived else "active"
+        self.save_info()
+
+    # ------------------------------------------------------------------ runs
+    def session_dirs(self) -> List[str]:
+        """``<dataset>/<genotype>/<run_tag>/`` folders that have a metadata.json."""
+        out = []
+        for g in sorted(os.listdir(self.path)):
+            gp = os.path.join(self.path, g)
+            if not os.path.isdir(gp):
+                continue
+            for d in sorted(os.listdir(gp)):
+                if os.path.isfile(os.path.join(gp, d, META_FILE)):
+                    out.append(os.path.join(gp, d))
+        return out
+
+    def runs(self) -> List[Dict[str, Any]]:
+        """All run metadata, oldest first; each gets ``_session_dir``."""
+        out = []
+        for p in self.session_dirs():
+            try:
+                with open(os.path.join(p, META_FILE)) as f:
+                    m = json.load(f)
+            except (OSError, ValueError):
+                continue
+            m["_session_dir"] = p
+            out.append(m)
+        out.sort(key=lambda m: (m["pre"].get("date", ""), m["pre"].get("time", ""), m["pre"].get("run_number", 0)))
+        return out
+
+    def order_history(self, cell: Dict[str, str], runs: Optional[List[Dict]] = None) -> List[List[str]]:
+        """Segment orders of earlier counted runs in ``cell`` (experiment x genotype x sex)."""
+        out = []
+        for m in runs if runs is not None else self.runs():
+            if not counts_for_balancing(m):
+                continue
+            if S.balance_cell(m["pre"], m["experiment"]) != cell:
+                continue
+            o = ((m.get("balance") or {}).get("order") or {}).get("order")
+            if o:
+                out.append(list(o))
+        return out
+
+    def cell_counts(self, cell: Dict[str, str], runs: Optional[List[Dict]] = None) -> Dict[str, int]:
+        c = {"included": 0, "rejected": 0, "incomplete": 0, "awaiting_review": 0}
+        for m in runs if runs is not None else self.runs():
+            if S.balance_cell(m["pre"], m["experiment"]) != cell:
+                continue
+            c[run_state(m)] += 1
+        return c
+
+    def awaiting_review(self, runs: Optional[List[Dict]] = None) -> List[Dict]:
+        return [m for m in (runs if runs is not None else self.runs()) if run_state(m) == "awaiting_review"]
+
+    def summary(self, runs: Optional[List[Dict]] = None) -> Dict[str, int]:
+        c = {"runs": 0, "included": 0, "rejected": 0, "incomplete": 0, "awaiting_review": 0}
+        for m in runs if runs is not None else self.runs():
+            c["runs"] += 1
+            c[run_state(m)] += 1
+        return c
+
+    def last_activity(self) -> str:
+        runs = self.runs()
+        if runs:
+            p = runs[-1]["pre"]
+            return f"{p.get('date', '')}{p.get('time', '')}"
+        return str(self.info.get("created", "")).replace("-", "").replace("T", "").replace(":", "")
+
+    def write_index(self) -> str:
+        cols = S.TEMPLATE_COLUMNS + EXTRA_COLUMNS
+        path = os.path.join(self.path, INDEX_FILE)
+        rows = []
+        for m in self.runs():
+            pre, post, run = m["pre"], m.get("post") or {}, m.get("run") or {}
+            r = {k: pre.get(k, "") for k in S.TEMPLATE_COLUMNS}
+            r.update(
+                dataset=self.name, experiment=m["experiment"], code_hash=m.get("code_hash", ""), sex=pre.get("sex", ""), females_differ=pre.get("females_differ", False),
+                loop=pre.get("loop", ""), genotype=S.genotype_label(pre), status=run.get("status", ""), decision=post.get("decision", ""),
+                rejection_category=post.get("rejection_category", ""), rejection_reason=post.get("rejection_reason", ""),
+                reviewed_by=post.get("reviewed_by", ""), order=" ".join(((m.get("balance") or {}).get("order") or {}).get("order") or []),
+                session=os.path.relpath(m["_session_dir"], self.path),
+            )
+            rows.append(r)
+        import io
+
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+        _atomic_write(path, buf.getvalue())
+        return path
+
+
+def run_state(m: Dict[str, Any]) -> str:
+    """included | rejected | incomplete (not completed, not reviewed) | awaiting_review."""
+    post = m.get("post") or {}
+    status = (m.get("run") or {}).get("status")
+    if post.get("decision") == "reject":
+        return "rejected"
+    if post.get("decision") == "include":
+        return "included" if status == "completed" else "incomplete"
+    return "awaiting_review"
+
+
+class DataRoot:
+    def __init__(self, path: str):
+        self.path = os.path.abspath(path)
+
+    def datasets(self, include_archived: bool = False) -> List[Dataset]:
+        out = []
+        if not os.path.isdir(self.path):
+            return out
+        for d in os.listdir(self.path):
+            if os.path.isfile(os.path.join(self.path, d, DATASET_FILE)):
+                ds = Dataset(os.path.join(self.path, d))
+                if include_archived or not ds.archived:
+                    out.append(ds)
+        out.sort(key=lambda ds: ds.last_activity(), reverse=True)
+        return out
+
+    def dataset(self, name: str) -> Dataset:
+        p = os.path.join(self.path, name)
+        if not os.path.isfile(os.path.join(p, DATASET_FILE)):
+            raise KeyError(f"no dataset {name!r} in {self.path}")
+        return Dataset(p)
+
+    def create(self, name: str, experiment: str, description: str = "", defaults: Optional[Dict[str, Any]] = None, created_by: str = "") -> Dataset:
+        if not NAME_RE.match(name or "") or name.startswith("_"):
+            raise ValueError("dataset name: letters, digits, '_', '-', '.'; must not start with '_' or '.'")
+        if not experiment:
+            raise ValueError("a dataset needs its experiment")
+        p = os.path.join(self.path, name)
+        if os.path.exists(p):
+            raise FileExistsError(f"{p} already exists")
+        os.makedirs(p)
+        info = {
+            "name": name,
+            "experiment": experiment,
+            "genotypes": [],
+            "description": description,
+            "created": _dt.datetime.now().isoformat(timespec="seconds"),
+            "created_by": created_by,
+            "status": "active",
+            "schema_version": S.SCHEMA_VERSION,
+            "defaults": {k: v for k, v in (defaults or {}).items() if v not in (None, "")},
+        }
+        _atomic_write(os.path.join(p, DATASET_FILE), yaml.safe_dump(info, sort_keys=False))
+        ds = Dataset(p)
+        ds.write_index()
+        return ds
+
+    @property
+    def unassigned_dir(self) -> str:
+        return os.path.join(self.path, UNASSIGNED)
+
+    def all_runs(self) -> List[Dict[str, Any]]:
+        out = []
+        for ds in self.datasets(include_archived=True):
+            for m in ds.runs():
+                m["_dataset"] = ds.name
+                out.append(m)
+        out.sort(key=lambda m: (m["pre"].get("date", ""), m["pre"].get("time", "")))
+        return out
+
+    def next_run_number(self, date: str, rig_id: str, runs: Optional[Iterable[Dict]] = None) -> int:
+        """Run number of the day on this rig, across all datasets (starts at 1)."""
+        n = 0
+        for m in runs if runs is not None else self.all_runs():
+            p = m["pre"]
+            if p.get("date") == date and str(p.get("rig_id")) == str(rig_id):
+                n = max(n, int(p.get("run_number") or 0))
+        return n + 1
+
+    def vocabulary(self, field: str, seeds: Iterable[str] = (), runs: Optional[Iterable[Dict]] = None) -> List[str]:
+        """Known values of a vocabulary field, most recently used first (both sexes)."""
+        seen: Dict[str, int] = {}
+        keys = [f"{field}_male", f"{field}_female"] if field in S.COHORT_FIELDS else [field]
+        for i, m in enumerate(runs if runs is not None else self.all_runs()):
+            for k in keys:
+                v = str(m["pre"].get(k, "")).strip()
+                if v:
+                    seen[v] = i
+        for s in seeds:
+            if s and s not in seen:
+                seen[s] = -1
+        return sorted(seen, key=lambda v: -seen[v])
+
+
+def load_meta(session_dir: str) -> Dict[str, Any]:
+    with open(os.path.join(session_dir, META_FILE)) as f:
+        return json.load(f)
+
+
+def save_meta(session_dir: str, meta: Dict[str, Any]) -> None:
+    write_json(os.path.join(session_dir, META_FILE), {k: v for k, v in meta.items() if not k.startswith("_")})
+
+
+def new_meta(dataset: str, experiment: str, pre: Dict[str, Any]) -> Dict[str, Any]:
+    return {"schema": S.SCHEMA, "schema_version": S.SCHEMA_VERSION, "dataset": dataset, "experiment": experiment, "pre": pre,
+            "balance": {}, "run": {"status": "running"}, "post": {}}

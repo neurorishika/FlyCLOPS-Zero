@@ -1,6 +1,5 @@
 """Every experiment config loads and runs through its whole schedule with simulated flies."""
 
-import glob
 import os
 import sys
 
@@ -10,13 +9,13 @@ import pytest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
+from experiments.trail.task import LassoParams, TrailTask, make_lasso  # noqa: E402
 from flyclopszero.experiments.base import ExperimentContext, Fly  # noqa: E402
-from flyclopszero.stimulus.paradigms import LassoParams, TrailTask, make_lasso  # noqa: E402
+from flyclopszero.experiments.registry import discover, load_experiment_class, resolve, snapshot  # noqa: E402
 from flyclopszero.stimulus.scene import Scene  # noqa: E402
 from flyclopszero.utils.config_loader import load_config  # noqa: E402
-from processes.experiment_process import load_experiment_class  # noqa: E402
 
-EXPERIMENTS = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(ROOT, "experiments", "*", "config.yaml")))
+EXPERIMENTS = discover(ROOT)
 
 
 def _strict_log(events):
@@ -64,13 +63,13 @@ def test_experiment_runs(name, tmp_path):
     finally:
         os.chdir(cwd)
     ecfg = cfg["experiment"]
-    code_dir = os.path.join(ROOT, "experiments", ecfg.get("base", name))
-    if not os.path.exists(os.path.join(code_dir, "experiment.py")):
-        code_dir = os.path.join(ROOT, "experiments", name)
+    assert "base" not in ecfg, "experiments define their own code (no experiment.base)"
     cfg["data_dir"] = str(tmp_path)
     events = []
     ctx = ExperimentContext(ecfg, cfg, 75.0, int(ecfg.get("n_targets", 3)), 1, str(tmp_path), _strict_log(events))
-    exp = load_experiment_class(code_dir)(ctx)
+    cls = load_experiment_class(name)
+    assert cls.LOOP in ("closed", "open", "mixed")
+    exp = cls(ctx)
     exp.setup()
     total = exp.schedule.total if exp.schedule else 10.0
     w = Walker(max(1, ctx.n_targets))
@@ -122,3 +121,75 @@ def test_trail_task_state_machine():
     f.x, f.y, f.direction = 0.0, 30.0, np.pi  # heading tangentially: no new lasso
     task.step(0.2, [f])
     assert not st.in_task
+
+
+LEGACY_NAMES = [
+    "blindness_trail_alternation", "closed_loop_chord_blueback", "closed_loop_thick_trail_blueback", "closed_loop_thin_trail_blueback",
+    "closed_loop_trail_alternation_nolasso", "closed_loop_trail_blueback", "closed_loop_trail_blueback_nolasso_dynamic",
+    "closed_loop_trail_noblueback", "closed_loop_trail_noblueback_nolasso_dynamic", "closed_loop_trail_strip_blueback",
+    "closed_loop_trail_strip_noblueback", "closed_loop_trail_surround", "closed_loop_trail_surround_nolasso", "darkness_no_stimulus",
+    "gradient_motion", "gradient_width_variation", "open_loop_trail_blueback", "open_loop_trail_noblue_nolasso", "open_loop_trail_nolasso",
+    "open_loop_trail_nolasso_dynamic", "open_loop_trail_nolasso_dynamic_mult", "randomized_strip_surround_gradient_grating",
+    "randomized_strip_surround_smooth", "strip_alternation_surround_noblueback", "thermal_quadrants", "trail_alternation_surround_blueback",
+    "trail_alternation_surround_noblueback", "trail_blueback_nolasso",
+]
+
+
+def test_layout_and_names():
+    assert len(EXPERIMENTS) == 28
+    assert all("/" in e for e in EXPERIMENTS), "every experiment lives in a family folder"
+    # every legacy script name resolves to exactly one experiment (variant)
+    for n in LEGACY_NAMES:
+        resolve(n, ROOT)
+    assert resolve("closed_loop_trail_blueback", ROOT) == "trail/closed_loop_trail/blueback"
+    assert resolve("trail_blueback_nolasso", ROOT) == resolve("open_loop_trail_nolasso", ROOT) == "trail/static_trail/blueback"
+    assert resolve("trail/surround_trail", ROOT) == "trail/surround_trail"
+    with pytest.raises(KeyError):
+        resolve("blueback", ROOT)  # ambiguous variant name
+    with pytest.raises(KeyError):
+        resolve("no_such_experiment", ROOT)
+    # variants of one folder share one experiment.py; no runner base classes / paradigm module
+    assert load_experiment_class("trail/closed_loop_trail/blueback") is load_experiment_class("trail/closed_loop_trail/thin_blueback")
+    for gone in ("src/flyclopszero/stimulus/paradigms.py", "experiments/trail/base.py", "experiments/strip/base.py"):
+        assert not os.path.exists(os.path.join(ROOT, gone)), gone
+
+
+def _ctx(cfg, tmp_path, history=(), events=None):
+    ev = [] if events is None else events
+    return ExperimentContext(cfg["experiment"], cfg, 75.0, 3, 0, str(tmp_path), _strict_log(ev), order_history=[list(h) for h in history])
+
+
+def test_balanced_order_uses_cell_history(tmp_path):
+    cwd = os.getcwd()
+    os.chdir(ROOT)
+    try:
+        cfg = load_config("gradient_motion")
+    finally:
+        os.chdir(cwd)
+    names = ["burn_in", "gradient", "grating"]
+    import itertools
+
+    perms = [list(p) for p in itertools.permutations(names)]
+    # every order used once except the last -> that one must be chosen
+    history = perms[:-1]
+    cls = load_experiment_class("gradient_motion")
+    events = []
+    exp = cls(_ctx(cfg, tmp_path, history, events))
+    exp.setup()
+    assert exp.ctx.chosen_order["order"] == perms[-1]
+    assert [s.name for s in exp.schedule.segments] == perms[-1]
+    assert any(e == "segment_order" for e, _ in events)
+    # empty history (new dataset) -> any order, from the full candidate set
+    exp = cls(_ctx(cfg, tmp_path))
+    exp.setup()
+    assert exp.ctx.chosen_order["n_history"] == 0 and exp.ctx.chosen_order["pool_size"] == len(perms)
+
+
+def test_snapshot_contains_family_code(tmp_path):
+    m = snapshot("trail/closed_loop_trail/blueback", str(tmp_path / "src"), ROOT)
+    files = set(m["files"])
+    for f in ("__init__.py", "trail/__init__.py", "trail/task.py",
+              "trail/closed_loop_trail/experiment.py", "trail/closed_loop_trail/blueback.yaml"):
+        assert f in files, f
+    assert m["config"] == "trail/closed_loop_trail/blueback.yaml"
+    assert not any(f.startswith("trail/static_trail") for f in files), "sibling experiments are not copied"

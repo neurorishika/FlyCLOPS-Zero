@@ -7,6 +7,9 @@ from typing import Sequence
 
 import numpy as np
 
+#: Legacy rig scale (2026-02 calibration); converts legacy pixel parameters to mm.
+LEGACY_MM_PER_PX = 0.0797585862287513
+
 
 def ring_distance(p, radius: float, center=(0.0, 0.0)) -> float:
     """Unsigned distance from point to the circle of ``radius`` (legacy ``distance_from_trail``)."""

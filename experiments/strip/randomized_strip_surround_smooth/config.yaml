@@ -1,0 +1,11 @@
+# 7.5 min burn-in, then horizontal 20 mm strip / surround (5 mm) / gradient, 7.5 min each.
+legacy: randomized_strip_surround_smooth
+experiment:
+  n_targets: 5
+  burn_in_s: 450
+  condition_s: 450
+  width: 20
+  surround_radius: 5
+  gradient_width: 20
+  color: [1, 0, 0]
+  background: [0, 0, 0]

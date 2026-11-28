@@ -1,19 +1,19 @@
-"""Counterbalanced segment orders across sessions (legacy ``select_balanced_order``).
+"""Counterbalanced segment orders (legacy ``select_balanced_order``).
 
 Candidate orders are all permutations, or the rows of a Williams square (each condition
-once per position, each ordered pair adjacent once). The least-used candidate in the
-history file is chosen (random tie-break). History lives under ``<data_dir>/order_history``
-(legacy wrote CSVs into the source tree); only runs that completed are counted.
-Legacy history CSVs can be imported via ``legacy_history`` so counterbalancing continues.
+once per position, each ordered pair adjacent once). The least-used candidate among the
+earlier runs of the same balancing cell is chosen (random tie-break).
+
+The history is supplied by the caller: the supervisor collects the orders of earlier
+*included, completed* runs of the same dataset x experiment x genotype x sex from the
+dataset's run metadata (see :mod:`flyclopszero.datasets`). A new dataset therefore
+starts balancing from scratch, and a run rejected in the post-run review frees its slot.
 """
 
 from __future__ import annotations
 
-import csv
-import datetime
 import itertools
-import os
-from typing import List, Optional, Sequence
+from typing import Iterable, List, Sequence
 
 import numpy as np
 
@@ -35,56 +35,33 @@ def williams_square(n: int) -> List[List[int]]:
 def candidate_orders(conditions: Sequence[str], scheme: str = "permutations") -> List[tuple]:
     if scheme == "williams":
         return [tuple(conditions[i] for i in row) for row in williams_square(len(conditions))]
+    if scheme != "permutations":
+        raise ValueError(f"unknown order scheme {scheme!r}")
     return list(itertools.permutations(conditions))
 
 
-def _read_counts(paths: Sequence[str], orders: List[tuple], n: int, completed_only: bool) -> dict:
+def count_orders(orders: List[tuple], history: Iterable[Sequence[str]]) -> dict:
     counts = {o: 0 for o in orders}
-    for p in paths:
-        if not p or not os.path.exists(p):
-            continue
-        with open(p) as f:
-            for row in csv.DictReader(f):
-                if completed_only and row.get("completed", "True") not in ("True", "true", "1"):
-                    continue
-                try:
-                    o = tuple(row[f"segment_{i}"] for i in range(n))
-                except KeyError:
-                    continue
-                if o in counts:
-                    counts[o] += 1
+    for h in history:
+        o = tuple(h)
+        if o in counts:
+            counts[o] += 1
     return counts
 
 
-def select_balanced_order(
-    conditions: Sequence[str],
-    history_csv: str,
-    rng: np.random.Generator,
-    scheme: str = "permutations",
-    legacy_history: Optional[Sequence[str]] = None,
-) -> dict:
+def select_balanced_order(conditions: Sequence[str], history: Iterable[Sequence[str]], rng: np.random.Generator, scheme: str = "permutations") -> dict:
     orders = candidate_orders(conditions, scheme)
-    counts = _read_counts([history_csv, *(legacy_history or [])], orders, len(conditions), completed_only=True)
+    history = [list(h) for h in history]
+    counts = count_orders(orders, history)
     m = min(counts.values())
     pool = [o for o, c in counts.items() if c == m]
     chosen = pool[int(rng.integers(len(pool)))]
-    return {"order": list(chosen), "scheme": scheme, "n_candidates": len(orders), "min_count": m, "pool_size": len(pool)}
-
-
-def log_order(history_csv: str, order: Sequence[str], session_dir: str, experiment: str, scheme: str, completed: bool) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(history_csv)), exist_ok=True)
-    exists = os.path.exists(history_csv)
-    fields = ["timestamp", "experiment_name", "experiment_dir", "order_scheme", "completed"] + [f"segment_{i}" for i in range(len(order))]
-    with open(history_csv, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        if not exists:
-            w.writeheader()
-        row = {
-            "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "experiment_name": experiment,
-            "experiment_dir": session_dir,
-            "order_scheme": scheme,
-            "completed": completed,
-        }
-        row.update({f"segment_{i}": o for i, o in enumerate(order)})
-        w.writerow(row)
+    return {
+        "order": list(chosen),
+        "scheme": scheme,
+        "n_candidates": len(orders),
+        "n_history": len(history),
+        "n_history_matching": sum(counts.values()),
+        "min_count": m,
+        "pool_size": len(pool),
+    }

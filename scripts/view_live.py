@@ -1,5 +1,8 @@
 """Live tracking view of a running session (legacy ``--display``).
 
+The run console (scripts/run_experiment.py) shows this view built in; this script is for
+attaching from another screen or to a --metadata / test run.
+
     python scripts/view_live.py              # attach to the newest running session
     python scripts/view_live.py --session data/<session_dir>
 
@@ -28,7 +31,7 @@ def main():
     ap.add_argument("--data-dir", default=os.path.join(ROOT, "data"))
     ap.add_argument("--size", type=int, default=900)
     args = ap.parse_args()
-    session = args.session or max(glob.glob(os.path.join(args.data_dir, "*", "logs", "addresses.json")), key=os.path.getmtime, default=None)
+    session = args.session or max([p for depth in (1, 2, 3) for p in glob.glob(os.path.join(args.data_dir, *["*"] * depth, "logs", "addresses.json"))], key=os.path.getmtime, default=None)
     if session is None:
         print("no session found")
         return 1

@@ -1,0 +1,926 @@
+"""Run metadata panels (PySide2), used by the run console and ``scripts/datasets.py review``.
+
+* :class:`SetupPanel`: choose the dataset (one dataset = one experiment), confirm the flies.
+  Everything is prefilled (:mod:`.autofill`); a repeat run of the same cohort needs no
+  typing. Default: single sex, no strain marker, no manipulation; mixed sexes, females
+  that differ, and strain / manipulation / housing / food / room are behind toggles.
+  Problems are listed inline and keep Start disabled; no pop-ups for routine checks.
+* :class:`ReviewPanel`: outcome of the run, the same fields to check and correct
+  (corrections are recorded), and the decision: include, or reject with a reason.
+
+Genotypes: a dataset's genotypes are explicit. Starting a run with a genotype new to the
+dataset asks the operator to add it to the dataset or to choose another dataset.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import difflib
+from typing import Any, Callable, Dict, List, Optional
+
+from PySide2 import QtCore, QtGui, QtWidgets
+
+from . import schema as S
+from .autofill import cohorts, suggest_pre
+from .store import DataRoot, Dataset, load_meta, save_meta
+
+GOOD, BAD, WARN, DIM, ACCENT = "#4caf50", "#ef5350", "#ffa726", "#9e9e9e", "#42a5f5"
+UNSET_DATE = QtCore.QDate(2000, 1, 1)  # shown as "— set —"; collected as "" (blocks the start)
+
+STYLE = f"""
+QWidget {{ font-size: 10pt; }}
+QGroupBox {{ border: 1px solid #3a3f44; border-radius: 6px; margin-top: 14px; padding: 6px 8px 8px 8px; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; color: {DIM}; font-weight: bold; }}
+QPushButton {{ padding: 4px 10px; border-radius: 4px; }}
+QPushButton#seg {{ border: 1px solid #555; padding: 4px 14px; border-radius: 0px; background: #2b2f33; }}
+QPushButton#seg:checked {{ background: {ACCENT}; color: black; border-color: {ACCENT}; }}
+QPushButton#primary {{ background: {GOOD}; color: black; font-size: 12pt; font-weight: bold; padding: 8px 24px; }}
+QPushButton#primary:disabled {{ background: #3a3f44; color: #777; }}
+QPushButton#danger {{ background: {BAD}; color: black; font-size: 12pt; font-weight: bold; padding: 8px 24px; }}
+QPushButton#danger:disabled {{ background: #3a3f44; color: #777; }}
+QLabel#chip {{ color: {DIM}; }}
+QLabel#tag {{ font-family: monospace; font-size: 11pt; }}
+QLabel#problems {{ color: {BAD}; }}
+QLabel#big {{ font-size: 22pt; font-weight: bold; }}
+"""
+
+
+def app() -> QtWidgets.QApplication:
+    a = QtWidgets.QApplication.instance()
+    if a is None:
+        a = QtWidgets.QApplication([])
+        a.setStyle("Fusion")
+        pal = QtGui.QPalette()
+        for role, col in ((QtGui.QPalette.Window, "#202326"), (QtGui.QPalette.WindowText, "#e8e8e8"), (QtGui.QPalette.Base, "#2b2f33"),
+                          (QtGui.QPalette.AlternateBase, "#25282b"), (QtGui.QPalette.Text, "#e8e8e8"), (QtGui.QPalette.Button, "#2f3337"),
+                          (QtGui.QPalette.ButtonText, "#e8e8e8"), (QtGui.QPalette.Highlight, ACCENT), (QtGui.QPalette.HighlightedText, "#000000"),
+                          (QtGui.QPalette.ToolTipBase, "#2b2f33"), (QtGui.QPalette.ToolTipText, "#e8e8e8"), (QtGui.QPalette.PlaceholderText, "#7a7a7a")):
+            pal.setColor(role, QtGui.QColor(col))
+        pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Text, QtGui.QColor("#777"))
+        pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor("#777"))
+        a.setPalette(pal)
+        a.setStyleSheet(STYLE)
+    return a
+
+
+def _qdate(s: str) -> QtCore.QDate:
+    d = QtCore.QDate.fromString(str(s or ""), "yyyyMMdd")
+    return d if d.isValid() else UNSET_DATE
+
+
+def fmt_s(s: Optional[float]) -> str:
+    if s is None:
+        return "?"
+    s = int(round(s))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+class VocabCombo(QtWidgets.QComboBox):
+    """Editable combo over a controlled vocabulary (most recent first)."""
+
+    def __init__(self, values: List[str], placeholder: str = "", parent=None):
+        super().__init__(parent)
+        self.setEditable(True)
+        self.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+        self.vocab = [v for v in values if v]
+        self.addItems(self.vocab)
+        comp = QtWidgets.QCompleter(self.vocab, self)
+        comp.setCaseSensitivity(QtCore.Qt.CaseInsensitive)
+        comp.setFilterMode(QtCore.Qt.MatchContains)
+        self.setCompleter(comp)
+        if placeholder:
+            self.lineEdit().setPlaceholderText(placeholder)
+        self.setMinimumWidth(140)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+
+    def value(self) -> str:
+        return self.currentText().strip()
+
+    def set_value(self, v: Any) -> None:
+        self.setEditText("" if v is None else str(v))
+
+    def set_vocab(self, values: List[str]) -> None:
+        """Refresh the known values (after each run), keeping the current text."""
+        cur = self.currentText()
+        self.blockSignals(True)
+        self.vocab = [v for v in values if v]
+        self.clear()
+        self.addItems(self.vocab)
+        self.completer().setModel(QtCore.QStringListModel(self.vocab, self.completer()))
+        self.setEditText(cur)
+        self.blockSignals(False)
+
+    def is_new(self) -> bool:
+        v = self.value()
+        return bool(v) and v not in self.vocab
+
+
+class Segmented(QtWidgets.QWidget):
+    """Exclusive segmented buttons."""
+
+    changed = QtCore.Signal(str)
+
+    def __init__(self, options: List[str], parent=None):
+        super().__init__(parent)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.group = QtWidgets.QButtonGroup(self)
+        self.buttons: Dict[str, QtWidgets.QPushButton] = {}
+        for o in options:
+            b = QtWidgets.QPushButton(o.capitalize())
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            self.group.addButton(b)
+            lay.addWidget(b)
+            self.buttons[o] = b
+            b.toggled.connect(lambda on, o=o: on and self.changed.emit(o))
+        lay.addStretch(1)
+
+    def value(self) -> str:
+        return next((o for o, b in self.buttons.items() if b.isChecked()), next(iter(self.buttons)))
+
+    def set_value(self, v: str) -> None:
+        self.buttons.get(v, next(iter(self.buttons.values()))).setChecked(True)
+
+
+def _date_edit() -> QtWidgets.QDateEdit:
+    d = QtWidgets.QDateEdit()
+    d.setCalendarPopup(True)
+    d.setDisplayFormat("yyyy-MM-dd")
+    d.setMinimumDate(UNSET_DATE)
+    d.setSpecialValueText("— set —")
+    d.setDate(UNSET_DATE)
+    return d
+
+
+class MetadataFields(QtWidgets.QWidget):
+    """Flies, cohort, run conditions and optional details: shared by setup and review."""
+
+    changed = QtCore.Signal()
+    DETAIL_FIELDS = ("species", "strain", "manipulation", "housing", "food")
+
+    def __init__(self, vocab: Callable[[str], List[str]], arena_mm: float, parent=None):
+        super().__init__(parent)
+        self.vocab, self.arena_mm = vocab, arena_mm
+        self._loading = False
+        self._sys: Dict[str, Any] = {}
+        self._cohorts: List[Dict[str, Any]] = []
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+
+        # ---- flies
+        flies = QtWidgets.QGroupBox("Flies")
+        g = QtWidgets.QGridLayout(flies)
+        g.setHorizontalSpacing(8)
+        self.sex = Segmented(list(S.SEXES))
+        self.n_single, self.n_m, self.n_f = (QtWidgets.QSpinBox() for _ in range(3))
+        for sp in (self.n_single, self.n_m, self.n_f):
+            sp.setRange(0, 50)
+        self.n_m.setPrefix("♂ ")
+        self.n_f.setPrefix("♀ ")
+        self.differ = QtWidgets.QCheckBox("females differ")
+        self.differ.setToolTip("Females have their own genotype / age / details")
+        countrow = QtWidgets.QHBoxLayout()
+        for w in (self.n_single, self.n_m, self.n_f, self.differ):
+            countrow.addWidget(w)
+        countrow.addStretch(1)
+        self.cohort = QtWidgets.QComboBox()
+        self.cohort.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.cohort.setMinimumContentsLength(20)
+        self.lbl_cohort = QtWidgets.QLabel("Cohort")
+        self.genotype = VocabCombo(vocab("genotype"), "genotype")
+        self.dob = _date_edit()
+        self.age = QtWidgets.QLabel()
+        self.age.setObjectName("chip")
+        self.genotype_f = VocabCombo(vocab("genotype"), "female genotype")
+        self.dob_f = _date_edit()
+        self.age_f = QtWidgets.QLabel()
+        self.age_f.setObjectName("chip")
+        self.lbl_g = QtWidgets.QLabel("Genotype")
+        self.lbl_gf = QtWidgets.QLabel("♀ Genotype")
+        self.lbl_dobf = QtWidgets.QLabel("♀ DOB")
+        g.addWidget(QtWidgets.QLabel("Sex"), 0, 0)
+        g.addWidget(self.sex, 0, 1, 1, 2)
+        g.addLayout(countrow, 0, 3, 1, 3)
+        g.addWidget(self.lbl_cohort, 1, 0)
+        g.addWidget(self.cohort, 1, 1, 1, 5)
+        g.addWidget(self.lbl_g, 2, 0)
+        g.addWidget(self.genotype, 2, 1, 1, 2)
+        g.addWidget(QtWidgets.QLabel("DOB"), 2, 3)
+        g.addWidget(self.dob, 2, 4)
+        g.addWidget(self.age, 2, 5)
+        g.addWidget(self.lbl_gf, 3, 0)
+        g.addWidget(self.genotype_f, 3, 1, 1, 2)
+        g.addWidget(self.lbl_dobf, 3, 3)
+        g.addWidget(self.dob_f, 3, 4)
+        g.addWidget(self.age_f, 3, 5)
+        g.setColumnStretch(2, 1)
+        lay.addWidget(flies)
+
+        # ---- run
+        run = QtWidgets.QGroupBox("Run")
+        r = QtWidgets.QGridLayout(run)
+        self.experimenter = VocabCombo(vocab("experimenter"), "RU ID")
+        self.temperature = QtWidgets.QLineEdit()
+        self.temperature.setValidator(QtGui.QDoubleValidator(-10, 60, 1))
+        self.temperature.setPlaceholderText("°C")
+        self.temperature.setMaximumWidth(70)
+        self.humidity = QtWidgets.QLineEdit()
+        self.humidity.setValidator(QtGui.QDoubleValidator(0, 100, 1))
+        self.humidity.setPlaceholderText("%")
+        self.humidity.setMaximumWidth(70)
+        self.env_hint = QtWidgets.QLabel()
+        self.env_hint.setObjectName("chip")
+        self.notes = QtWidgets.QLineEdit()
+        self.notes.setPlaceholderText("notes (optional; details go in the lab notebook)")
+        r.addWidget(QtWidgets.QLabel("Experimenter"), 0, 0)
+        r.addWidget(self.experimenter, 0, 1)
+        r.addWidget(QtWidgets.QLabel("T °C"), 0, 2)
+        r.addWidget(self.temperature, 0, 3)
+        r.addWidget(QtWidgets.QLabel("RH %"), 0, 4)
+        r.addWidget(self.humidity, 0, 5)
+        self.env_hint.setWordWrap(True)
+        r.addWidget(self.env_hint, 1, 0, 1, 6)
+        r.addWidget(self.notes, 2, 0, 1, 6)
+        r.setColumnStretch(1, 1)
+        lay.addWidget(run)
+
+        # ---- details (collapsed)
+        self.details_btn = QtWidgets.QToolButton()
+        self.details_btn.setCheckable(True)
+        self.details_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.details_btn.setArrowType(QtCore.Qt.RightArrow)
+        self.details_btn.setText("Details")
+        self.details_btn.setAutoRaise(True)
+        self.details_summary = QtWidgets.QLabel()
+        self.details_summary.setObjectName("chip")
+        self.details_summary.setWordWrap(True)
+        drow = QtWidgets.QHBoxLayout()
+        drow.addWidget(self.details_btn)
+        drow.addWidget(self.details_summary, 1)
+        lay.addLayout(drow)
+        self.details = QtWidgets.QGroupBox()
+        d = QtWidgets.QGridLayout(self.details)
+        self.det = {f: VocabCombo(vocab(f)) for f in self.DETAIL_FIELDS}
+        self.det_f = {f: VocabCombo(vocab(f)) for f in self.DETAIL_FIELDS}
+        self.det_f_title = QtWidgets.QLabel("♀")
+        self.det_m_title = QtWidgets.QLabel("♂")
+        d.addWidget(self.det_m_title, 0, 1)
+        d.addWidget(self.det_f_title, 0, 2)
+        for i, f in enumerate(self.DETAIL_FIELDS, start=1):
+            d.addWidget(QtWidgets.QLabel(f.capitalize() + (" (blank = none)" if f == "strain" else "")), i, 0)
+            d.addWidget(self.det[f], i, 1)
+            d.addWidget(self.det_f[f], i, 2)
+        self.room = VocabCombo(vocab("room"))
+        self.assay = VocabCombo(vocab("assay_type"))
+        self.arena = QtWidgets.QDoubleSpinBox()
+        self.arena.setRange(1, 1000)
+        self.arena.setDecimals(1)
+        self.arena.setSuffix(" mm ⌀")
+        self.num_arenas = QtWidgets.QSpinBox()
+        self.num_arenas.setRange(1, 16)
+        n = len(self.DETAIL_FIELDS) + 1
+        d.addWidget(QtWidgets.QLabel("Room"), n, 0)
+        d.addWidget(self.room, n, 1)
+        d.addWidget(QtWidgets.QLabel("Assay"), n + 1, 0)
+        d.addWidget(self.assay, n + 1, 1)
+        d.addWidget(QtWidgets.QLabel("Arena"), n + 2, 0)
+        ar = QtWidgets.QHBoxLayout()
+        ar.addWidget(self.arena)
+        ar.addWidget(QtWidgets.QLabel("×"))
+        ar.addWidget(self.num_arenas)
+        ar.addStretch(1)
+        d.addLayout(ar, n + 2, 1, 1, 2)
+        lay.addWidget(self.details)
+
+        # ---- wiring
+        self.sex.changed.connect(lambda *_: self._changed())
+        self.differ.toggled.connect(lambda *_: self._changed())
+        self.details_btn.toggled.connect(lambda *_: self._changed())
+        self.cohort.activated.connect(self._cohort_chosen)
+        for w in (self.n_single, self.n_m, self.n_f, self.num_arenas):
+            w.valueChanged.connect(lambda *_: self._changed())
+        self.arena.valueChanged.connect(lambda *_: self._changed())
+        for w in (self.dob, self.dob_f):
+            w.dateChanged.connect(lambda *_: self._changed())
+        for w in (self.genotype, self.genotype_f, self.experimenter, self.room, self.assay, *self.det.values(), *self.det_f.values()):
+            w.editTextChanged.connect(lambda *_: self._changed())
+        for w in (self.temperature, self.humidity, self.notes):
+            w.textChanged.connect(lambda *_: self._changed())
+        self.sex.set_value("male")
+        self.update_visibility()
+
+    def refresh_vocab(self) -> None:
+        for f, w in [("genotype", self.genotype), ("genotype", self.genotype_f), ("experimenter", self.experimenter),
+                     ("room", self.room), ("assay_type", self.assay)] + list(self.det.items()) + list(self.det_f.items()):
+            w.set_vocab(self.vocab(f))
+
+    # ------------------------------------------------------------------ cohorts
+    def set_cohorts(self, cs: List[Dict[str, Any]], show: bool = True) -> None:
+        self._cohorts = cs
+        self.cohort.clear()
+        for c in cs:
+            self.cohort.addItem(f"{S.cohort_label(c)}   · last {c['_last']}")
+        self.cohort.addItem("+ New cohort…")
+        self.cohort.setCurrentIndex(0 if cs else self.cohort.count() - 1)
+        self.cohort.setVisible(show)
+        self.lbl_cohort.setVisible(show)
+
+    def _cohort_chosen(self, i: int) -> None:
+        if i < len(self._cohorts):
+            self.apply_cohort(self._cohorts[i])
+        else:  # new cohort: genotype and DOB must be entered
+            self._loading = True
+            for w in (self.genotype, self.genotype_f):
+                w.set_value("")
+            for w in (self.dob, self.dob_f):
+                w.setDate(UNSET_DATE)
+            self._loading = False
+            self.genotype.setFocus()
+        self._changed()
+
+    def apply_cohort(self, c: Dict[str, Any]) -> None:
+        was = self._loading
+        self._loading = True
+        sx = "female" if c.get("sex") == "female" else "male"
+        differ = c.get("sex") == "mixed" and bool(c.get("females_differ"))
+        fs = "female" if differ else sx
+        self.genotype.set_value(c.get(f"genotype_{sx}", ""))
+        self.dob.setDate(_qdate(c.get(f"dob_{sx}", "")))
+        self.genotype_f.set_value(c.get(f"genotype_{fs}", ""))
+        self.dob_f.setDate(_qdate(c.get(f"dob_{fs}", "")))
+        for f in self.DETAIL_FIELDS:
+            self.det[f].set_value(c.get(f"{f}_{sx}", ""))
+            self.det_f[f].set_value(c.get(f"{f}_{fs}", ""))
+        self.differ.setChecked(differ)
+        self._loading = was
+
+    # ------------------------------------------------------------------ values
+    def apply(self, pre: Dict[str, Any]) -> None:
+        self._loading = True
+        self._sys = {k: pre.get(k) for k in ("dataset", "experiment", "loop", "date", "time", "run_number", "rig_id", "_env_from")}
+        self.sex.set_value(pre.get("sex", "male"))
+        n = int(pre.get("num_males") or 0) + int(pre.get("num_females") or 0)
+        self.n_single.setValue(n)
+        self.n_m.setValue(int(pre.get("num_males") or 0))
+        self.n_f.setValue(int(pre.get("num_females") or 0))
+        self.apply_cohort(S.cohort_of(pre))
+        self.experimenter.set_value(pre.get("experimenter", ""))
+        self.temperature.setText(str(pre.get("temperature", "") or ""))
+        self.humidity.setText(str(pre.get("humidity", "") or ""))
+        self.env_hint.setText(f"from today's {pre['_env_from']}: update if changed" if pre.get("_env_from") else "")
+        self.env_hint.setVisible(bool(pre.get("_env_from")))
+        self.notes.setText(pre.get("notes", ""))
+        self.room.set_value(pre.get("room", ""))
+        self.assay.set_value(pre.get("assay_type", ""))
+        self.arena.setValue(float(pre.get("arena") or self.arena_mm))
+        self.num_arenas.setValue(int(pre.get("num_arenas") or 1))
+        self._loading = False
+        self._changed()
+
+    def collect(self) -> Dict[str, Any]:
+        sex = self.sex.value()
+        differ = sex == "mixed" and self.differ.isChecked()
+
+        def dob(w):
+            d = w.date()
+            return "" if d == UNSET_DATE else d.toString("yyyyMMdd")
+
+        pre: Dict[str, Any] = {k: v for k, v in self._sys.items() if not k.startswith("_")}
+        pre.update(
+            experimenter=self.experimenter.value(), assay_type=self.assay.value(), room=self.room.value(),
+            arena=round(self.arena.value(), 1), num_arenas=self.num_arenas.value(),
+            temperature=self.temperature.text().strip(), humidity=self.humidity.text().strip(), notes=self.notes.text().strip(),
+            sex=sex, females_differ=differ,
+            num_males=self.n_single.value() if sex == "male" else (self.n_m.value() if sex == "mixed" else 0),
+            num_females=self.n_single.value() if sex == "female" else (self.n_f.value() if sex == "mixed" else 0),
+        )
+        for k in ("temperature", "humidity"):
+            if pre[k]:
+                try:
+                    pre[k] = float(pre[k])
+                except ValueError:
+                    pass
+        main = "female" if sex == "female" else "male"
+        pre[f"genotype_{main}"], pre[f"dob_{main}"] = self.genotype.value(), dob(self.dob)
+        pre.update({f"{f}_{main}": self.det[f].value() for f in self.DETAIL_FIELDS})
+        if differ:
+            pre["genotype_female"], pre["dob_female"] = self.genotype_f.value(), dob(self.dob_f)
+            pre.update({f"{f}_female": self.det_f[f].value() for f in self.DETAIL_FIELDS})
+        if not all(pre.get(k) not in (None, "") for k in ("date", "rig_id", "loop", "run_number")):
+            return pre
+        return S.normalise_pre(pre)
+
+    def new_terms(self) -> List[tuple]:
+        differ = self.sex.value() == "mixed" and self.differ.isChecked()
+        combos = [("experimenter", self.experimenter), ("room", self.room), ("assay_type", self.assay), ("genotype", self.genotype)]
+        combos += list(self.det.items())
+        if differ:
+            combos += [("genotype", self.genotype_f)] + list(self.det_f.items())
+        out, seen = [], set()
+        for f, w in combos:
+            if w.is_new() and (f, w.value()) not in seen:
+                seen.add((f, w.value()))
+                out.append((f, w.value()))
+        return out
+
+    # ------------------------------------------------------------------ display
+    def _changed(self) -> None:
+        if self._loading:
+            return
+        self.update_visibility()
+        self.changed.emit()
+
+    def update_visibility(self) -> None:
+        sex = self.sex.value()
+        mixed = sex == "mixed"
+        differ = mixed and self.differ.isChecked()
+        self.n_single.setVisible(not mixed)
+        self.n_single.setPrefix("♀ " if sex == "female" else "♂ ")
+        for w in (self.n_m, self.n_f, self.differ):
+            w.setVisible(mixed)
+        for w in (self.lbl_gf, self.genotype_f, self.lbl_dobf, self.dob_f, self.age_f, self.det_f_title, *self.det_f.values()):
+            w.setVisible(differ)
+        self.det_m_title.setVisible(differ)
+        self.lbl_g.setText("♂ Genotype" if differ else "Genotype")
+        show = self.details_btn.isChecked()
+        self.details_btn.setArrowType(QtCore.Qt.DownArrow if show else QtCore.Qt.RightArrow)
+        self.details.setVisible(show)
+        today = self._sys.get("date") or S.today()
+        for w, lbl in ((self.dob, self.age), (self.dob_f, self.age_f)):
+            d = w.date()
+            a = S.age_days(d.toString("yyyyMMdd"), today) if d != UNSET_DATE else None
+            lbl.setText(f"{a} d" if a is not None else "")
+        bits = [self.det["species"].value() or "species ?"]
+        for f in ("strain", "manipulation"):
+            v = self.det[f].value()
+            bits.append(f"{f} {v}" if v and v != "none" else f"no {f}")
+        for f in ("housing", "food"):
+            if self.det[f].value():
+                bits.append(f"{f} {self.det[f].value()}")
+        bits.append(f"room {self.room.value() or '—'}")
+        bits.append(f"{self.arena.value():g} mm × {self.num_arenas.value()}")
+        self.details_summary.setText(" · ".join(bits))
+        self.details_summary.setVisible(not show)
+
+
+class GenotypeDialog:
+    """A genotype new to the dataset: add it, or go back and choose another dataset."""
+
+    ADD, SWITCH = 1, 2
+
+    @classmethod
+    def ask(cls, parent, ds: Dataset, label: str, lab_vocab: List[str]) -> int:
+        close = difflib.get_close_matches(label, ds.genotypes + lab_vocab, n=3, cutoff=0.6)
+        box = QtWidgets.QMessageBox(parent)
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setWindowTitle("New genotype for this dataset")
+        box.setText(f"<b>{label}</b> is not yet part of dataset <b>{ds.name}</b> ({ds.experiment}).")
+        info = f"Genotypes in this dataset: {', '.join(ds.genotypes) or 'none yet'}."
+        if label not in lab_vocab:
+            info += "<br>This genotype has never been used in any dataset."
+        if close:
+            info += f"<br>Similar: {', '.join(close)}"
+        box.setInformativeText(info + "<br><br>Add it to this dataset, or choose another dataset?")
+        add = box.addButton("Add genotype to dataset", QtWidgets.QMessageBox.AcceptRole)
+        switch = box.addButton("Choose another dataset", QtWidgets.QMessageBox.RejectRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.exec_()
+        return cls.ADD if box.clickedButton() is add else cls.SWITCH if box.clickedButton() is switch else 0
+
+
+def confirm_terms(parent, terms: List[tuple], vocab: Callable[[str], List[str]]) -> bool:
+    """New vocabulary values other than the genotype (which GenotypeDialog handles)."""
+    terms = [t for t in terms if t[0] != "genotype"]
+    if not terms:
+        return True
+    lines = []
+    for f, v in terms:
+        close = difflib.get_close_matches(v, vocab(f), n=3, cutoff=0.6)
+        lines.append(f"• {f}: <b>{v}</b>" + (f" (similar: {', '.join(close)})" if close else ""))
+    return QtWidgets.QMessageBox.question(parent, "New values", "Not used before:<br>" + "<br>".join(lines) + "<br><br>Use them?") == QtWidgets.QMessageBox.Yes
+
+
+class NewDatasetDialog(QtWidgets.QDialog):
+    """Name + its single experiment + defaults."""
+
+    def __init__(self, root: DataRoot, experiments: List[Dict[str, Any]], vocab: Callable[[str], List[str]], experiment: Optional[str] = None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("New dataset")
+        self.root = root
+        self.experiments = {e["id"]: e for e in experiments}
+        self.created: Optional[Dataset] = None
+        lay = QtWidgets.QFormLayout(self)
+        self.name = QtWidgets.QLineEdit()
+        self.name.setPlaceholderText("e.g. OrcoCsChr_trail_2026")
+        self.name.setValidator(QtGui.QRegExpValidator(QtCore.QRegExp(r"[A-Za-z0-9][A-Za-z0-9_.-]*")))
+        self.exp = QtWidgets.QComboBox()
+        for e in sorted(self.experiments):
+            leg = self.experiments[e].get("legacy")
+            self.exp.addItem(e + (f"   ({', '.join(leg)})" if leg else ""), e)
+        if experiment in self.experiments:
+            self.exp.setCurrentIndex(self.exp.findData(experiment))
+        self.exp_info = QtWidgets.QLabel()
+        self.exp_info.setObjectName("chip")
+        self.exp_info.setWordWrap(True)
+        self.desc = QtWidgets.QPlainTextEdit()
+        self.desc.setPlaceholderText("question / design: what belongs in this dataset")
+        self.desc.setFixedHeight(60)
+        self.experimenter = VocabCombo(vocab("experimenter"), "RU ID")
+        self.room = VocabCombo(vocab("room"))
+        lay.addRow("Name", self.name)
+        lay.addRow("Experiment", self.exp)
+        lay.addRow("", self.exp_info)
+        lay.addRow("Description", self.desc)
+        lay.addRow("Experimenter", self.experimenter)
+        lay.addRow("Room", self.room)
+        note = QtWidgets.QLabel("The experiment is fixed for the dataset; genotypes are added as runs are made.")
+        note.setObjectName("chip")
+        lay.addRow(note)
+        bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay.addRow(bb)
+        self.exp.currentIndexChanged.connect(self._exp_changed)
+        self._exp_changed()
+        self.resize(600, 0)
+
+    def _exp_changed(self, *_):
+        e = self.experiments.get(self.exp.currentData())
+        if e:
+            self.exp_info.setText(f"{e['summary']}<br>{e['loop']} loop · {fmt_s(e.get('duration_s'))}")
+
+    def _ok(self) -> None:
+        try:
+            self.created = self.root.create(self.name.text().strip(), self.exp.currentData(), self.desc.toPlainText().strip(),
+                                            {"experimenter": self.experimenter.value(), "room": self.room.value()}, created_by=self.experimenter.value())
+        except Exception as e:
+            QtWidgets.QMessageBox.warning(self, "New dataset", str(e))
+            return
+        self.accept()
+
+
+class SetupPanel(QtWidgets.QWidget):
+    """Dataset + flies for the next run. Emits ``start_requested(pre)``."""
+
+    start_requested = QtCore.Signal(dict)
+
+    def __init__(self, root: DataRoot, experiments: List[Dict[str, Any]], rig_id: str, arena_mm: float,
+                 n_targets_for: Callable[[str], int], lab: Optional[Dict[str, Any]] = None, dataset: Optional[str] = None,
+                 banner: str = "", parent=None):
+        super().__init__(parent)
+        self.root, self.rig_id, self.arena_mm, self.lab = root, rig_id, arena_mm, lab or {}
+        self.experiments = {e["id"]: e for e in experiments}
+        self.n_targets_for = n_targets_for
+        self._ds_runs: List[Dict] = []
+        self._datasets: Dict[str, Dataset] = {}
+        self._all_runs = root.all_runs()
+        self._loading = False
+        self.blocked = ""  # e.g. "previous run still finalising"
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        if banner:
+            b = QtWidgets.QLabel(banner)
+            b.setWordWrap(True)
+            b.setStyleSheet(f"background: {WARN}; color: black; padding: 4px; font-weight: bold;")
+            lay.addWidget(b)
+
+        top = QtWidgets.QGroupBox("Dataset")
+        t = QtWidgets.QGridLayout(top)
+        self.ds_combo = QtWidgets.QComboBox()
+        self.ds_combo.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        self.ds_new = QtWidgets.QPushButton("New…")
+        self.ds_archived = QtWidgets.QCheckBox("archived")
+        self.ds_info = QtWidgets.QLabel()
+        self.ds_info.setObjectName("chip")
+        self.ds_info.setWordWrap(True)
+        self.ds_info.setTextFormat(QtCore.Qt.RichText)
+        t.addWidget(self.ds_combo, 0, 0)
+        t.addWidget(self.ds_new, 0, 1)
+        t.addWidget(self.ds_archived, 0, 2)
+        t.addWidget(self.ds_info, 1, 0, 1, 3)
+        lay.addWidget(top)
+
+        self.fields = MetadataFields(self.vocab, arena_mm)
+        lay.addWidget(self.fields)
+        lay.addStretch(1)
+
+        foot = QtWidgets.QGroupBox("Next run")
+        f = QtWidgets.QGridLayout(foot)
+        self.tag = QtWidgets.QLabel()
+        self.tag.setObjectName("tag")
+        self.tag.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.cell = QtWidgets.QLabel()
+        self.cell.setObjectName("chip")
+        self.cell.setWordWrap(True)
+        self.problems = QtWidgets.QLabel()
+        self.problems.setObjectName("problems")
+        self.problems.setWordWrap(True)
+        self.start = QtWidgets.QPushButton("Start run")
+        self.start.setObjectName("primary")
+        self.start.setMinimumHeight(44)
+        f.addWidget(self.tag, 0, 0)
+        f.addWidget(self.start, 0, 1, 3, 1)
+        f.addWidget(self.cell, 1, 0)
+        f.addWidget(self.problems, 2, 0)
+        f.setColumnStretch(0, 1)
+        lay.addWidget(foot)
+
+        self.ds_combo.currentIndexChanged.connect(lambda *_: self._dataset_changed())
+        self.ds_archived.toggled.connect(lambda *_: self.reload(self.dataset_name()))
+        self.ds_new.clicked.connect(self.new_dataset)
+        self.fields.changed.connect(self.refresh)
+        self.start.clicked.connect(self._start)
+        self.reload(dataset)
+
+    def vocab(self, f: str) -> List[str]:
+        seeds = (self.lab.get("vocab") or {}).get(f, []) + ([S.DEFAULTS[f]] if S.DEFAULTS.get(f) else [])
+        if f == "assay_type":  # system-derived from the experiments: never a "new term"
+            seeds = seeds + sorted({e["assay"] for e in self.experiments.values()})
+        return self.root.vocabulary(f, seeds, self._all_runs)
+
+    # ------------------------------------------------------------------ datasets
+    def reload(self, select: Optional[str] = None) -> None:
+        """Re-read datasets and runs from disk (after every run) and re-suggest."""
+        self._all_runs = self.root.all_runs()
+        self.fields.refresh_vocab()
+        self._loading = True
+        self.ds_combo.clear()
+        self._datasets = {d.name: d for d in self.root.datasets(include_archived=self.ds_archived.isChecked())}
+        if not self._datasets:
+            self.ds_combo.addItem("No datasets yet: create one with New…", None)
+        for name, d in self._datasets.items():
+            self.ds_combo.addItem(f"{name}   —   {d.experiment}" + ("   [archived]" if d.archived else ""), name)
+        if select in self._datasets:
+            self.ds_combo.setCurrentIndex(self.ds_combo.findData(select))
+        self._loading = False
+        self._dataset_changed()
+
+    def dataset_name(self) -> Optional[str]:
+        return self.ds_combo.currentData()
+
+    def dataset(self) -> Optional[Dataset]:
+        n = self.dataset_name()
+        return self._datasets.get(n) if n else None
+
+    def new_dataset(self) -> None:
+        cur = self.dataset()
+        d = NewDatasetDialog(self.root, list(self.experiments.values()), self.vocab, cur.experiment if cur else None, self)
+        if d.exec_() and d.created is not None:
+            self.reload(d.created.name)
+
+    def _dataset_changed(self) -> None:
+        if self._loading:
+            return
+        ds = self.dataset()
+        self._ds_runs = ds.runs() if ds else []
+        self.fields.set_cohorts(cohorts(self._ds_runs))
+        exp = self.experiments.get(ds.experiment) if ds else None
+        if ds is not None and exp is not None:
+            pre = suggest_pre(self.root, ds, exp, self.rig_id, self.arena_mm, self.n_targets_for(exp["id"]), self.lab.get("defaults"))
+            self.fields.apply(pre)
+        self.fields.setEnabled(exp is not None)
+        self.refresh()
+
+    # ------------------------------------------------------------------ state
+    def problems_list(self, pre: Dict[str, Any]) -> List[str]:
+        ds = self.dataset()
+        if ds is None:
+            return ["choose or create a dataset"]
+        if ds.experiment not in self.experiments:
+            return [f"this dataset's experiment {ds.experiment!r} no longer exists in experiments/"]
+        errs = [e for e in S.validate_pre(pre) if not e.startswith(("dataset", "experiment "))]
+        if self.blocked:
+            errs.append(self.blocked)
+        return errs
+
+    def refresh(self) -> None:
+        ds = self.dataset()
+        exp = self.experiments.get(ds.experiment) if ds else None
+        if ds is None:
+            self.ds_info.setText("")
+        else:
+            s = ds.summary(self._ds_runs)
+            parts = [f"<b>{ds.experiment}</b>" + (f" · {exp['loop']} loop · {fmt_s(exp.get('duration_s'))}" if exp else f" <span style='color:{BAD}'>(missing)</span>")]
+            parts.append(f"{s['runs']} runs: {s['included']} included, {s['rejected']} rejected"
+                         + (f", <span style='color:{WARN}'>{s['awaiting_review']} awaiting review</span>" if s["awaiting_review"] else ""))
+            parts.append(f"genotypes: {', '.join(ds.genotypes) or 'none yet'}")
+            if ds.description:
+                parts.append(ds.description)
+            self.ds_info.setText("<br>".join(parts))
+        pre = self.fields.collect() if exp else {}
+        probs = self.problems_list(pre)
+        self.problems.setText("  ·  ".join(probs))
+        self.start.setEnabled(not probs)
+        self.tag.setText(pre.get("run_tag", "") if not probs else "")
+        if exp and ds and not probs:
+            g = S.genotype_label(pre)
+            c = ds.cell_counts(S.balance_cell(pre, exp["id"]), self._ds_runs)
+            self.cell.setText(
+                (f"<span style='color:{WARN}'>new genotype for this dataset: {g}</span> · " if g not in ds.genotypes else f"{g} × {pre['sex']}: ")
+                + f"{c['included']} included runs" + (" · segment order counterbalanced" if exp.get("balanced") else "")
+            )
+        else:
+            self.cell.setText("")
+
+    def _start(self) -> None:
+        ds = self.dataset()
+        pre = self.fields.collect()
+        if self.problems_list(pre):
+            return
+        g = S.genotype_label(pre)
+        if g not in ds.genotypes:
+            r = GenotypeDialog.ask(self, ds, g, self.vocab("genotype"))
+            if r == GenotypeDialog.SWITCH:
+                self.ds_combo.setFocus()
+                self.ds_combo.showPopup()
+                return
+            if r != GenotypeDialog.ADD:
+                return
+            ds.add_genotype(g)
+        if pre["n_targets"] == 0 and QtWidgets.QMessageBox.question(self, "No flies", "Run with no flies (empty-arena control)?") != QtWidgets.QMessageBox.Yes:
+            return
+        if not confirm_terms(self, self.fields.new_terms(), self.vocab):
+            return
+        pre["dataset"] = ds.name
+        pre["experiment"] = ds.experiment
+        self.start_requested.emit(pre)
+
+
+class ReviewPanel(QtWidgets.QWidget):
+    """Post-run review. Emits ``saved(pre, post)`` or ``later()``."""
+
+    saved = QtCore.Signal(dict, dict)
+    later = QtCore.Signal()
+
+    def __init__(self, root: DataRoot, arena_mm: float, lab: Optional[Dict[str, Any]] = None, parent=None):
+        super().__init__(parent)
+        self.root, self.lab = root, lab or {}
+        self.meta: Dict[str, Any] = {}
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        out = QtWidgets.QGroupBox("Outcome")
+        o = QtWidgets.QVBoxLayout(out)
+        self.status = QtWidgets.QLabel()
+        self.status.setObjectName("big")
+        self.facts = QtWidgets.QLabel()
+        self.facts.setWordWrap(True)
+        self.facts.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        o.addWidget(self.status)
+        o.addWidget(self.facts)
+        lay.addWidget(out)
+        self.fields = MetadataFields(self.vocab, arena_mm)
+        lay.addWidget(self.fields)
+        dec = QtWidgets.QGroupBox("Decision")
+        d = QtWidgets.QGridLayout(dec)
+        self.verified = QtWidgets.QCheckBox("Metadata above checked (corrected where needed)")
+        self.decision = Segmented(["include", "reject"])
+        self.category = QtWidgets.QComboBox()
+        self.category.addItems(S.REJECTION_CATEGORIES)
+        self.reason = QtWidgets.QLineEdit()
+        self.reason.setPlaceholderText("reason (required to reject)")
+        self.post_notes = QtWidgets.QLineEdit()
+        self.post_notes.setPlaceholderText("post-run notes (optional)")
+        self.reviewer = VocabCombo(self.vocab("experimenter"), "reviewed by")
+        self.problems = QtWidgets.QLabel()
+        self.problems.setObjectName("problems")
+        self.problems.setWordWrap(True)
+        self.save = QtWidgets.QPushButton("Save review")
+        self.save.setObjectName("primary")
+        self.later_btn = QtWidgets.QPushButton("Review later")
+        d.addWidget(self.verified, 0, 0, 1, 3)
+        d.addWidget(self.decision, 1, 0)
+        d.addWidget(self.category, 1, 1)
+        d.addWidget(self.reason, 1, 2)
+        d.addWidget(self.post_notes, 2, 0, 1, 2)
+        d.addWidget(self.reviewer, 2, 2)
+        d.addWidget(self.problems, 3, 0, 1, 3)
+        btns = QtWidgets.QHBoxLayout()
+        btns.addStretch(1)
+        btns.addWidget(self.later_btn)
+        btns.addWidget(self.save)
+        d.addLayout(btns, 4, 0, 1, 3)
+        d.setColumnStretch(2, 1)
+        lay.addWidget(dec)
+        lay.addStretch(1)
+        self.verified.toggled.connect(lambda *_: self.refresh())
+        self.decision.changed.connect(lambda *_: self.refresh())
+        self.reason.textChanged.connect(lambda *_: self.refresh())
+        self.reviewer.editTextChanged.connect(lambda *_: self.refresh())
+        self.fields.changed.connect(self.refresh)
+        self.save.clicked.connect(self._save)
+        self.later_btn.clicked.connect(self.later.emit)
+
+    def vocab(self, f: str) -> List[str]:
+        return self.root.vocabulary(f, (self.lab.get("vocab") or {}).get(f, []))
+
+    def load(self, meta: Dict[str, Any], facts: Optional[Dict[str, Any]] = None) -> None:
+        self.meta = meta
+        run = meta.get("run") or {}
+        st = run.get("status", "?")
+        col = GOOD if st == "completed" else BAD if st == "failed" else WARN
+        self.status.setText(f"<span style='color:{col}'>{st}</span>  <span style='font-size:11pt'>{meta['pre'].get('run_tag', '')}</span>")
+        lines = []
+        if run.get("reason"):
+            lines.append(f"reason: {run['reason']}")
+        if run.get("duration_s") is not None:
+            lines.append(f"ran {fmt_s(run['duration_s'])}" + (f" of {fmt_s(run['schedule_s'])}" if run.get("schedule_s") else ""))
+        for k, v in (facts or {}).items():
+            lines.append(f"{k}: {v}")
+        self.facts.setText(" · ".join(lines))
+        self.fields.refresh_vocab()
+        self.reviewer.set_vocab(self.vocab("experimenter"))
+        self.fields.set_cohorts([], show=False)
+        self.fields.apply(meta["pre"])
+        prev = meta.get("post") or {}
+        self.verified.setChecked(bool(prev.get("verified")))
+        if prev.get("decision"):
+            self.decision.set_value(prev["decision"])
+            self.category.setCurrentText(prev.get("rejection_category") or S.REJECTION_CATEGORIES[0])
+            self.reason.setText(prev.get("rejection_reason", ""))
+            self.post_notes.setText(prev.get("notes", ""))
+        elif st == "completed":
+            self.decision.set_value("include")
+            self.reason.setText("")
+        else:
+            self.decision.set_value("reject")
+            self.category.setCurrentText("run did not complete")
+            self.reason.setText(f"run {st}" + (f" ({run['reason']})" if run.get("reason") else ""))
+        self.reviewer.set_value(prev.get("reviewed_by") if prev.get("reviewed_by") not in (None, "", "auto") else meta["pre"].get("experimenter", ""))
+        self.refresh()
+
+    def collect(self) -> tuple:
+        pre = self.fields.collect()
+        pre["run_tag"] = self.meta["pre"].get("run_tag", pre.get("run_tag"))
+        old = self.meta["pre"]
+        corrections = {k: [old.get(k), v] for k, v in pre.items() if k in old and old.get(k) != v and k not in ("time", "run_tag")}
+        rej = self.decision.value() == "reject"
+        post = {
+            "verified": self.verified.isChecked(),
+            "decision": "reject" if rej else "include",
+            "rejection_category": self.category.currentText() if rej else "",
+            "rejection_reason": self.reason.text().strip() if rej else "",
+            "notes": self.post_notes.text().strip(),
+            "reviewed_by": self.reviewer.value(),
+            "reviewed_at": _dt.datetime.now().isoformat(timespec="seconds"),
+            "corrections": {**((self.meta.get("post") or {}).get("corrections") or {}), **corrections},
+        }
+        return pre, post
+
+    def problems_list(self) -> List[str]:
+        if not self.meta:
+            return ["no run"]
+        pre, post = self.collect()
+        errs = [e for e in S.validate_pre(pre) if not e.startswith(("dataset", "experiment "))]
+        if S.genotype_label(pre) != S.genotype_label(self.meta["pre"]):
+            errs.append("the genotype cannot change in review (the run is filed under it): reject the run instead")
+        if not post["verified"]:
+            errs.append("tick 'metadata checked'")
+        if post["decision"] == "reject" and not post["rejection_reason"]:
+            errs.append("give a reason for rejecting")
+        if not post["reviewed_by"]:
+            errs.append("reviewed by?")
+        return errs
+
+    def refresh(self) -> None:
+        rej = self.decision.value() == "reject"
+        self.category.setEnabled(rej)
+        self.reason.setEnabled(rej)
+        p = self.problems_list()
+        self.problems.setText("  ·  ".join(p))
+        self.save.setEnabled(not p)
+
+    def _save(self) -> None:
+        if self.problems_list():
+            return
+        if not confirm_terms(self, self.fields.new_terms(), self.vocab):
+            return
+        self.saved.emit(*self.collect())
+
+
+def apply_review(session_dir: str, pre: Dict[str, Any], post: Dict[str, Any]) -> Dict[str, Any]:
+    """Write a review into the session's metadata.json (and return the new metadata)."""
+    meta = load_meta(session_dir)
+    meta["pre"] = pre
+    meta["post"] = post
+    save_meta(session_dir, meta)
+    return meta
+
+
+def review_runs(root: DataRoot, metas: List[Dict[str, Any]], arena_mm: float, lab=None) -> int:
+    """Standalone review (``scripts/datasets.py review``): one dialog per run."""
+    n = 0
+    for m in metas:
+        dlg = QtWidgets.QDialog()
+        dlg.setWindowTitle(f"Review {m['pre'].get('run_tag', '')}")
+        lay = QtWidgets.QVBoxLayout(dlg)
+        panel = ReviewPanel(root, arena_mm, lab)
+        panel.load(m)
+        lay.addWidget(panel)
+        panel.saved.connect(lambda pre, post, m=m, dlg=dlg: (apply_review(m["_session_dir"], pre, post), dlg.accept()))
+        panel.later.connect(dlg.reject)
+        dlg.resize(760, 820)
+        if dlg.exec_():
+            n += 1
+    return n

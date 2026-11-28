@@ -14,12 +14,15 @@ Goal: full feature parity with legacy, but faster, reliable, measured and mainta
 Use the conda env `flyclops-zero` (Python 3.9, `~/mambaforge/envs/flyclops-zero/bin/python`). The package is installed editable from `src/`. Scripts `chdir` to the repo root themselves.
 
 ```bash
-python scripts/run_experiment.py closed_loop_trail_blueback --name OrcoCsChr_s24 --n-targets 5
-python scripts/run_experiment.py <exp> --prompt                   # legacy-style name / n_flies / confirm prompts
-python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware
+python scripts/run_experiment.py                                   # RUN CONSOLE: dataset -> flies -> live run -> review -> next
+python scripts/run_experiment.py --dataset OrcoCsChr_trail         # console with a dataset preselected
+python scripts/run_experiment.py --metadata pre.json [--add-genotype]   # one dataset run, no UI (autofill, auto review)
+python scripts/run_experiment.py <exp> --console --camera synthetic --headless   # rehearse the console without hardware
+python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware (test run -> data/_unassigned)
 python scripts/run_experiment.py <exp> --replay path/to/camera.mp4 --preview         # replay recorded video
-python scripts/run_experiment.py <exp> --set experiment.segments[0].duration_s=960    # any config override
-python scripts/view_live.py                    # live tracking view of the running session
+python scripts/run_experiment.py <exp> --set experiment.stim_s=960    # any config override
+python scripts/datasets.py list | create NAME --experiment EXP | show NAME | review NAME | archive NAME
+python scripts/view_live.py                    # live tracking view from another screen (built into the console)
 python scripts/run_focus.py                    # projector grid + camera sharpness score
 python scripts/calibrate.py                    # calibration wizard (GUI): geometry + verification + uniformity
 python scripts/calibrate.py --simulate         # rehearse the wizard on a simulated rig
@@ -28,14 +31,39 @@ python scripts/run_calibration.py              # older CLI calibration (legacy p
 python scripts/run_experiment.py <exp> --fit-duration 30   # compress a whole schedule (hardware checks)
 python scripts/import_legacy_calibration.py <rig_config.json> calibrations/<name>.h5
 python scripts/check_arena.py                  # physical arena edge vs active calibration (mm offset)
-python -m flyclopszero.analysis.legacy_parity <legacy_session_dir>   # replay a legacy session through our paradigms
+python -m experiments.trail.legacy_parity <legacy_session_dir>   # replay a legacy session through trail/task.py
 python -m pytest -q tests                      # hardware-free tests incl. GUI autotest + legacy replays (~40 s)
 ```
 
-**Sessions** are written to `data/<YYYYmmdd_HHMMSS>_<experiment>[_<name>]/`:
+**Datasets and sessions** (`flyclopszero/datasets/`):
+- **A dataset = ONE experiment** (variant), fixed at creation, plus any number of genotypes. Another experiment means another dataset.
+- **Genotypes are explicit** (`dataset.yaml: genotypes`). A run with a genotype new to the dataset must be confirmed: "add to this dataset, or choose another dataset". On the command line that is `--add-genotype`.
+- **Layout:** `data/<dataset>/` holds `dataset.yaml` (experiment, genotypes, description, defaults, active/archived), `runs.csv` (lab template columns + ours, rebuilt from the sessions) and one folder per genotype: `data/<dataset>/<genotype>/<run_tag>/`.
+  - Run tag: `{YYYYMMDD}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig.id}_{M}m_{F}f`.
+  - Folder names are not metadata; `metadata.json` is.
+  - Each run records `code_hash`, the hash of the experiment snapshot.
+- **Run console** (`run/console.py`; PySide2, dark theme, one persistent window):
+  - **Setup:**
+    - Prefilled: cohort and sex from the dataset's last run, temperature and humidity from today's last run on this rig, run number per rig per day.
+    - Default: one sex, no strain marker or manipulation. Mixed sexes, "females differ" and Details are toggles.
+    - Problems are listed inline and keep Start disabled.
+    - A new vocabulary value needs confirmation. A new cohort's DOB must be set.
+  - **Run:**
+    - Clock / remaining, progress bar, segment timeline with cursor, flies detected n/N.
+    - Pipeline health per stage, log, Stop.
+    - Live view: tracker debug image plus stimulus inset.
+  - **Review:**
+    - Outcome, and the same fields to correct (corrections recorded). The genotype is locked (the run is filed under it).
+    - A "checked" tick, then include or reject (category + reason). "Review later" leaves the run awaiting review (`scripts/datasets.py review`).
+  - Shutdown and post-processing (legacy export, overlay) run in worker threads. The next run is blocked until they finish.
+- **Counterbalancing:** per dataset × genotype × sex (the experiment is the dataset's). It counts only runs that completed and were included; a new dataset starts clean. The legacy `data/order_history/` CSVs are no longer read.
+- Test runs (synthetic / replay / headless / `--fit-duration` / `--no-metadata`) go to `data/_unassigned/<stamp>_<experiment>[_<name>]/` with no forms. `--n-targets` and `--name` exist only for these.
+
+Each session folder contains:
 
 | file | contents |
 |---|---|
+| `metadata.json` | pre (template fields), balance (cell, order), run (status, summary), post (decision, reason, corrections) |
 | `data.h5` | all tables (below) |
 | `camera.mp4` | full-res NVENC, every frame |
 | `stimulus.mp4` | 512² camera-space stimulus at the display rate |
@@ -43,8 +71,8 @@ python -m pytest -q tests                      # hardware-free tests incl. GUI a
 | `overlay_x20.mp4` | camera + stimulus overlay at 20× speed |
 | `session.json` | config snapshot, git commit, calibration hash, wall-clock anchor |
 | `summary.json` | latency and drop statistics |
-| `experiment_setup.json` | experiment setup |
-| `experiment_source/` | copy of the experiment code |
+| `experiment_setup.json`, `experiment_result.json` | schedule/order chosen; how the experiment ended |
+| `experiment_source/` | the experiment folder + its family's shared files, `MANIFEST.json` with hashes |
 | `logs/<stage>.log` | per-stage logs |
 
 `data.h5` tables:
@@ -58,7 +86,7 @@ python -m pytest -q tests                      # hardware-free tests incl. GUI a
 
 ## Architecture
 
-`scripts/run_experiment.py` is the supervisor. It:
+`run/session.py` (`prepare_run` → `RunSession.start / poll / finish / postprocess`) is the supervisor; `scripts/run_experiment.py` drives it from the terminal or from the run console. It:
 - spawns one process per stage;
 - coordinates them with multiprocessing Events (ready barrier, stop, logger drain) and heartbeats;
 - switches the IR backlight (Kasa plug) and LED panel;
@@ -94,7 +122,7 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
   - Head/tail are resolved from motion. Misses are flagged rather than given stale values.
   - Outputs: `x/y_px`, `x/y_mm`, speeds in px/s and mm/s, `future_*`.
 - **`experiment_process`**
-  - Loads `experiments/<name>/experiment.py`, or the code named by `experiment.base`, and calls `update(t, flies) -> Scene`.
+  - Loads the experiment through `experiments/registry.py` and calls `update(t, flies) -> Scene`. Passes run metadata and the balancing history in `ExperimentContext`, and writes `experiment_result.json`.
   - Runs on every tracking result, with a ≥60 Hz fallback timer, so the stimulus never freezes.
   - The clock starts when tracking initialises. With `n_targets: 0` it waits for an empty arena.
 - **`renderer_process`** (`projection/gl_renderer.py`, moderngl)
@@ -109,11 +137,16 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
 - **`logger_process`**
   - `core/tables.py` provides the HDF5 tables: dtype inferred from the first row, buffered writes, flush every 1 s.
 
-**Experiments**
-- Base API: `experiments/base.py` (`Experiment`, `Fly`, `Schedule`, `ExperimentContext`), plus `experiments/ordering.py` for counterbalanced and Williams orders.
-- Paradigms: `stimulus/paradigms.py` (`TrailTask` with the lasso ODE in numba, chord, expanding rings, strip/gradient/grating).
+**Experiments** (details: [experiments/README.md](experiments/README.md))
+- Framework (`src/flyclopszero/experiments/`) knows no paradigm:
+  - `base.py`: `Experiment`, `Fly`, `Schedule`, `ExperimentContext` (`balanced_order`, `metadata`), `entered(seg)`;
+  - `ordering.py`: permutations and Williams orders;
+  - `registry.py`: discovery, ids, legacy names, snapshot.
+- Each experiment is **written out in full** in `experiments/<family>/<name>/experiment.py`: schedule, drawing, logging and `LOOP`. There is no runner base class and no behaviour flags in config.
+- Config YAML holds numbers only. Several `<variant>.yaml` in one folder means the same procedure with different numbers (id `<family>/<name>/<variant>`). Anything behaviourally different is a separate experiment.
+- Family folders hold building blocks: `trail/task.py` (`TrailTask` with the lasso ODE in numba, `ExpandingRings`), `strip/conditions.py`, `chord/task.py`.
+- 28 experiments cover all legacy scripts; `legacy:` names in the YAML still resolve. They were checked step for step against the previous config-driven version.
 - Geometry: `stimulus/geometry.py`. Scene tessellation: `stimulus/scene.py`.
-- All legacy paradigms exist as config-only experiments; the mapping and deliberate differences are in [experiments/README.md](experiments/README.md).
 
 **Calibration**
 

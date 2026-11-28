@@ -1,0 +1,3 @@
+# Black projector for 10 min; tracking and recording only.
+legacy: darkness_no_stimulus
+experiment: {n_targets: 5, duration_s: 600}

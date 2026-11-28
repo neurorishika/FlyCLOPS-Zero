@@ -1,0 +1,13 @@
+# 2 min black burn-in, red ring on black (10 min), then surround mode (10 min).
+legacy: trail_alternation_surround_noblueback
+experiment:
+  n_targets: 5
+  burn_in_s: 120
+  burn_in_background: [0, 0, 0]
+  trail_s: 600
+  surround_s: 600
+  radius: 50
+  width: 5
+  surround_radius: 10
+  background: [0, 0, 0]
+  trail_color: [1, 0, 0]

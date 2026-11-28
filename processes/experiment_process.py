@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import importlib.util
-import inspect
 import json
 import os
-import sys
 import time
 from typing import Dict, List
 
 from flyclopszero.core.bus import LatestPublisher, LatestSubscriber, StreamSender
 from flyclopszero.core.runtime import ProcessContext, RateLimiter, StageStats, init_stage, now_ns
 from flyclopszero.experiments.base import Experiment, ExperimentContext, Fly
+from flyclopszero.experiments.registry import load_experiment_class  # noqa: F401  (re-exported)
 from flyclopszero.stimulus.scene import Scene
 
 NAME = "experiment"
@@ -33,21 +31,6 @@ _FIELD_MAP = {
     "future_x_mm": "future_x",
     "future_y_mm": "future_y",
 }
-
-
-def load_experiment_class(experiment_dir: str):
-    path = os.path.join(experiment_dir, "experiment.py")
-    spec = importlib.util.spec_from_file_location("user_experiment", path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["user_experiment"] = mod
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    classes = [
-        c for _, c in inspect.getmembers(mod, inspect.isclass)
-        if issubclass(c, Experiment) and c is not Experiment and c.__module__ == mod.__name__
-    ]
-    if len(classes) != 1:
-        raise RuntimeError(f"{path} must define exactly one Experiment subclass, found {[c.__name__ for c in classes]}")
-    return classes[0]
 
 
 def main(ctx: ProcessContext) -> None:
@@ -75,8 +58,10 @@ def main(ctx: ProcessContext) -> None:
         seed=int(ecfg.get("seed", int(time.time()))),
         session_dir=ctx.session_dir,
         log_event=log_event,
+        metadata=dict(cfg.get("_metadata") or {}),
+        order_history=[list(o) for o in (cfg.get("_balance") or {}).get("history", [])],
     )
-    cls = load_experiment_class(cfg["_experiment_dir"])
+    cls = load_experiment_class(cfg["_experiment_id"])
     exp: Experiment = cls(ectx)
     exp.setup()
     fit = ecfg.get("fit_duration_s")
@@ -87,7 +72,9 @@ def main(ctx: ProcessContext) -> None:
         k = float(fit) / exp.schedule.total
         exp.schedule = Schedule([(s.name, s.duration * k, s.params) for s in exp.schedule.segments])
         log.warning("schedule compressed x%.4f to %.1f s (fit_duration_s)", k, exp.schedule.total)
-    meta = {"class": cls.__name__, "seed": ectx.seed}
+    meta = {"experiment": cfg["_experiment_id"], "class": cls.__name__, "loop": cls.LOOP, "seed": ectx.seed}
+    if ectx.chosen_order is not None:
+        meta["order"] = ectx.chosen_order
     if exp.schedule is not None:
         meta["schedule"] = exp.schedule.describe()
         meta["duration_s"] = exp.schedule.total
@@ -105,6 +92,9 @@ def main(ctx: ProcessContext) -> None:
     seq = 0
     stats = StageStats(log, NAME)
     status_lim = RateLimiter(1.0)
+    result = {"reason": "stopped", "t_end_s": None, "schedule_total_s": exp.schedule.total if exp.schedule is not None else None}
+    t = 0.0
+    prog = ctx.progress  # shared [t, n_detected, started] for the supervisor / run console
     ctx.set_ready(NAME)
     try:
         while not ctx.stop.is_set():
@@ -124,6 +114,8 @@ def main(ctx: ProcessContext) -> None:
                     log.info("experiment clock started")
                     log_event("experiment_started", frame_id=last_msg["frame_id"] if last_msg else -1)
                 else:
+                    if prog is not None and last_msg is not None:
+                        prog[1] = last_msg["n_detected"]
                     scene_pub.send({"seq": seq, "frame_id": -1, "t_logic_ns": t_now, "started": False, "verts": Scene().pack()})
                     seq += 1
                     if status_lim.ok():
@@ -131,6 +123,11 @@ def main(ctx: ProcessContext) -> None:
                         ctx.set_status(NAME, f"waiting for tracking ({nd}/{ectx.n_targets} detected)")
                     continue
             t = (t_now - t0_ns) / 1e9
+            if prog is not None:
+                prog[0] = t
+                prog[2] = 1.0
+                if fresh:
+                    prog[1] = last_msg["n_detected"]
             if fresh:
                 for e in last_msg["flies"]:
                     fly = flies.get(e["id"])
@@ -170,14 +167,25 @@ def main(ctx: ProcessContext) -> None:
                 log.info(st)
             stats.maybe_log(seq=seq)
             if exp.is_finished(t) or (max_duration is not None and t >= float(max_duration)):
-                log.info("experiment finished at t=%.2fs", t)
-                log_event("experiment_finished", t=t)
+                result["reason"] = "schedule_complete" if exp.is_finished(t) else "max_duration"
+                log.info("experiment finished at t=%.2fs (%s)", t, result["reason"])
+                log_event("experiment_finished", t=t, reason=result["reason"])
                 ctx.stop.set()
-    except Exception:
+    except Exception as e:
+        result["reason"] = "error"
+        result["error"] = repr(e)
         log.exception("experiment stage failed")
         ctx.stop.set()
         raise
     finally:
+        # The supervisor reads this to decide whether the run completed (metadata.json).
+        result["t_end_s"] = t if t0_ns is not None else None
+        result["started"] = t0_ns is not None
+        try:
+            with open(os.path.join(ctx.session_dir, "experiment_result.json"), "w") as f:
+                json.dump(result, f, indent=2)
+        except Exception:
+            log.exception("could not write experiment_result.json")
         try:
             exp.teardown()
         except Exception:

@@ -1,0 +1,13 @@
+# 15 min blue (no ring) / 30 min magenta ring r 42.5 mm on blue / 15 min blue.
+legacy: open_loop_trail_blueback
+experiment:
+  n_targets: 5
+  pre_s: 900
+  pre_background: [0, 0, 1]
+  stim_s: 1800
+  post_s: 900
+  post_background: [0, 0, 1]
+  radius: 42.5
+  width: 5
+  background: [0, 0, 1]
+  trail_color: [1, 0, 1]

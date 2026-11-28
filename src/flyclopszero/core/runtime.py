@@ -37,6 +37,9 @@ class ProcessContext:
     rings: Dict[str, Any] = field(default_factory=dict)  # name -> RingSpec
     logger_stop: Any = None  # multiprocessing.Event: set by the supervisor after all producers exit
     status: Dict[str, Any] = field(default_factory=dict)  # name -> multiprocessing.Array('c')
+    #: multiprocessing.Array('d', 3): experiment clock (s), flies detected, clock started (0/1).
+    #: Written by the experiment stage, read by the supervisor / run console.
+    progress: Any = None
 
     # ---------------------------------------------------------------- helpers
     def beat(self, name: str) -> None:

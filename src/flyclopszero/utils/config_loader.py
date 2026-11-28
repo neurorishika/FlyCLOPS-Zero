@@ -1,4 +1,4 @@
-"""Config loading: root ``config.yaml`` (rig) deep-merged with ``experiments/<name>/config.yaml``."""
+"""Config loading: root ``config.yaml`` (rig) deep-merged with ``experiments/<family>/<name>/config.yaml``."""
 
 from __future__ import annotations
 
@@ -18,14 +18,26 @@ def deep_merge(override: Dict, base: Dict) -> Dict:
     return base
 
 
-def load_config(experiment_name: str, root: str = ".") -> Dict[str, Any]:
-    base_path = os.path.join(root, "config.yaml")
-    exp_path = os.path.join(root, "experiments", experiment_name, "config.yaml")
-    with open(base_path) as f:
+def load_rig_config(root: str = ".") -> Dict[str, Any]:
+    """Only the root ``config.yaml`` (rig, data_dir, metadata defaults)."""
+    with open(os.path.join(root, "config.yaml")) as f:
         cfg = yaml.safe_load(f) or {}
-    if os.path.exists(exp_path):
-        with open(exp_path) as f:
-            deep_merge(yaml.safe_load(f) or {}, cfg)
+    cfg.setdefault("experiment", {})
+    return cfg
+
+
+def load_config(experiment_name: str, root: str = ".") -> Dict[str, Any]:
+    """Root config deep-merged with the experiment's config. ``experiment_name`` is an
+    experiment id (``trail/closed_loop_trail_blueback``) or a unique leaf name."""
+    from ..experiments.registry import paths, resolve
+
+    exp_id = resolve(experiment_name, os.path.abspath(root))
+    _, exp_path = paths(exp_id, os.path.abspath(root))
+    cfg = load_rig_config(root)
+    with open(exp_path) as f:
+        exp_cfg = yaml.safe_load(f) or {}
+    exp_cfg.pop("legacy", None)
+    deep_merge(exp_cfg, cfg)
     cfg.setdefault("experiment", {})
     return cfg
 

@@ -1,0 +1,11 @@
+# Red 5 mm ring (r 50 mm) on black. Set n_targets: 0 to wait for an empty arena (control).
+legacy: closed_loop_trail_noblueback
+experiment:
+  n_targets: 5
+  burn_in_s: 60
+  burn_in_background: [0, 0, 0]
+  stim_s: 900
+  radius: 50
+  width: 5
+  background: [0, 0, 0]
+  trail_color: [1, 0, 0]

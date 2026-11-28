@@ -1,0 +1,13 @@
+# One vertical magenta strip on blue for 10 min after 60 s black burn-in. NOTE legacy stroked
+# a 5 mm rectangle with a 5 mm line, so flies saw a ~10 mm band (detector used 5 mm); the
+# width here is the visible 10 mm.
+legacy: closed_loop_trail_strip_blueback
+experiment:
+  n_targets: 5
+  burn_in_s: 60
+  burn_in_background: [0, 0, 0]
+  strip_s: 600
+  strips:
+  - {name: strip, width: 10}
+  color: [1, 0, 1]
+  background: [0, 0, 1]

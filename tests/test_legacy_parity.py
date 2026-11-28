@@ -4,9 +4,13 @@ import os
 
 import pytest
 
-from flyclopszero.analysis.legacy_parity import run
+import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, ROOT)
+
+from experiments.trail.legacy_parity import run  # noqa: E402
+
 CAL = os.path.join(ROOT, "calibrations", "legacy_20260204.h5")
 SESSIONS = {
     "trail_lasso": "/home/rutalab/chidera/20260204/Orco_Gal4_CsChr_s24_blueback_2026-02-04_10-40",
@@ -32,8 +36,6 @@ STRIP = "/home/rutalab/chidera/052826/OrcoGal4UASChrGMRhid_strip_surround_alt_20
 
 
 def test_legacy_strip_surround_replay():
-    import sys
-
     import h5py
     import numpy as np
 
@@ -43,8 +45,7 @@ def test_legacy_strip_surround_replay():
 
     if not (os.path.exists(os.path.join(STRIP, "data.h5")) and os.path.exists(CAL)):
         pytest.skip("legacy strip session not available")
-    sys.path.insert(0, ROOT)
-    from processes.experiment_process import load_experiment_class
+    from flyclopszero.experiments.registry import load_experiment_class
 
     cal = load_calibration(CAL)
     c, mm = cal.arena_center_px, cal.mm_per_px
@@ -53,14 +54,14 @@ def test_legacy_strip_surround_replay():
     os.chdir(ROOT)
     cfg = load_config("strip_alternation_surround_noblueback")
     os.chdir(cwd)
-    exp = load_experiment_class(os.path.join(ROOT, "experiments", "strip"))(ExperimentContext(cfg["experiment"], cfg, 75.0, 3, 0, "/tmp", lambda ev, **k: None))
+    exp = load_experiment_class("strip/strip_surround_alternation")(ExperimentContext(cfg["experiment"], cfg, 75.0, 3, 0, "/tmp", lambda ev, **k: None))
     exp.setup()
     n = ok = 0
     for i in range(0, len(d), 25):
         cond = {0: "burn_in", 1: "strip", 2: "surround"}.get(int(d["stimulus_mode"][i, 0]))
         if cond is None:
             continue
-        seg = [s for s in exp.schedule.segments if s.params["condition"] == cond][0]
+        seg = [s for s in exp.schedule.segments if s.name == cond][0]
         flies = [Fly(id=k, x=(d[i, k]["position_x"] - c[0]) * mm, y=(d[i, k]["position_y"] - c[1]) * mm, detected=True) for k in range(d.shape[1])]
         exp.update(seg.start + 1.0, flies)
         for k, f in enumerate(flies):

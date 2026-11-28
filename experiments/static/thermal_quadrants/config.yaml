@@ -1,0 +1,10 @@
+# Four static coloured quadrants (defaults TR blue, TL red, BL magenta, BR black).
+legacy: thermal_quadrants
+experiment:
+  n_targets: 1
+  duration_s: 3600
+  colors:
+    top_right: [0, 0, 1]
+    top_left: [1, 0, 0]
+    bottom_left: [1, 0, 1]
+    bottom_right: [0, 0, 0]

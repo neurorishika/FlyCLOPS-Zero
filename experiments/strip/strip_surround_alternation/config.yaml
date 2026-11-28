@@ -1,0 +1,10 @@
+# 10 min burn-in, then a horizontal 20 mm red strip and strip-surround (5 mm disk), 10 min each.
+legacy: strip_alternation_surround_noblueback
+experiment:
+  n_targets: 5
+  burn_in_s: 600
+  condition_s: 600
+  width: 20
+  surround_radius: 5
+  color: [1, 0, 0]
+  background: [0, 0, 0]

@@ -1,0 +1,12 @@
+# Invisible ring (r 50 mm, 5 mm) + invisible lassos; 10 mm disk around each fly, magenta on blue.
+legacy: closed_loop_trail_surround
+experiment:
+  n_targets: 5
+  burn_in_s: 60
+  burn_in_background: [0, 0, 0]
+  stim_s: 900
+  radius: 50
+  width: 5
+  surround_radius: 10
+  background: [0, 0, 1]
+  trail_color: [1, 0, 1]

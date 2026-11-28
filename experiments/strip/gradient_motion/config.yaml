@@ -1,0 +1,11 @@
+# 60 s blank, 10 min gradient (20 mm) and 10 min outward grating (5/5 mm, 15 mm/s), counterbalanced; n=3.
+legacy: gradient_motion
+experiment:
+  n_targets: 3
+  burn_in_s: 60
+  condition_s: 600
+  width: 20
+  gradient_width: 20
+  grating: {bar_width: 5, gap_width: 5, speed: 15, direction: outward}
+  color: [1, 0, 0]
+  background: [0, 0, 0]

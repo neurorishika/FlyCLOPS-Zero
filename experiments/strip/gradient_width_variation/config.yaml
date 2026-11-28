@@ -1,0 +1,10 @@
+# Dark + five gradient ramp widths (0.25-4x of the 20/20 mm profile), 5 min each, Williams-balanced.
+legacy: gradient_width_variation
+experiment:
+  n_targets: 5
+  condition_s: 300
+  width: 20
+  gradient_width: 20
+  multipliers: [0.25, 0.5, 1, 2, 4]
+  color: [1, 0, 0]
+  background: [0, 0, 0]

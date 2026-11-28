@@ -1,0 +1,13 @@
+# Red-on-black 3 mm ring, then magenta-on-blue 5 mm ring, 600 s each (x1); 60 s black pre/post.
+legacy: closed_loop_trail_alternation_nolasso
+experiment:
+  n_targets: 5
+  pre_s: 60
+  post_s: 60
+  blank_background: [0, 0, 0]
+  block_s: 600
+  n_repeats: 1
+  blocks:
+  - {name: noblueback, background: [0, 0, 0], trail_color: [1, 0, 0], width: 3}
+  - {name: blueback, background: [0, 0, 1], trail_color: [1, 0, 1], width: 5}
+  radius: 50
