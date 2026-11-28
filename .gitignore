@@ -20,3 +20,6 @@ env/
 
 # anything in data folders
 data/**
+# calibration wizard logs
+calibrations/logs/
+calibrations/verification/*_sim.json

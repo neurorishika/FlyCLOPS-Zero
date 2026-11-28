@@ -1,0 +1,270 @@
+# FlyCLOPS-Zero
+
+Closed-loop projection rig for *Drosophila* behaviour. The setup:
+- A Basler camera (IR backlight) tracks flies in a 75 mm-radius arena.
+- An experiment decides what to draw, in arena millimetres.
+- A projector (1280x800 at 59.81 Hz) shows the stimulus, warped through a camera↔projector calibration.
+
+This repo replaces the legacy rig code at `/mnt/sda1/Rishika/FlyProjection`. That repo is **read-only reference** and is still used for production until the switch. Its full description is in [docs/legacy-flyprojection.md](docs/legacy-flyprojection.md).
+
+Goal: full feature parity with legacy, but faster, reliable, measured and maintainable. Until a better calibration pipeline exists, calibration uses the **legacy methodology**.
+
+## Running
+
+Use the conda env `flyclops-zero` (Python 3.9, `~/mambaforge/envs/flyclops-zero/bin/python`). The package is installed editable from `src/`. Scripts `chdir` to the repo root themselves.
+
+```bash
+python scripts/run_experiment.py closed_loop_trail_blueback --name OrcoCsChr_s24 --n-targets 5
+python scripts/run_experiment.py <exp> --prompt                   # legacy-style name / n_flies / confirm prompts
+python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware
+python scripts/run_experiment.py <exp> --replay path/to/camera.mp4 --preview         # replay recorded video
+python scripts/run_experiment.py <exp> --set experiment.segments[0].duration_s=960    # any config override
+python scripts/view_live.py                    # live tracking view of the running session
+python scripts/run_focus.py                    # projector grid + camera sharpness score
+python scripts/calibrate.py                    # calibration wizard (GUI): geometry + verification + uniformity
+python scripts/calibrate.py --simulate         # rehearse the wizard on a simulated rig
+python scripts/calibrate.py --verify           # check the active calibration is still valid (report JSON)
+python scripts/run_calibration.py              # older CLI calibration (legacy prompts/clicks)
+python scripts/run_experiment.py <exp> --fit-duration 30   # compress a whole schedule (hardware checks)
+python scripts/import_legacy_calibration.py <rig_config.json> calibrations/<name>.h5
+python scripts/check_arena.py                  # physical arena edge vs active calibration (mm offset)
+python -m flyclopszero.analysis.legacy_parity <legacy_session_dir>   # replay a legacy session through our paradigms
+python -m pytest -q tests                      # hardware-free tests incl. GUI autotest + legacy replays (~40 s)
+```
+
+**Sessions** are written to `data/<YYYYmmdd_HHMMSS>_<experiment>[_<name>]/`:
+
+| file | contents |
+|---|---|
+| `data.h5` | all tables (below) |
+| `camera.mp4` | full-res NVENC, every frame |
+| `stimulus.mp4` | 512² camera-space stimulus at the display rate |
+| `data_legacy.h5` | legacy layout, for `observer.ipynb` |
+| `overlay_x20.mp4` | camera + stimulus overlay at 20× speed |
+| `session.json` | config snapshot, git commit, calibration hash, wall-clock anchor |
+| `summary.json` | latency and drop statistics |
+| `experiment_setup.json` | experiment setup |
+| `experiment_source/` | copy of the experiment code |
+| `logs/<stage>.log` | per-stage logs |
+
+`data.h5` tables:
+- `tracking`: per fly per frame, px and mm
+- `tracker_frames`
+- `experiment`: per fly per update
+- `experiment_frames`: segment, parameters
+- `render`: every flip, with the full timestamp chain
+- `video_camera`, `video_stimulus`: video index → frame id and timestamps
+- `events`
+
+## Architecture
+
+`scripts/run_experiment.py` is the supervisor. It:
+- spawns one process per stage;
+- coordinates them with multiprocessing Events (ready barrier, stop, logger drain) and heartbeats;
+- switches the IR backlight (Kasa plug) and LED panel;
+- shuts down in order;
+- prints a latency/drop summary.
+
+```
+camera ──shm ring (every frame)──► tracker ──ZMQ latest──► experiment ──ZMQ latest (scene)──► renderer ──► projector
+   │                                  │ rows                    │ rows                            │ rows, 512² thumbnails (shm ring)
+   └──► recorder_camera (every frame, NVENC)          logger (PUSH/PULL → data.h5)   recorder_stimulus ◄┘
+```
+
+Frames go through `core/shm.py` and small messages through `core/bus.py`.
+
+**Frames: `core/shm.py`, `FrameRing`**
+- A fixed-size shared-memory ring (default 128 × 4 MB). Each slot has a seqlock carrying `frame_id`, `t_cam_ns` and `t_host_ns`.
+- `LatestReader` (control path) always takes the newest frame and counts the frames it skips.
+- `SequentialReader` (recorders) takes every frame and counts any lost to overwrite.
+- Memory is bounded by construction. This is what fixed the old "memory overflow".
+
+**Messages: `core/bus.py`**
+- *Latest* channels are PUB/SUB with `CONFLATE`. Every sockopt is set **before** connect, and messages are **single-part** (CONFLATE breaks multipart messages; this was tested).
+- *Stream* channels are PUSH/PULL and carry log rows; the sender never blocks.
+
+**Stages** (`processes/`)
+- **`camera_process`**
+  - `camera/basler.py`: `GrabStrategy_OneByOne` with a zero-copy context manager (pypylon ≥2). Keeps the device timestamp and BlockID, and counts gaps.
+  - Also `camera/replay.py` and `camera/synthetic.py`.
+- **`tracker_process`** (`behavior/tracker.py`)
+  - Detection is the legacy algorithm: uint8 running-max background, threshold, open/close, contours, `fitEllipse`.
+  - Restricted to the arena ROI and mask; 4–5 ms per 2048² frame.
+  - A Kalman filter per fly with a white-noise-acceleration model and real dt (camera clock), plus Hungarian assignment.
+  - Head/tail are resolved from motion. Misses are flagged rather than given stale values.
+  - Outputs: `x/y_px`, `x/y_mm`, speeds in px/s and mm/s, `future_*`.
+- **`experiment_process`**
+  - Loads `experiments/<name>/experiment.py`, or the code named by `experiment.base`, and calls `update(t, flies) -> Scene`.
+  - Runs on every tracking result, with a ≥60 Hz fallback timer, so the stimulus never freezes.
+  - The clock starts when tracking initialises. With `n_targets: 0` it waits for an empty arena.
+- **`renderer_process`** (`projection/gl_renderer.py`, moderngl)
+  1. Scene triangles are drawn into an MSAA camera-space canvas.
+  2. A full-screen shader samples the canvas through the `proj_to_cam` map texture, applying the arena mask and gain.
+  3. A 512² thumbnail is written to the stimulus ring.
+  - Late-latching (`display.late_latch_ms`), vsync, and `__GL_SYNC_DISPLAY_DEVICE=DP-1`.
+  - `display.preview` puts a window on the operator screen; `display.headless` renders offscreen.
+- **`recorder_process`**
+  - Raw frames are piped to ffmpeg `h264_nvenc` (constqp).
+  - ffmpeg starts on the first frame, with the device-reported fps.
+- **`logger_process`**
+  - `core/tables.py` provides the HDF5 tables: dtype inferred from the first row, buffered writes, flush every 1 s.
+
+**Experiments**
+- Base API: `experiments/base.py` (`Experiment`, `Fly`, `Schedule`, `ExperimentContext`), plus `experiments/ordering.py` for counterbalanced and Williams orders.
+- Paradigms: `stimulus/paradigms.py` (`TrailTask` with the lasso ODE in numba, chord, expanding rings, strip/gradient/grating).
+- Geometry: `stimulus/geometry.py`. Scene tessellation: `stimulus/scene.py`.
+- All legacy paradigms exist as config-only experiments; the mapping and deliberate differences are in [experiments/README.md](experiments/README.md).
+
+**Calibration**
+
+Rig filters are turned by hand:
+
+| device | filter positions |
+|---|---|
+| camera | none / **polariser** / **IR** |
+| projector | none / **polariser** / **red** |
+
+- **Calibration:** both on polariser. Rotate them until there is no glare (no saturated hotspot). The camera must see the projected light.
+- **Experiments:** camera on IR. Projector on red (red-only stimulation) or none.
+
+Tools:
+- **`scripts/calibrate.py`**: the GUI wizard (PySide2). Each session writes a log to `calibrations/logs/`.
+  - **Camera setup** (IR backlight and camera IR filter):
+    1. setup
+    2. camera position & ROI: full-sensor live view, physical arena edge, offset in mm and arrows; "Set ROI on arena" picks a 2048² ROI. The sensor is 2472×2064, so only ±8 px of vertical freedom.
+    3. camera focus: click a fly-sized object; zoomed inset and sharpness meter
+  - **Projector steps** (polarisers on camera and projector, backlight off):
+    4. filters & glare
+    5. projector focus: grid sharpness through the camera
+    6. projector arena
+    7. camera arena: defaults to the physical edge from step 2
+    8. registration
+    9. maps & verification
+    10. uniformity
+  - **Finishing:**
+    11. save/activate: writes `rig.calibration` **and the camera ROI** into config.yaml
+    12. back to experiment mode
+- **`scripts/calibrate.py --verify [--calibration F]`**: verification mode. It checks the active calibration against the rig as it is now and writes `calibrations/verification/verify_<ts>.json`. The four checks:
+  1. ROI matches;
+  2. physical arena within 1 mm;
+  3. projection RMS ≤ 0.3 mm and max ≤ 0.6 mm;
+  4. corrected uniformity CV ≤ 3 %.
+- **Exposures (two, as in legacy):**
+  - **experiment**: estimated on the camera-position page, with the IR backlight on, to bring the arena to `camera.ir_target_level`. It is capped at `camera.max_exposure_us` to keep ~108 fps, used for position, ROI, camera focus and the finish page, and written to `camera.exposure_us` on activate.
+  - **calibration**: a bright projected white field (median ~180) snapped to a **whole number of projector frames** (16.72 ms at 59.81 Hz), so projector/camera beat flicker cancels. It is used for every projector measurement and never for experiments.
+  - **uniformity**: an exposure sweep (`uniformity.FieldCapture`). Each field gets the longest whole-frame exposure (1–8 frames) that keeps the arena p99.9 ≤ 225, with a dark frame per exposure; results are normalised by exposure time.
+- **Specular glare in uniformity:** a mirror reflection of the projector lens, seen only by the camera (bottom-centre of projector space on this rig; strongest in green/blue).
+  - `uniformity.reject_glare` finds compact spots above the 12 mm trend on the lightly smoothed profile, fills them from the trend with a soft edge, and only then smooths. Otherwise the halo leaves a ring.
+  - Every projector measurement forces the IR backlight off (`projector_mode`). `RealRig.set_backlight` caches the plug state.
+- **Focus meters** show a rolling median (projector: ~1 s) and a flicker/steadiness readout.
+- **Radial grid check** (`radial_grid_check`; legacy `tester.py`, now measured):
+  - It projects rings every 5 mm out to the boundary and spokes every 30° through the maps, and overlays them on the IR arena.
+  - It measures ring radial errors along rays every 2° and spoke tangential errors, about 2000 samples. The outer ring gives the projected-vs-physical boundary mismatch.
+  - Pass: RMS ≤ 0.3 mm and p95 ≤ 0.5 mm.
+  - It is on the maps page and in `--verify`.
+- **Two arena circles** (the operator confirmed this on 2026-11-27). The arena is machined acrylic with a sprayed, non-diffuse coating that is a little smaller than the machined edge.
+  - **Machined rim:** marked with the operator's marker lines, which are visible **with the projector lit and the backlight off**. It **is** `arena_radius_mm` (the typed diameter), and it sets the scale, the centre and the tracking area. It is stored as `arena_center_px` / `arena_radius_px`.
+  - **Coating edge:** identical to the IR-backlight edge. The projection is calibrated only on it, so stimuli are clipped to it: the renderer mask uses `Calibration.mask_*`. The in-run, `check_arena.py` and `--verify` arena checks compare the IR edge against it. It is stored as `coating_center_px` / `coating_radius_px`; older files without it fall back to the arena circle.
+  - **Both are measured at every calibration** in step 7, "Arena edges":
+    - `ir_coating_edge` takes the max of frames under IR, the same as the runtime check.
+    - The operator clicks each marker (a few marks at irregular angles) on an **unwrapped view of the whole rim** (`rim_mosaic`: 4 strips of 90°, radius ×2.5) of a projector-lit image (`capture_rim_image`). `set_machined_edge` fits the circle: ≥ 4 points, largest angular gap ≤ 200°.
+  - Real rig, from the by-eye ring: the coating sits at about 73.7 mm with the rim at 75 mm. Using the IR edge as 75 mm therefore gives a 1.8 % scale error (legacy's clicked circle was r 940, close to the IR edge).
+  - `python scripts/calibrate.py --edges` re-measures both circles for the active calibration and writes `<name>_edges_<ts>.h5` (maps unchanged; `save_edges`).
+- **Automatic projector arena** (`bootstrap_projector_circle`, step 6 "Auto"):
+  - An AprilTag gives a coarse homography, which maps the physical edge from step 2 into projector px. The operator checks the projected ring on the dish rim **by eye**; the manual circle remains as a fallback.
+  - After the maps are built, `adopt_derived_projector_circle` re-derives it through the chosen map (only if that map passed verification).
+  - With an auto circle the legacy 18 markers use 0.92 × radius, so the outer ring stays on the dish.
+- **Dense registration** (`run_dense_dots` + `fit_dense`, the `dense` map):
+  - About 650 dots every 5 mm out to 2.5 mm from the edge, each measured. Legacy measured 18 and interpolated 198 along ellipses.
+  - Detection grows outward with a thin-plate-spline correction of the H_refined prediction.
+  - The map is a thin-plate spline residual over H_refined, with smoothing chosen by 5-fold cross-validation; the held-out error is reported.
+  - The legacy `distortion` and `homography` maps are still built, and the chessboard picks the best.
+  - Simulated rig, error vs true geometry: dense 0.016 mm RMS / 0.024 mm at the outer 10 %; legacy distortion 0.37 / 0.48 mm. Radial check 0.034 mm vs 0.256 mm.
+- **ROI guard:** leaving step 2 restores the chosen ROI. Geometry steps and save refuse to run if the camera is not on it. (Real run 2026-11-27: going Back to step 2 had silently left the camera on the full sensor.)
+- **Testing:** `--simulate` rehearses on a synthetic rig, and `--autotest DIR` drives every page offscreen with screenshots. Both the calibrate and verify autotests run in pytest.
+- The engine is UI-independent: `calibration/procedure.py` (`CalibrationEngine`), plus `calibration/rig.py` (`RealRig` with a background grab thread and fresh averaged captures; `SimulatedRig` with ground truth, glare, off-axis fall-off and gamma).
+- `scripts/run_calibration.py`: the older CLI with legacy prompts and clicks.
+
+**Illumination uniformity** (`calibration/uniformity.py`):
+- The off-axis projector lights one side of the arena more.
+- **Measurement:** the wizard measures full fields per channel at 25/50/75/100 %, many frames each, dark-subtracted. It resamples them into projector pixels and low-passes them (3 mm, so surface texture isn't "corrected"). From that it fits the gamma per channel and builds a flat-field attenuation map (target = 2nd percentile).
+- **Storage:** saved in the calibration file as `flatfield` + `flatfield_gamma`.
+- **Rendering:** the renderer shader applies `(c^γ · ff)^(1/γ)`; `display.flatfield: false` disables it.
+- **Verification:** before/after CV is re-measured.
+- **Caveat:** camera vignetting is included in the measurement; check the result with a photometer.
+
+- `calibration/model.py`: the `Calibration` object.
+  - px ↔ mm (origin at the arena centre, axes parallel to the camera).
+  - `proj_to_cam` is a single composite backward map (projector px → camera px, −1 = invalid).
+  - `check_camera_roi` refuses a camera ROI that doesn't match the calibration.
+- `calibration/legacy_method.py`: the legacy algorithm, validated to reproduce the stored legacy results to <0.01 px.
+- `scripts/run_calibration.py`: the interactive procedure, plus the new numeric verification. It projects a chessboard *through* each candidate map and reports the RMS error in mm, then picks the better method.
+- **The camera's IR filter must be switched OFF for calibration**, and back ON afterwards. The script prompts for this and checks that the projector is visible.
+- **Active calibration: `calibrations/calibration_20261127_193719_ff.h5`** (full real-rig wizard run, 2026-11-27 19:37). ROI (256, 8), experiment exposure 9200 µs, map `dense`.
+  - Arena = machined rim from 10 auto-found dots: r 969.1 px (0.0774 mm/px), dot scatter 0.25 mm RMS. Coating edge r 937.6 px = 72.57 mm (stimulus mask, arena check).
+  - Dense: 661/661 dots, held-out error 0.017 mm. Chessboard check: dense 0.11–0.13 mm, homography 0.18, legacy distortion 0.23. Radial grid: dense 0.043–0.057 mm RMS (p95 ≤ 0.11), coating ring −0.08 mm vs IR edge; the other maps 0.09–0.13.
+  - `_ff` = the saved file with its flat-field rebuilt from `uniformity_profile`. The operator had set 0.5 mm smoothing (now min 2 mm), and specular glare had been "corrected" (green/blue dimmed to 0.72–0.75 in one spot). The rebuilt correction is 3 mm, with glare rejected before smoothing and blended softly; min gain red 0.89, green 0.93, blue 0.95. Uniformity before: CV red 3.1 %, green 1.9 %, blue 1.5 % (corrected fields not yet re-measured: run `--verify`).
+- Superseded today: `calibration_20261127_184613[_edge].h5`. Its arena was the coating edge, i.e. 3.3 % scale error.
+- The previous calibration, `calibrations/legacy_20260204.h5`, was imported from the legacy `rig_config.json` (Feb 2026, ROI 268, 12). The old `calibrations/calib.h5` (Sep 2025) is stale; don't use it.
+- Calibration files are `.h5`, so git ignores them (`*.h5`). Never delete them; copies go in `calibrations/history/`.
+
+## Measured performance (real rig, 2026-11-27)
+
+| metric | FlyCLOPS-Zero | before |
+|---|---|---|
+| camera | 108.2 fps, 0 upstream gaps | |
+| tracking | 0 frames skipped, 5.0 ms p50 | |
+| frame available → projector flip | **10.4 ms p50, 16 ms p99** | old FlyCLOPS-Zero: 5–40 s and growing; legacy loop: ~20 fps, ~50 ms |
+| display | 0 missed vblanks | |
+| camera.mp4 | every frame at full resolution, 0 lost | |
+| memory | flat: 10-min soak, 64,914 frames, 0 lost | |
+| all 28 legacy-equivalent experiments on the real rig (`--fit-duration 30`) | exit 0, 0 frames lost, 10.1–10.6 ms p50 / ≤ 22 ms p99, all segments shown | |
+| missed vblanks | ~0.05–0.15 % (≈ 1 per 1–2 min) under background load; 0 on an idle machine | |
+
+True photon latency needs a photodiode, because the camera is IR-filtered and can't see the stimulus. The table adds the projector's own latency on top.
+
+## Legacy parity evidence
+
+- **Recorded legacy sessions** (`/home/rutalab/chidera/...`, Feb–May 2026) replay through the new paradigm code. Details are in `experiments/README.md` and `tests/test_legacy_parity.py`:
+  - lassos reproduced to 0 px (848/848);
+  - one-step in-task and engagement agreement ≥ 99.98 %;
+  - strip/surround logic 100 %.
+- **Tracker on legacy video:** positions within 0.4 px of legacy's; smoothed velocity correlation 0.997.
+- **Legacy calibration math reproduced:** markers < 0.01 px, map median 0.06 px.
+- **Arena check:** every run compares the physical arena edge (from the fly-free background) with the calibration and logs `arena_check` (warning above 1 mm).
+  - **2026-11-27, real rig:** a first check gave 8.3 mm off (full-sensor x = 1189). The camera was then adjusted, and by the wizard session (17:48) and `check_arena.py` (18:4x) the arena was back at x ≈ 1283 (legacy recordings: ≈ 1278).
+  - It is now **1.0 mm** off the Feb calibration, and the ROI (268, 12) contains the whole arena.
+  - Recalibrate with the wizard (proposed ROI 260, 8).
+
+## Conventions and rules
+
+- Never modify `/mnt/sda1/Rishika/FlyProjection`.
+- Hot-path changes must report before/after numbers from `summary.json` (latency percentiles, skipped and lost frames, missed vblanks).
+- Coordinates and units:
+  - experiments work in mm, rad, mm/s and seconds;
+  - tracker outputs are camera px;
+  - only `Calibration` converts between them.
+- Membership tests ("fly on stimulus") are computed from geometry. Never read pixels back from the projector image.
+- Data rules:
+  - never drop frames silently; count them and log them;
+  - every log row carries `frame_id` and monotonic ns timestamps;
+  - wall clock = `session.json:wall_ns_at_monotonic0` + monotonic.
+- Parameters go in YAML. Experiment configs are deep-merged over `config.yaml`, and `--set key.path[i]=value` overrides either.
+- Keep `tests/` hardware-free. The synthetic camera and simulated calibration rig exist for that. Run `pytest` before finishing.
+- Commit only when asked. Work happens on branch `flyclops-v1`.
+
+## Open items
+
+- **Real-rig run of the calibration wizard** (`scripts/calibrate.py`) with the operator: polarisers on both, glare tuning, uniformity on the real projector. Then activate it, and check the flat-field with a photometer.
+- **More calibration automation (secondary goal):**
+  - Done: physical arena edge detection, ROI selection, focus metrics, and the projector circle derived from the camera circle (`projector_circle_from_camera`).
+  - Done since: automatic projector arena, dense dot registration, the measured radial-grid check, and frame-locked exposures. **Not yet run on the real rig.**
+  - Possible next: structured light (Gray code + phase shift) for per-pixel correspondences, if the real-rig radial check shows residual structure.
+- **Background CPU load:** the VS Code unittest-discovery processes (about 60 % CPU each since October) are the likely cause of the residual missed vblanks; kill them on the rig PC.
+- **Photodiode latency test.** Measure true capture→photon latency.
+- **Hardware camera trigger.** Not implemented in either system.
+- **LED panel.** Needs `LEDClient.py` running on flyprojection-server (`ssh -t flyprojection@flyprojection-server "cd ws2812b_controller && sudo python3 LEDClient.py"`). Without it, runs continue with a warning, as legacy did.
+- **Unported legacy pieces:**
+  - `tests/tracking_tests/full_tracker*.py`: experimental trackers.
+  - The Flask/redis web viewer, which was unused; it is replaced by `view_live.py`.
+  - `rdp_client.py`: data transfer, not part of the runtime.
