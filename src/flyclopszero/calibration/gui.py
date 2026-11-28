@@ -820,6 +820,39 @@ class RegistrationPage(Page):
         self.win.view.points = []
 
 
+def stability_plot(rows, w: int = 1400, h: int = 700) -> Optional[np.ndarray]:
+    """Lines vs time (min): held-out RMS, |shift|, scale at rim, rotation at rim, remainder (mm)."""
+    if not rows:
+        return None
+    t = np.array([r["t_s"] for r in rows]) / 60.0
+    series = [("held-out RMS", [r["rms_mm"] for r in rows], (255, 255, 255)),
+              ("|shift|", [np.hypot(r["shift_x_mm"] or 0, r["shift_y_mm"] or 0) for r in rows], (80, 200, 255)),
+              ("scale @rim", [r["scale_at_rim_mm"] or 0 for r in rows], (255, 160, 0)),
+              ("rotation @rim", [r["rotation_at_rim_mm"] or 0 for r in rows], (255, 80, 200)),
+              ("remainder", [r["remainder_mm"] or 0 for r in rows], (120, 255, 120))]
+    allv = np.concatenate([np.asarray(v, float) for _, v, _ in series])
+    lo, hi = min(0.0, float(np.nanmin(allv))), max(0.05, float(np.nanmax(allv)))
+    img = np.full((h, w, 3), 20, np.uint8)
+    L, R, T, B = 90, 30, 30, 60
+
+    def X(x):
+        return int(L + (x - t.min()) / max(t.max() - t.min(), 1e-6) * (w - L - R))
+
+    def Y(y):
+        return int(h - B - (y - lo) / (hi - lo) * (h - T - B))
+
+    for yv in np.linspace(lo, hi, 6):
+        cv2.line(img, (L, Y(yv)), (w - R, Y(yv)), (60, 60, 60), 1)
+        cv2.putText(img, f"{yv:+.3f}", (5, Y(yv) + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
+    cv2.line(img, (L, Y(0)), (w - R, Y(0)), (130, 130, 130), 1)
+    for k, (name, v, col) in enumerate(series):
+        pts = np.c_[[X(x) for x in t], [Y(y) for y in v]].astype(np.int32)
+        cv2.polylines(img, [pts], False, col, 2, cv2.LINE_AA)
+        cv2.putText(img, name, (L + 10 + 230 * k, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2)
+    cv2.putText(img, f"time (min) {t.min():.1f} .. {t.max():.1f}; values in mm", (L, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1)
+    return img
+
+
 class VerifyPage(Page):
     title = "Maps & verification"
     instructions = (
@@ -846,6 +879,46 @@ class VerifyPage(Page):
         self.body.addLayout(row)
         self.legacy = QtWidgets.QCheckBox("also build legacy maps (comparison only; not saved as the calibration)")
         self.body.addWidget(self.legacy)
+        st = QtWidgets.QHBoxLayout()
+        st.addWidget(QtWidgets.QLabel("Stability test"))
+        self.st_min = QtWidgets.QSpinBox()
+        self.st_min.setRange(1, 240)
+        self.st_min.setValue(20)
+        self.st_min.setSuffix(" min")
+        st.addWidget(self.st_min)
+        self.st_load = QtWidgets.QComboBox()
+        self.st_load.addItems(["white between checks", "dark between checks"])
+        st.addWidget(self.st_load)
+        b1 = QtWidgets.QPushButton("Start")
+        b1.clicked.connect(self.stability)
+        b2 = QtWidgets.QPushButton("Stop")
+        b2.clicked.connect(lambda: setattr(self, "_stop", True))
+        st.addWidget(b1)
+        st.addWidget(b2)
+        self.body.addLayout(st)
+        self.label("<i>Stability test: keeps this map fixed and re-measures the held-out lattice every 30 s; the plot "
+                   "splits the error into shift / scale / rotation (projector drift: heat, focus) and remainder. "
+                   "Log: calibrations/logs/stability_*.csv</i>")
+        self._stop = False
+
+    def stability(self):
+        if "dense" not in self.E.maps and not self.E.maps:
+            self.win.log("build the map first")
+            return
+        self._stop = False
+        load = "white" if self.st_load.currentIndex() == 0 else "dark"
+        dur = 60.0 * self.st_min.value()
+
+        def prog(label, frac):
+            self.win.progress_signal.emit(int(frac * 100))
+
+        def done(rows):
+            img = stability_plot(rows)
+            if img is not None:
+                self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
+                self.win.view.caption = "stability: held-out error vs time with a fixed map"
+
+        self.win.run(lambda: self.E.stability_test(dur, 30.0, load, stop=lambda: self._stop, progress=prog), done)
 
     def run_(self):
         def work():

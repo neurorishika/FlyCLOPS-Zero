@@ -1327,7 +1327,21 @@ class CalibrationEngine:
                 bands[f"{lo}-{lo + 10}"] = round(float(np.sqrt(np.mean(en[sel] ** 2))), 4)
         worst = int(np.argmax(en))
         wv = (tg[ok][worst] - cc_) * mmpp
+        # what kind of error is it? similarity fit (shift, scale, rotation) about the arena centre
+        # + what is left: drift of the projector (heat, focus) shows up as scale/rotation/shift,
+        # a bad map as a large remainder
+        P = (tg[ok] - cc_) * mmpp
+        A = np.zeros((2 * len(P), 4))
+        A[0::2] = np.c_[np.ones(len(P)), np.zeros(len(P)), P[:, 0], -P[:, 1]]
+        A[1::2] = np.c_[np.zeros(len(P)), np.ones(len(P)), P[:, 1], P[:, 0]]
+        sol, *_ = np.linalg.lstsq(A, e.reshape(-1), rcond=None)
+        resid = (e.reshape(-1) - A @ sol).reshape(-1, 2)
+        decomposition = {"shift_mm": [round(float(sol[0]), 4), round(float(sol[1]), 4)], "scale_ppm": round(float(sol[2]) * 1e6, 1),
+                         "rotation_mrad": round(float(sol[3]) * 1e3, 3),
+                         "scale_at_rim_mm": round(float(sol[2]) * 72, 4), "rotation_at_rim_mm": round(float(sol[3]) * 72, 4),
+                         "residual_rms_mm": round(float(np.sqrt(np.mean(np.sum(resid**2, 1)))), 4)}
         out = {"method": m, "n": int(ok.sum()), "n_targets": int(len(tg)), "n_missing": int((~ok).sum()), "rms_mm": float(np.sqrt(np.mean(en**2))),
+               "decomposition": decomposition,
                "worst_at_mm": [round(float(wv[0]), 1), round(float(wv[1]), 1)],
                "p95_mm": float(np.percentile(en, 95)), "max_mm": float(en.max()), "mean_vector_mm": np.round(e.mean(0), 4).tolist(),
                "outer_radius_mm": float(rr.max()), "rms_by_radius_mm": bands}
@@ -1341,11 +1355,59 @@ class CalibrationEngine:
                            and out["n_missing"] + out["n_over_max"] <= max(1, int(0.01 * len(tg))))
         out["message"] = (f"held-out lattice: RMS {out['rms_mm']:.3f} mm, p95 {out['p95_mm']:.3f}, max {out['max_mm']:.3f} mm at "
                           f"({out['worst_at_mm'][0]:+.1f}, {out['worst_at_mm'][1]:+.1f}) mm ({out['n']}/{len(tg)} dots, {out['n_missing']} missing, "
-                          f"out to {out['outer_radius_mm']:.1f} mm; mean shift {out['mean_vector_mm']} mm)")
+                          f"out to {out['outer_radius_mm']:.1f} mm); of which shift {decomposition['shift_mm']} mm, scale "
+                          f"{decomposition['scale_at_rim_mm']:+.3f} mm at the rim, rotation {decomposition['rotation_at_rim_mm']:+.3f} mm at the rim, "
+                          f"remainder {decomposition['residual_rms_mm']:.3f} mm")
         self.heldout_detail = (tg[ok], found[ok], lit)
         self.verification[f"heldout_{m}"] = {k: v for k, v in out.items() if k != "rms_by_radius_mm"}
         self.log(out["message"])
         return out
+
+    def stability_test(self, duration_s: float = 1200.0, interval_s: float = 30.0, load: str = "white",
+                       stop: Optional[Callable[[], bool]] = None, progress=None, out_csv: Optional[str] = None) -> list:
+        """Projection stability against a FIXED map: repeat the held-out lattice every
+        ``interval_s`` for ``duration_s`` and log RMS and its shift / scale / rotation / remainder.
+        Between checks the projector shows ``load`` ('white' = full white, the heat load of the
+        calibration's own white-field steps; 'dark'; 'none' = leave the lattice up), so warm-up and
+        content-dependent drift become visible. Rows are appended to ``out_csv`` as they come."""
+        import csv
+        import time as _t
+
+        rows = []
+        t0 = _t.monotonic()
+        out_csv = out_csv or os.path.join("calibrations", "logs", datetime.datetime.now().strftime("stability_%Y%m%d_%H%M%S.csv"))
+        os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
+        fields = ["t_s", "rms_mm", "p95_mm", "max_mm", "shift_x_mm", "shift_y_mm", "scale_at_rim_mm", "rotation_at_rim_mm", "remainder_mm", "missing"]
+        with open(out_csv, "w", newline="") as fh:
+            wr = csv.writer(fh)
+            wr.writerow(fields)
+            k = 0
+            while True:
+                t = _t.monotonic() - t0
+                if t > duration_s or (stop is not None and stop()):
+                    break
+                r = self.heldout_check()
+                d = r.get("decomposition", {})
+                row = [round(t, 1), r.get("rms_mm"), r.get("p95_mm"), r.get("max_mm"), *(d.get("shift_mm") or [None, None]),
+                       d.get("scale_at_rim_mm"), d.get("rotation_at_rim_mm"), d.get("residual_rms_mm"), r.get("n_missing")]
+                wr.writerow(row)
+                fh.flush()
+                rows.append(dict(zip(fields, row)))
+                if progress:
+                    progress(f"stability {t / 60:.1f} min", min(1.0, t / duration_s))
+                k += 1
+                if load == "white":
+                    self.show_white(1)
+                elif load == "dark":
+                    self.show_white(0)
+                t_next = t0 + k * interval_s
+                while _t.monotonic() < t_next:
+                    if stop is not None and stop():
+                        break
+                    _t.sleep(0.2)
+        self.log(f"stability test: {len(rows)} checks over {(rows[-1]['t_s'] if rows else 0) / 60:.1f} min -> {out_csv}")
+        self.stability = rows
+        return rows
 
     def heldout_image(self, scale: float = 50.0) -> Optional[np.ndarray]:
         """Captured lattice with error vectors (x ``scale``): yellow < 0.05 mm, red above."""
