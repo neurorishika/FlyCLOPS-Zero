@@ -13,7 +13,8 @@ One run = one ``metadata.json`` in its session folder::
     }
 
 Units and formats: date / dob ``YYYYMMDD``, time ISO ``HH:MM:SS`` (run start, local),
-temperature degrees C, humidity %, arena = diameter in mm, ages in days.
+temperature degrees C, humidity %, arena = diameter in mm, ages in days (entered as age;
+DOB derived), starvation in hours (0 = fed). A run's *group* is genotype x manipulation.
 """
 
 from __future__ import annotations
@@ -99,29 +100,41 @@ def sexes_present(pre: Dict[str, Any]) -> list:
     return {"male": ["male"], "female": ["female"], "mixed": ["male", "female"]}[pre["sex"]]
 
 
-def genotype_label(pre: Dict[str, Any]) -> str:
-    """The genotype of the run as one string: the genotype, or ``M:<g> | F:<g>`` when the
-    sexes differ."""
+def _group_one(pre: Dict[str, Any], sx: str) -> str:
+    g = str(pre.get(f"genotype_{sx}", "") or "").strip()
+    m = str(pre.get(f"manipulation_{sx}", "") or "").strip()
+    return g + (f" [{m}]" if m and m.lower() != "none" else "")
+
+
+def group_label(pre: Dict[str, Any]) -> str:
+    """The run's group = genotype x manipulation, as one string: ``OrcoCsChr``,
+    ``OrcoCsChr [ATR]``, or ``M:<group> | F:<group>`` when the sexes differ.
+    A dataset's groups are explicit; balancing and session folders use this label."""
     s = pre["sex"]
-    if s == "male":
-        return pre.get("genotype_male", "")
-    if s == "female":
-        return pre.get("genotype_female", "")
-    gm, gf = pre.get("genotype_male", ""), pre.get("genotype_female", "")
+    if s in ("male", "female"):
+        return _group_one(pre, s)
+    gm, gf = _group_one(pre, "male"), _group_one(pre, "female")
     return gm if gm == gf else f"M:{gm} | F:{gf}"
 
 
-def genotype_folder(label: str) -> str:
-    """Folder name for a genotype inside a dataset (``M:a | F:b`` -> ``M-a_F-b``)."""
+def group_folder(label: str) -> str:
+    """Folder for a group inside a dataset: ``OrcoCsChr [ATR]`` -> ``OrcoCsChr__ATR``,
+    ``M:a | F:b`` -> ``M-a_F-b``."""
     if not label:
         return "no-genotype"
-    s = str(label).replace(" | ", "_").replace(":", "-")
+    s = str(label).replace(" [", "__").replace("]", "").replace(" | ", "_").replace(":", "-")
     return re.sub(r"[^A-Za-z0-9._+-]+", "-", s).strip("-") or "no-genotype"
 
 
+def dob_from_age(age_days: int, on: str) -> str:
+    """DOB (YYYYMMDD) of flies ``age_days`` old on date ``on``."""
+    d = parse_date(on)
+    return (d - _dt.timedelta(days=int(age_days))).strftime("%Y%m%d") if d is not None else ""
+
+
 def balance_cell(pre: Dict[str, Any], experiment: str) -> Dict[str, str]:
-    """Counterbalancing cell (within a dataset): experiment x genotype x sex."""
-    return {"experiment": experiment, "genotype": genotype_label(pre), "sex": pre["sex"]}
+    """Counterbalancing cell (within a dataset): experiment x group (genotype x manipulation) x sex."""
+    return {"experiment": experiment, "genotype": group_label(pre), "sex": pre["sex"]}
 
 
 def normalise_pre(pre: Dict[str, Any]) -> Dict[str, Any]:
@@ -175,6 +188,15 @@ def validate_pre(pre: Dict[str, Any]) -> list:
                 errs.append(f"date of birth ({sx}) is required (YYYYMMDD)")
             elif parse_date(dob) > parse_date(pre["date"]):
                 errs.append(f"date of birth ({sx}) is after the experiment date")
+    v = pre.get("starvation_h", "")
+    if v in ("", None):
+        errs.append("starvation (h) is required: 0 if fed")
+    else:
+        try:
+            if not 0 <= float(v) <= 240:
+                errs.append(f"starvation {v} h outside 0-240")
+        except ValueError:
+            errs.append("starvation must be a number of hours")
     for k, lo, hi in (("temperature", -10, 60), ("humidity", 0, 100)):
         v = pre.get(k, "")
         if v not in ("", None):

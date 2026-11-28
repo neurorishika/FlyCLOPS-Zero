@@ -391,7 +391,7 @@ class Console(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, "Cannot start", str(e))
             return
         r = self.run
-        hdr = f"<b>{r.ds.name}</b> · {r.exp_id}<br><span style='font-family:monospace'>{r.pre['run_tag']}</span> · {S.genotype_label(r.pre)} · {r.pre['num_males']}♂ {r.pre['num_females']}♀"
+        hdr = f"<b>{r.ds.name}</b> · {r.exp_id}<br><span style='font-family:monospace'>{r.pre['run_tag']}</span> · {S.group_label(r.pre)} · {r.pre['num_males']}♂ {r.pre['num_females']}♀"
         self.runp.reset(hdr, [])
         self.page(self.runp)
         self.say(f"session {r.session_dir}")
@@ -519,12 +519,13 @@ def _autotest(win: Console, app, spec: Dict[str, Any]) -> None:
             f.sex.set_value("male")
             f.n_single.setValue(int(spec.get("n_flies", 4)))
             f.genotype.set_value(spec["genotype"])
-            f.dob.setDate(QtCore.QDate.currentDate().addDays(-4))
+            f.age.setValue(4)
+            f.starvation.setText("0")
             f.experimenter.set_value(spec.get("experimenter", "RU0"))
             s.refresh()
             shot("1_setup")
             ds = s.dataset()
-            ds.add_genotype(spec["genotype"])
+            ds.add_group(spec["genotype"])
             pre = f.collect()
             pre.update(dataset=ds.name, experiment=ds.experiment)
             win.start_run(pre)

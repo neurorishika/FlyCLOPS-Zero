@@ -11,7 +11,7 @@ next run is prefilled. Sessions: ``<data_dir>/<dataset>/<genotype>/<run_tag>/``.
 
 **--metadata FILE**: dataset run without UI; fields missing from the file are autofilled,
 the review is automatic (include if completed). A genotype new to the dataset needs
-``--add-genotype``.
+``--add-group`` (a group = genotype x manipulation).
 
 **Test runs** (synthetic / replay / headless / --fit-duration / --no-metadata, unless
 --console): no metadata, written to ``<data_dir>/_unassigned/``.
@@ -58,7 +58,7 @@ def n_targets_for(exp_id: str) -> int:
         return 1
 
 
-def pre_from_file(path: str, root: DataRoot, rig_cfg: dict, arena_mm: float, dataset: str = None, experiment: str = None, add_genotype: bool = False) -> dict:
+def pre_from_file(path: str, root: DataRoot, rig_cfg: dict, arena_mm: float, dataset: str = None, experiment: str = None, add_group: bool = False) -> dict:
     from flyclopszero.datasets.autofill import suggest_pre
 
     with open(path) as f:
@@ -76,13 +76,13 @@ def pre_from_file(path: str, root: DataRoot, rig_cfg: dict, arena_mm: float, dat
     errs = S.validate_pre(pre)
     if errs:
         raise SystemExit("metadata file: " + "; ".join(errs))
-    g = S.genotype_label(pre)
-    if g not in ds.genotypes:
-        if not add_genotype:
-            raise SystemExit(f"genotype {g!r} is not part of dataset {ds.name} (genotypes: {ds.genotypes or 'none yet'}); "
-                             "add --add-genotype to add it, or use another dataset")
-        ds.add_genotype(g)
-        print(f"added genotype {g} to dataset {ds.name}")
+    g = S.group_label(pre)
+    if g not in ds.groups:
+        if not add_group:
+            raise SystemExit(f"group {g!r} (genotype x manipulation) is not part of dataset {ds.name} (groups: {ds.groups or 'none yet'}); "
+                             "add --add-group to add it, or use another dataset")
+        ds.add_group(g)
+        print(f"added group {g} to dataset {ds.name}")
     return pre
 
 
@@ -128,7 +128,8 @@ def main() -> int:
     ap.add_argument("experiment", nargs="?", help="test runs: experiment id or legacy name (dataset runs use the dataset's experiment)")
     ap.add_argument("--dataset", help="dataset to preselect (console) or record into (--metadata)")
     ap.add_argument("--metadata", metavar="JSON", help="dataset run without UI: pre-run metadata from a file (missing fields autofilled)")
-    ap.add_argument("--add-genotype", action="store_true", help="with --metadata: confirm adding a genotype new to the dataset")
+    ap.add_argument("--add-group", "--add-genotype", dest="add_group", action="store_true",
+                    help="with --metadata: confirm adding a genotype x manipulation group new to the dataset")
     ap.add_argument("--console", action="store_true", help="open the run console even for a simulated camera (rehearsal)")
     ap.add_argument("--no-metadata", action="store_true", help="test run outside any dataset (data/_unassigned)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override config, e.g. --set experiment.stim_s=960")
@@ -174,10 +175,10 @@ def main() -> int:
         return 2
 
     if args.metadata:
-        pre = pre_from_file(args.metadata, root, rig_cfg, arena_mm, args.dataset, args.experiment, args.add_genotype)
+        pre = pre_from_file(args.metadata, root, rig_cfg, arena_mm, args.dataset, args.experiment, args.add_group)
         run = prepare_run(pre["experiment"], overrides, root, pre=pre)
         print(f"FlyCLOPS-Zero | dataset {pre['dataset']} | {pre['experiment']} | session {run.session_dir}")
-        print(f"flies: {run.pre['num_males']} m / {run.pre['num_females']} f, genotype {S.genotype_label(run.pre)} | "
+        print(f"flies: {run.pre['num_males']} m / {run.pre['num_females']} f, group {S.group_label(run.pre)} | "
               f"balancing cell has {len(run.cfg['_balance']['history'])} earlier runs")
         return run_cli(run)
 

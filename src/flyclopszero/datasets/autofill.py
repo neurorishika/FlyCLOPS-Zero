@@ -4,8 +4,8 @@ Sources, most specific first:
 
 * **system**: date, time, run number of the day (per rig, across datasets), rig id,
   arena diameter (calibration), loop type and assay (the experiment class).
-* **this dataset's last run of this experiment**, else its last run: sex, fly counts,
-  cohort (genotype, DOB, strain, manipulation, housing, food), experimenter.
+* **this dataset's last run**: sex, fly counts, cohort (genotype, manipulation, DOB,
+  strain, housing, food), starvation, experimenter.
 * **today's last run on this rig** (any dataset): temperature and humidity. They are not
   carried over from other days.
 * **dataset defaults** (``dataset.yaml``), then lab defaults (``config.yaml: metadata``).
@@ -75,6 +75,7 @@ def suggest_pre(
         "females_differ": False,
         "num_males": int(n_targets),
         "num_females": 0,
+        "starvation_h": "",
     }
     if last_any is not None and last_any["pre"].get("room"):
         pre["room"] = last_any["pre"]["room"]
@@ -87,6 +88,7 @@ def suggest_pre(
         pre["females_differ"] = bool(lp.get("females_differ"))
         pre["num_males"] = int(lp.get("num_males") or 0)
         pre["num_females"] = int(lp.get("num_females") or 0)
+        pre["starvation_h"] = lp.get("starvation_h", "")
         pre.update({k: v for k, v in S.cohort_of(lp).items() if k not in ("sex", "females_differ")})
     if today_rig:
         tp = today_rig[-1]["pre"]

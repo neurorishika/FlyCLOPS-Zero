@@ -3,15 +3,15 @@
 ::
 
     <data_dir>/
-      <dataset>/                    one dataset = ONE experiment (variant), any number of genotypes
-        dataset.yaml                name, experiment, genotypes, description, status, defaults
+      <dataset>/                    one dataset = ONE experiment (variant), any number of groups
+        dataset.yaml                name, experiment, groups, description, status, defaults
         runs.csv                    index of all runs (template columns + ours), rebuilt
-        <genotype>/                 one folder per genotype (see schema.genotype_folder)
+        <group>/                    one folder per group = genotype x manipulation (schema.group_folder)
           <run_tag>/                a session: metadata.json, data.h5, camera.mp4, ...
       _unassigned/                  test / hardware-check runs outside any dataset
 
 A dataset's experiment is fixed when it is created: another experiment means another
-dataset. Its genotype list grows only by explicit confirmation (``add_genotype``).
+dataset. Its groups (genotype x manipulation) grow only by explicit confirmation (``add_group``).
 
 Each session's ``metadata.json`` is the source of truth; ``runs.csv`` is regenerated
 from them after every change, so it can always be rebuilt (``scripts/datasets.py
@@ -38,7 +38,7 @@ INDEX_FILE = "runs.csv"
 META_FILE = "metadata.json"
 UNASSIGNED = "_unassigned"
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
-EXTRA_COLUMNS = ["dataset", "experiment", "code_hash", "sex", "females_differ", "loop", "genotype", "status", "decision",
+EXTRA_COLUMNS = ["dataset", "experiment", "code_hash", "starvation_h", "sex", "females_differ", "loop", "group", "status", "decision",
                  "rejection_category", "rejection_reason", "reviewed_by", "order", "session"]
 
 
@@ -80,16 +80,17 @@ class Dataset:
         return self.info.get("experiment", "")
 
     @property
-    def genotypes(self) -> List[str]:
-        return list(self.info.get("genotypes") or [])
+    def groups(self) -> List[str]:
+        """Genotype x manipulation groups of this dataset (``schema.group_label``)."""
+        return list(self.info.get("groups") or [])
 
-    def add_genotype(self, label: str) -> None:
-        if label and label not in self.genotypes:
-            self.info["genotypes"] = self.genotypes + [label]
+    def add_group(self, label: str) -> None:
+        if label and label not in self.groups:
+            self.info["groups"] = self.groups + [label]
             self.save_info()
 
-    def genotype_dir(self, label: str) -> str:
-        return os.path.join(self.path, S.genotype_folder(label))
+    def group_dir(self, label: str) -> str:
+        return os.path.join(self.path, S.group_folder(label))
 
     @property
     def defaults(self) -> Dict[str, Any]:
@@ -175,8 +176,8 @@ class Dataset:
             pre, post, run = m["pre"], m.get("post") or {}, m.get("run") or {}
             r = {k: pre.get(k, "") for k in S.TEMPLATE_COLUMNS}
             r.update(
-                dataset=self.name, experiment=m["experiment"], code_hash=m.get("code_hash", ""), sex=pre.get("sex", ""), females_differ=pre.get("females_differ", False),
-                loop=pre.get("loop", ""), genotype=S.genotype_label(pre), status=run.get("status", ""), decision=post.get("decision", ""),
+                dataset=self.name, experiment=m["experiment"], code_hash=m.get("code_hash", ""), starvation_h=pre.get("starvation_h", ""), sex=pre.get("sex", ""), females_differ=pre.get("females_differ", False),
+                loop=pre.get("loop", ""), group=S.group_label(pre), status=run.get("status", ""), decision=post.get("decision", ""),
                 rejection_category=post.get("rejection_category", ""), rejection_reason=post.get("rejection_reason", ""),
                 reviewed_by=post.get("reviewed_by", ""), order=" ".join(((m.get("balance") or {}).get("order") or {}).get("order") or []),
                 session=os.path.relpath(m["_session_dir"], self.path),
@@ -237,7 +238,7 @@ class DataRoot:
         info = {
             "name": name,
             "experiment": experiment,
-            "genotypes": [],
+            "groups": [],
             "description": description,
             "created": _dt.datetime.now().isoformat(timespec="seconds"),
             "created_by": created_by,

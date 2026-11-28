@@ -167,13 +167,13 @@ def prepare_run(exp_id: str, overrides: Dict[str, Any], root: DataRoot, pre: Opt
         pre["date"], pre["time"] = S.today(), S.now_time()
         pre["run_number"] = root.next_run_number(pre["date"], pre["rig_id"])
         pre = S.normalise_pre(pre)
-        gdir = ds.genotype_dir(S.genotype_label(pre))
+        gdir = ds.group_dir(S.group_label(pre))
         while os.path.exists(os.path.join(gdir, pre["run_tag"])):
             pre["run_number"] += 1
             pre = S.normalise_pre(pre)
         pre.pop("_env_from", None)
-        if S.genotype_label(pre) not in ds.genotypes:
-            raise ValueError(f"genotype {S.genotype_label(pre)!r} is not part of dataset {ds.name}; add it first (confirmed by the operator)")
+        if S.group_label(pre) not in ds.groups:
+            raise ValueError(f"group {S.group_label(pre)!r} (genotype x manipulation) is not part of dataset {ds.name}; add it first (confirmed by the operator)")
         session_dir = os.path.join(gdir, pre["run_tag"])
         cfg["experiment"]["n_targets"] = pre["n_targets"]
         cell = S.balance_cell(pre, exp_id)

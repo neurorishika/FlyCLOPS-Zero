@@ -16,7 +16,7 @@ Use the conda env `flyclops-zero` (Python 3.9, `~/mambaforge/envs/flyclops-zero/
 ```bash
 python scripts/run_experiment.py                                   # RUN CONSOLE: dataset -> flies -> live run -> review -> next
 python scripts/run_experiment.py --dataset OrcoCsChr_trail         # console with a dataset preselected
-python scripts/run_experiment.py --metadata pre.json [--add-genotype]   # one dataset run, no UI (autofill, auto review)
+python scripts/run_experiment.py --metadata pre.json [--add-group]   # one dataset run, no UI (autofill, auto review)
 python scripts/run_experiment.py <exp> --console --camera synthetic --headless   # rehearse the console without hardware
 python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware (test run -> data/_unassigned)
 python scripts/run_experiment.py <exp> --replay path/to/camera.mp4 --preview         # replay recorded video
@@ -36,16 +36,19 @@ python -m pytest -q tests                      # hardware-free tests incl. GUI a
 ```
 
 **Datasets and sessions** (`flyclopszero/datasets/`):
-- **A dataset = ONE experiment** (variant), fixed at creation, plus any number of genotypes. Another experiment means another dataset.
-- **Genotypes are explicit** (`dataset.yaml: genotypes`). A run with a genotype new to the dataset must be confirmed: "add to this dataset, or choose another dataset". On the command line that is `--add-genotype`.
-- **Layout:** `data/<dataset>/` holds `dataset.yaml` (experiment, genotypes, description, defaults, active/archived), `runs.csv` (lab template columns + ours, rebuilt from the sessions) and one folder per genotype: `data/<dataset>/<genotype>/<run_tag>/`.
+- **A dataset = ONE experiment** (variant), fixed at creation, plus any number of **groups**. Another experiment means another dataset.
+- **A group is genotype × manipulation**, one item (`schema.group_label`: `OrcoCsChr`, `OrcoCsChr [ATR]`, `M:<g> | F:<g>` when the sexes differ).
+  - Groups are explicit (`dataset.yaml: groups`). A run with a group new to the dataset must be confirmed: "add to this dataset, or choose another dataset". On the command line that is `--add-group` (alias `--add-genotype`).
+  - Counterbalancing, session folders and the review lock all use the group.
+- **Layout:** `data/<dataset>/` holds `dataset.yaml` (experiment, groups, description, defaults, active/archived), `runs.csv` (lab template columns + ours, rebuilt from the sessions) and one folder per group: `data/<dataset>/<group>/<run_tag>/` (`OrcoCsChr [ATR]` → `OrcoCsChr__ATR/`).
   - Run tag: `{YYYYMMDD}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig.id}_{M}m_{F}f`.
   - Folder names are not metadata; `metadata.json` is.
   - Each run records `code_hash`, the hash of the experiment snapshot.
 - **Run console** (`run/console.py`; PySide2, dark theme, one persistent window):
   - **Setup:**
     - Prefilled: cohort and sex from the dataset's last run, temperature and humidity from today's last run on this rig, run number per rig per day.
-    - Default: one sex, no strain marker or manipulation. Mixed sexes, "females differ" and Details are toggles.
+    - Main inputs: sex and counts, cohort, genotype, manipulation (default none), **age in days** (the DOB is derived and shown), **starvation in hours** (required; 0 = fed), experimenter, T/RH.
+    - Default: one sex, no strain marker, no manipulation. Mixed sexes, "females differ" and Details (species, strain, housing, food, room, arena) are toggles.
     - Problems are listed inline and keep Start disabled.
     - A new vocabulary value needs confirmation. A new cohort's DOB must be set.
   - **Run:**
@@ -53,10 +56,10 @@ python -m pytest -q tests                      # hardware-free tests incl. GUI a
     - Pipeline health per stage, log, Stop.
     - Live view: tracker debug image plus stimulus inset.
   - **Review:**
-    - Outcome, and the same fields to correct (corrections recorded). The genotype is locked (the run is filed under it).
+    - Outcome, and the same fields to correct (corrections recorded). Genotype and manipulation are locked (the run is filed under its group).
     - A "checked" tick, then include or reject (category + reason). "Review later" leaves the run awaiting review (`scripts/datasets.py review`).
   - Shutdown and post-processing (legacy export, overlay) run in worker threads. The next run is blocked until they finish.
-- **Counterbalancing:** per dataset × genotype × sex (the experiment is the dataset's). It counts only runs that completed and were included; a new dataset starts clean. The legacy `data/order_history/` CSVs are no longer read.
+- **Counterbalancing:** per dataset × group (genotype × manipulation) × sex (the experiment is the dataset's). It counts only runs that completed and were included; a new dataset starts clean. The legacy `data/order_history/` CSVs are no longer read.
 - Test runs (synthetic / replay / headless / `--fit-duration` / `--no-metadata`) go to `data/_unassigned/<stamp>_<experiment>[_<name>]/` with no forms. `--n-targets` and `--name` exist only for these.
 
 Each session folder contains:

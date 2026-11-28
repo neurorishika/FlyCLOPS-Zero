@@ -8,8 +8,10 @@
 * :class:`ReviewPanel`: outcome of the run, the same fields to check and correct
   (corrections are recorded), and the decision: include, or reject with a reason.
 
-Genotypes: a dataset's genotypes are explicit. Starting a run with a genotype new to the
-dataset asks the operator to add it to the dataset or to choose another dataset.
+Groups: a run's group is genotype x manipulation (both in the main inputs). A dataset's
+groups are explicit: starting a run with a group new to the dataset asks the operator to
+add it to the dataset or to choose another dataset. Age is entered in days (the DOB is
+derived); starvation (hours, 0 = fed) is a main input.
 """
 
 from __future__ import annotations
@@ -25,7 +27,6 @@ from .autofill import cohorts, suggest_pre
 from .store import DataRoot, Dataset, load_meta, save_meta
 
 GOOD, BAD, WARN, DIM, ACCENT = "#4caf50", "#ef5350", "#ffa726", "#9e9e9e", "#42a5f5"
-UNSET_DATE = QtCore.QDate(2000, 1, 1)  # shown as "— set —"; collected as "" (blocks the start)
 
 STYLE = f"""
 QWidget {{ font-size: 10pt; }}
@@ -61,11 +62,6 @@ def app() -> QtWidgets.QApplication:
         a.setPalette(pal)
         a.setStyleSheet(STYLE)
     return a
-
-
-def _qdate(s: str) -> QtCore.QDate:
-    d = QtCore.QDate.fromString(str(s or ""), "yyyyMMdd")
-    return d if d.isValid() else UNSET_DATE
 
 
 def fmt_s(s: Optional[float]) -> str:
@@ -144,21 +140,23 @@ class Segmented(QtWidgets.QWidget):
         self.buttons.get(v, next(iter(self.buttons.values()))).setChecked(True)
 
 
-def _date_edit() -> QtWidgets.QDateEdit:
-    d = QtWidgets.QDateEdit()
-    d.setCalendarPopup(True)
-    d.setDisplayFormat("yyyy-MM-dd")
-    d.setMinimumDate(UNSET_DATE)
-    d.setSpecialValueText("— set —")
-    d.setDate(UNSET_DATE)
-    return d
+def _age_spin() -> QtWidgets.QSpinBox:
+    """Age in days; -1 = not set (shown as "— set —", blocks the start)."""
+    a = QtWidgets.QSpinBox()
+    a.setRange(-1, 400)
+    a.setSpecialValueText("— set —")
+    a.setSuffix(" d")
+    a.setValue(-1)
+    a.setMinimumWidth(90)
+    return a
 
 
 class MetadataFields(QtWidgets.QWidget):
-    """Flies, cohort, run conditions and optional details: shared by setup and review."""
+    """Flies (group = genotype x manipulation, age, starvation), run conditions and optional
+    details: shared by setup and review. Age is entered; the DOB is derived and shown."""
 
     changed = QtCore.Signal()
-    DETAIL_FIELDS = ("species", "strain", "manipulation", "housing", "food")
+    DETAIL_FIELDS = ("species", "strain", "housing", "food")
 
     def __init__(self, vocab: Callable[[str], List[str]], arena_mm: float, parent=None):
         super().__init__(parent)
@@ -180,7 +178,7 @@ class MetadataFields(QtWidgets.QWidget):
         self.n_m.setPrefix("♂ ")
         self.n_f.setPrefix("♀ ")
         self.differ = QtWidgets.QCheckBox("females differ")
-        self.differ.setToolTip("Females have their own genotype / age / details")
+        self.differ.setToolTip("Females have their own genotype / manipulation / age / details")
         countrow = QtWidgets.QHBoxLayout()
         for w in (self.n_single, self.n_m, self.n_f, self.differ):
             countrow.addWidget(w)
@@ -190,16 +188,21 @@ class MetadataFields(QtWidgets.QWidget):
         self.cohort.setMinimumContentsLength(20)
         self.lbl_cohort = QtWidgets.QLabel("Cohort")
         self.genotype = VocabCombo(vocab("genotype"), "genotype")
-        self.dob = _date_edit()
-        self.age = QtWidgets.QLabel()
-        self.age.setObjectName("chip")
+        self.manip = VocabCombo(vocab("manipulation"), "none")
+        self.age = _age_spin()
+        self.dob_lbl = QtWidgets.QLabel()
+        self.dob_lbl.setObjectName("chip")
         self.genotype_f = VocabCombo(vocab("genotype"), "female genotype")
-        self.dob_f = _date_edit()
-        self.age_f = QtWidgets.QLabel()
-        self.age_f.setObjectName("chip")
-        self.lbl_g = QtWidgets.QLabel("Genotype")
-        self.lbl_gf = QtWidgets.QLabel("♀ Genotype")
-        self.lbl_dobf = QtWidgets.QLabel("♀ DOB")
+        self.manip_f = VocabCombo(vocab("manipulation"), "none")
+        self.age_f = _age_spin()
+        self.dob_lbl_f = QtWidgets.QLabel()
+        self.dob_lbl_f.setObjectName("chip")
+        self.starvation = QtWidgets.QLineEdit()
+        self.starvation.setValidator(QtGui.QDoubleValidator(0, 240, 1))
+        self.starvation.setPlaceholderText("h (0 = fed)")
+        self.starvation.setMaximumWidth(100)
+        self.lbl_g, self.lbl_m, self.lbl_a = QtWidgets.QLabel("Genotype"), QtWidgets.QLabel("Manipulation"), QtWidgets.QLabel("Age")
+        self.f_labels = [QtWidgets.QLabel("♀ Genotype"), QtWidgets.QLabel("♀ Manipulation"), QtWidgets.QLabel("♀ Age")]
         g.addWidget(QtWidgets.QLabel("Sex"), 0, 0)
         g.addWidget(self.sex, 0, 1, 1, 2)
         g.addLayout(countrow, 0, 3, 1, 3)
@@ -207,15 +210,31 @@ class MetadataFields(QtWidgets.QWidget):
         g.addWidget(self.cohort, 1, 1, 1, 5)
         g.addWidget(self.lbl_g, 2, 0)
         g.addWidget(self.genotype, 2, 1, 1, 2)
-        g.addWidget(QtWidgets.QLabel("DOB"), 2, 3)
-        g.addWidget(self.dob, 2, 4)
-        g.addWidget(self.age, 2, 5)
-        g.addWidget(self.lbl_gf, 3, 0)
-        g.addWidget(self.genotype_f, 3, 1, 1, 2)
-        g.addWidget(self.lbl_dobf, 3, 3)
-        g.addWidget(self.dob_f, 3, 4)
-        g.addWidget(self.age_f, 3, 5)
+        g.addWidget(self.lbl_m, 2, 3)
+        g.addWidget(self.manip, 2, 4, 1, 2)
+        g.addWidget(self.lbl_a, 3, 0)
+        agerow = QtWidgets.QHBoxLayout()
+        agerow.addWidget(self.age)
+        agerow.addWidget(self.dob_lbl)
+        agerow.addStretch(1)
+        g.addLayout(agerow, 3, 1, 1, 2)
+        g.addWidget(QtWidgets.QLabel("Starvation (h)"), 3, 3)
+        g.addWidget(self.starvation, 3, 4)
+        g.addWidget(self.f_labels[0], 4, 0)
+        g.addWidget(self.genotype_f, 4, 1, 1, 2)
+        g.addWidget(self.f_labels[1], 4, 3)
+        g.addWidget(self.manip_f, 4, 4, 1, 2)
+        g.addWidget(self.f_labels[2], 5, 0)
+        agerow_f = QtWidgets.QHBoxLayout()
+        agerow_f.addWidget(self.age_f)
+        agerow_f.addWidget(self.dob_lbl_f)
+        agerow_f.addStretch(1)
+        self.agerow_f = QtWidgets.QWidget()
+        self.agerow_f.setLayout(agerow_f)
+        agerow_f.setContentsMargins(0, 0, 0, 0)
+        g.addWidget(self.agerow_f, 5, 1, 1, 2)
         g.setColumnStretch(2, 1)
+        g.setColumnStretch(5, 1)
         lay.addWidget(flies)
 
         # ---- run
@@ -299,29 +318,34 @@ class MetadataFields(QtWidgets.QWidget):
         self.differ.toggled.connect(lambda *_: self._changed())
         self.details_btn.toggled.connect(lambda *_: self._changed())
         self.cohort.activated.connect(self._cohort_chosen)
-        for w in (self.n_single, self.n_m, self.n_f, self.num_arenas):
+        for w in (self.n_single, self.n_m, self.n_f, self.num_arenas, self.age, self.age_f):
             w.valueChanged.connect(lambda *_: self._changed())
         self.arena.valueChanged.connect(lambda *_: self._changed())
-        for w in (self.dob, self.dob_f):
-            w.dateChanged.connect(lambda *_: self._changed())
-        for w in (self.genotype, self.genotype_f, self.experimenter, self.room, self.assay, *self.det.values(), *self.det_f.values()):
+        for w in self.combos_all():
             w.editTextChanged.connect(lambda *_: self._changed())
-        for w in (self.temperature, self.humidity, self.notes):
+        for w in (self.temperature, self.humidity, self.notes, self.starvation):
             w.textChanged.connect(lambda *_: self._changed())
         self.sex.set_value("male")
         self.update_visibility()
 
+    def combos_all(self) -> List[VocabCombo]:
+        return [self.genotype, self.genotype_f, self.manip, self.manip_f, self.experimenter, self.room, self.assay,
+                *self.det.values(), *self.det_f.values()]
+
     def refresh_vocab(self) -> None:
-        for f, w in [("genotype", self.genotype), ("genotype", self.genotype_f), ("experimenter", self.experimenter),
-                     ("room", self.room), ("assay_type", self.assay)] + list(self.det.items()) + list(self.det_f.items()):
+        for f, w in [("genotype", self.genotype), ("genotype", self.genotype_f), ("manipulation", self.manip), ("manipulation", self.manip_f),
+                     ("experimenter", self.experimenter), ("room", self.room), ("assay_type", self.assay)] + list(self.det.items()) + list(self.det_f.items()):
             w.set_vocab(self.vocab(f))
+
+    def today(self) -> str:
+        return self._sys.get("date") or S.today()
 
     # ------------------------------------------------------------------ cohorts
     def set_cohorts(self, cs: List[Dict[str, Any]], show: bool = True) -> None:
         self._cohorts = cs
         self.cohort.clear()
         for c in cs:
-            self.cohort.addItem(f"{S.cohort_label(c)}   · last {c['_last']}")
+            self.cohort.addItem(f"{S.cohort_label(c, self.today())}   · last {c['_last']}")
         self.cohort.addItem("+ New cohort…")
         self.cohort.setCurrentIndex(0 if cs else self.cohort.count() - 1)
         self.cohort.setVisible(show)
@@ -330,15 +354,21 @@ class MetadataFields(QtWidgets.QWidget):
     def _cohort_chosen(self, i: int) -> None:
         if i < len(self._cohorts):
             self.apply_cohort(self._cohorts[i])
-        else:  # new cohort: genotype and DOB must be entered
+        else:  # new cohort: genotype and age must be entered; manipulation back to none
             self._loading = True
             for w in (self.genotype, self.genotype_f):
                 w.set_value("")
-            for w in (self.dob, self.dob_f):
-                w.setDate(UNSET_DATE)
+            for w in (self.manip, self.manip_f):
+                w.set_value("none")
+            for w in (self.age, self.age_f):
+                w.setValue(-1)
             self._loading = False
             self.genotype.setFocus()
         self._changed()
+
+    def _set_age(self, w: QtWidgets.QSpinBox, dob: str) -> None:
+        a = S.age_days(dob, self.today()) if dob else None
+        w.setValue(a if a is not None and a >= 0 else -1)
 
     def apply_cohort(self, c: Dict[str, Any]) -> None:
         was = self._loading
@@ -347,9 +377,11 @@ class MetadataFields(QtWidgets.QWidget):
         differ = c.get("sex") == "mixed" and bool(c.get("females_differ"))
         fs = "female" if differ else sx
         self.genotype.set_value(c.get(f"genotype_{sx}", ""))
-        self.dob.setDate(_qdate(c.get(f"dob_{sx}", "")))
+        self.manip.set_value(c.get(f"manipulation_{sx}", "") or "none")
+        self._set_age(self.age, c.get(f"dob_{sx}", ""))
         self.genotype_f.set_value(c.get(f"genotype_{fs}", ""))
-        self.dob_f.setDate(_qdate(c.get(f"dob_{fs}", "")))
+        self.manip_f.set_value(c.get(f"manipulation_{fs}", "") or "none")
+        self._set_age(self.age_f, c.get(f"dob_{fs}", ""))
         for f in self.DETAIL_FIELDS:
             self.det[f].set_value(c.get(f"{f}_{sx}", ""))
             self.det_f[f].set_value(c.get(f"{f}_{fs}", ""))
@@ -366,6 +398,8 @@ class MetadataFields(QtWidgets.QWidget):
         self.n_m.setValue(int(pre.get("num_males") or 0))
         self.n_f.setValue(int(pre.get("num_females") or 0))
         self.apply_cohort(S.cohort_of(pre))
+        sv = pre.get("starvation_h", "")
+        self.starvation.setText("" if sv in ("", None) else f"{float(sv):g}")
         self.experimenter.set_value(pre.get("experimenter", ""))
         self.temperature.setText(str(pre.get("temperature", "") or ""))
         self.humidity.setText(str(pre.get("humidity", "") or ""))
@@ -382,31 +416,32 @@ class MetadataFields(QtWidgets.QWidget):
     def collect(self) -> Dict[str, Any]:
         sex = self.sex.value()
         differ = sex == "mixed" and self.differ.isChecked()
+        today = self.today()
 
         def dob(w):
-            d = w.date()
-            return "" if d == UNSET_DATE else d.toString("yyyyMMdd")
+            return S.dob_from_age(w.value(), today) if w.value() >= 0 else ""
 
         pre: Dict[str, Any] = {k: v for k, v in self._sys.items() if not k.startswith("_")}
         pre.update(
             experimenter=self.experimenter.value(), assay_type=self.assay.value(), room=self.room.value(),
             arena=round(self.arena.value(), 1), num_arenas=self.num_arenas.value(),
             temperature=self.temperature.text().strip(), humidity=self.humidity.text().strip(), notes=self.notes.text().strip(),
+            starvation_h=self.starvation.text().strip(),
             sex=sex, females_differ=differ,
             num_males=self.n_single.value() if sex == "male" else (self.n_m.value() if sex == "mixed" else 0),
             num_females=self.n_single.value() if sex == "female" else (self.n_f.value() if sex == "mixed" else 0),
         )
-        for k in ("temperature", "humidity"):
+        for k in ("temperature", "humidity", "starvation_h"):
             if pre[k]:
                 try:
                     pre[k] = float(pre[k])
                 except ValueError:
                     pass
         main = "female" if sex == "female" else "male"
-        pre[f"genotype_{main}"], pre[f"dob_{main}"] = self.genotype.value(), dob(self.dob)
+        pre[f"genotype_{main}"], pre[f"manipulation_{main}"], pre[f"dob_{main}"] = self.genotype.value(), self.manip.value() or "none", dob(self.age)
         pre.update({f"{f}_{main}": self.det[f].value() for f in self.DETAIL_FIELDS})
         if differ:
-            pre["genotype_female"], pre["dob_female"] = self.genotype_f.value(), dob(self.dob_f)
+            pre["genotype_female"], pre["manipulation_female"], pre["dob_female"] = self.genotype_f.value(), self.manip_f.value() or "none", dob(self.age_f)
             pre.update({f"{f}_female": self.det_f[f].value() for f in self.DETAIL_FIELDS})
         if not all(pre.get(k) not in (None, "") for k in ("date", "rig_id", "loop", "run_number")):
             return pre
@@ -414,10 +449,10 @@ class MetadataFields(QtWidgets.QWidget):
 
     def new_terms(self) -> List[tuple]:
         differ = self.sex.value() == "mixed" and self.differ.isChecked()
-        combos = [("experimenter", self.experimenter), ("room", self.room), ("assay_type", self.assay), ("genotype", self.genotype)]
-        combos += list(self.det.items())
+        combos = [("experimenter", self.experimenter), ("room", self.room), ("assay_type", self.assay),
+                  ("genotype", self.genotype), ("manipulation", self.manip)] + list(self.det.items())
         if differ:
-            combos += [("genotype", self.genotype_f)] + list(self.det_f.items())
+            combos += [("genotype", self.genotype_f), ("manipulation", self.manip_f)] + list(self.det_f.items())
         out, seen = [], set()
         for f, w in combos:
             if w.is_new() and (f, w.value()) not in seen:
@@ -440,22 +475,21 @@ class MetadataFields(QtWidgets.QWidget):
         self.n_single.setPrefix("♀ " if sex == "female" else "♂ ")
         for w in (self.n_m, self.n_f, self.differ):
             w.setVisible(mixed)
-        for w in (self.lbl_gf, self.genotype_f, self.lbl_dobf, self.dob_f, self.age_f, self.det_f_title, *self.det_f.values()):
+        for w in (*self.f_labels, self.genotype_f, self.manip_f, self.agerow_f, self.det_f_title, *self.det_f.values()):
             w.setVisible(differ)
         self.det_m_title.setVisible(differ)
-        self.lbl_g.setText("♂ Genotype" if differ else "Genotype")
+        for lbl, text in ((self.lbl_g, "Genotype"), (self.lbl_m, "Manipulation"), (self.lbl_a, "Age")):
+            lbl.setText(("♂ " if differ else "") + text)
         show = self.details_btn.isChecked()
         self.details_btn.setArrowType(QtCore.Qt.DownArrow if show else QtCore.Qt.RightArrow)
         self.details.setVisible(show)
-        today = self._sys.get("date") or S.today()
-        for w, lbl in ((self.dob, self.age), (self.dob_f, self.age_f)):
-            d = w.date()
-            a = S.age_days(d.toString("yyyyMMdd"), today) if d != UNSET_DATE else None
-            lbl.setText(f"{a} d" if a is not None else "")
+        today = self.today()
+        for w, lbl in ((self.age, self.dob_lbl), (self.age_f, self.dob_lbl_f)):
+            d = S.dob_from_age(w.value(), today) if w.value() >= 0 else ""
+            lbl.setText(f"DOB {d[:4]}-{d[4:6]}-{d[6:]}" if d else "")
         bits = [self.det["species"].value() or "species ?"]
-        for f in ("strain", "manipulation"):
-            v = self.det[f].value()
-            bits.append(f"{f} {v}" if v and v != "none" else f"no {f}")
+        v = self.det["strain"].value()
+        bits.append(f"strain {v}" if v else "no strain")
         for f in ("housing", "food"):
             if self.det[f].value():
                 bits.append(f"{f} {self.det[f].value()}")
@@ -465,25 +499,27 @@ class MetadataFields(QtWidgets.QWidget):
         self.details_summary.setVisible(not show)
 
 
-class GenotypeDialog:
-    """A genotype new to the dataset: add it, or go back and choose another dataset."""
+class GroupDialog:
+    """A genotype x manipulation group new to the dataset: add it, or choose another dataset."""
 
     ADD, SWITCH = 1, 2
 
     @classmethod
     def ask(cls, parent, ds: Dataset, label: str, lab_vocab: List[str]) -> int:
-        close = difflib.get_close_matches(label, ds.genotypes + lab_vocab, n=3, cutoff=0.6)
+        close = difflib.get_close_matches(label, ds.groups, n=3, cutoff=0.6)
         box = QtWidgets.QMessageBox(parent)
         box.setIcon(QtWidgets.QMessageBox.Question)
-        box.setWindowTitle("New genotype for this dataset")
-        box.setText(f"<b>{label}</b> is not yet part of dataset <b>{ds.name}</b> ({ds.experiment}).")
-        info = f"Genotypes in this dataset: {', '.join(ds.genotypes) or 'none yet'}."
-        if label not in lab_vocab:
-            info += "<br>This genotype has never been used in any dataset."
+        box.setWindowTitle("New group for this dataset")
+        box.setText(f"<b>{label}</b> (genotype × manipulation) is not yet part of dataset <b>{ds.name}</b> ({ds.experiment}).")
+        info = f"Groups in this dataset: {', '.join(ds.groups) or 'none yet'}."
+        genos = [g for g in label.replace("M:", "").replace("F:", "").split(" | ")]
+        never = [g.split(" [")[0] for g in genos if g.split(" [")[0] not in lab_vocab]
+        if never:
+            info += f"<br>Genotype never used in any dataset: {', '.join(never)}."
         if close:
-            info += f"<br>Similar: {', '.join(close)}"
-        box.setInformativeText(info + "<br><br>Add it to this dataset, or choose another dataset?")
-        add = box.addButton("Add genotype to dataset", QtWidgets.QMessageBox.AcceptRole)
+            info += f"<br>Similar groups: {', '.join(close)}"
+        box.setInformativeText(info + "<br><br>Add this group to the dataset, or choose another dataset?")
+        add = box.addButton("Add group to dataset", QtWidgets.QMessageBox.AcceptRole)
         switch = box.addButton("Choose another dataset", QtWidgets.QMessageBox.RejectRole)
         box.addButton(QtWidgets.QMessageBox.Cancel)
         box.exec_()
@@ -491,8 +527,8 @@ class GenotypeDialog:
 
 
 def confirm_terms(parent, terms: List[tuple], vocab: Callable[[str], List[str]]) -> bool:
-    """New vocabulary values other than the genotype (which GenotypeDialog handles)."""
-    terms = [t for t in terms if t[0] != "genotype"]
+    """New vocabulary values other than genotype / manipulation (GroupDialog handles those)."""
+    terms = [t for t in terms if t[0] not in ("genotype", "manipulation")]
     if not terms:
         return True
     lines = []
@@ -535,7 +571,7 @@ class NewDatasetDialog(QtWidgets.QDialog):
         lay.addRow("Description", self.desc)
         lay.addRow("Experimenter", self.experimenter)
         lay.addRow("Room", self.room)
-        note = QtWidgets.QLabel("The experiment is fixed for the dataset; genotypes are added as runs are made.")
+        note = QtWidgets.QLabel("The experiment is fixed for the dataset; genotype × manipulation groups are added as runs are made.")
         note.setObjectName("chip")
         lay.addRow(note)
         bb = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
@@ -705,7 +741,7 @@ class SetupPanel(QtWidgets.QWidget):
             parts = [f"<b>{ds.experiment}</b>" + (f" · {exp['loop']} loop · {fmt_s(exp.get('duration_s'))}" if exp else f" <span style='color:{BAD}'>(missing)</span>")]
             parts.append(f"{s['runs']} runs: {s['included']} included, {s['rejected']} rejected"
                          + (f", <span style='color:{WARN}'>{s['awaiting_review']} awaiting review</span>" if s["awaiting_review"] else ""))
-            parts.append(f"genotypes: {', '.join(ds.genotypes) or 'none yet'}")
+            parts.append(f"groups: {', '.join(ds.groups) or 'none yet'}")
             if ds.description:
                 parts.append(ds.description)
             self.ds_info.setText("<br>".join(parts))
@@ -715,10 +751,10 @@ class SetupPanel(QtWidgets.QWidget):
         self.start.setEnabled(not probs)
         self.tag.setText(pre.get("run_tag", "") if not probs else "")
         if exp and ds and not probs:
-            g = S.genotype_label(pre)
+            g = S.group_label(pre)
             c = ds.cell_counts(S.balance_cell(pre, exp["id"]), self._ds_runs)
             self.cell.setText(
-                (f"<span style='color:{WARN}'>new genotype for this dataset: {g}</span> · " if g not in ds.genotypes else f"{g} × {pre['sex']}: ")
+                (f"<span style='color:{WARN}'>new group for this dataset: {g}</span> · " if g not in ds.groups else f"{g} × {pre['sex']}: ")
                 + f"{c['included']} included runs" + (" · segment order counterbalanced" if exp.get("balanced") else "")
             )
         else:
@@ -729,16 +765,16 @@ class SetupPanel(QtWidgets.QWidget):
         pre = self.fields.collect()
         if self.problems_list(pre):
             return
-        g = S.genotype_label(pre)
-        if g not in ds.genotypes:
-            r = GenotypeDialog.ask(self, ds, g, self.vocab("genotype"))
-            if r == GenotypeDialog.SWITCH:
+        g = S.group_label(pre)
+        if g not in ds.groups:
+            r = GroupDialog.ask(self, ds, g, self.vocab("genotype"))
+            if r == GroupDialog.SWITCH:
                 self.ds_combo.setFocus()
                 self.ds_combo.showPopup()
                 return
-            if r != GenotypeDialog.ADD:
+            if r != GroupDialog.ADD:
                 return
-            ds.add_genotype(g)
+            ds.add_group(g)
         if pre["n_targets"] == 0 and QtWidgets.QMessageBox.question(self, "No flies", "Run with no flies (empty-arena control)?") != QtWidgets.QMessageBox.Yes:
             return
         if not confirm_terms(self, self.fields.new_terms(), self.vocab):
@@ -873,8 +909,8 @@ class ReviewPanel(QtWidgets.QWidget):
             return ["no run"]
         pre, post = self.collect()
         errs = [e for e in S.validate_pre(pre) if not e.startswith(("dataset", "experiment "))]
-        if S.genotype_label(pre) != S.genotype_label(self.meta["pre"]):
-            errs.append("the genotype cannot change in review (the run is filed under it): reject the run instead")
+        if S.group_label(pre) != S.group_label(self.meta["pre"]):
+            errs.append("genotype / manipulation cannot change in review (the run is filed under its group): reject the run instead")
         if not post["verified"]:
             errs.append("tick 'metadata checked'")
         if post["decision"] == "reject" and not post["rejection_reason"]:

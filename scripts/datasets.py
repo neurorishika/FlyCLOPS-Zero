@@ -7,8 +7,8 @@
     python scripts/datasets.py archive NAME | unarchive NAME
     python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
 
-A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotypes, ``dataset.yaml``,
-``runs.csv`` and ``<genotype>/<run_tag>/`` session folders. Archived datasets are hidden
+A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
+``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
 from the run console but kept on disk.
 """
 
@@ -77,19 +77,19 @@ def main() -> int:
         print(ds.write_index())
     elif args.cmd == "show":
         runs = ds.runs()
-        print(f"{ds.name}: {ds.experiment}\n{ds.description}\n{ds.path}\ngenotypes: {', '.join(ds.genotypes) or 'none'}\n")
+        print(f"{ds.name}: {ds.experiment}\n{ds.description}\n{ds.path}\ngroups: {', '.join(ds.groups) or 'none'}\n")
         for m in runs:
             p, post = m["pre"], m.get("post") or {}
             st = run_state(m)
             order = " ".join(((m.get("balance") or {}).get("order") or {}).get("order") or [])
             why = f" ({post.get('rejection_category')}: {post.get('rejection_reason')})" if st == "rejected" else ""
-            print(f"  {p.get('run_tag', os.path.basename(m['_session_dir'])):55s} {m['experiment']:50s} {S.genotype_label(p):20s} {p.get('sex'):6s} "
+            print(f"  {p.get('run_tag', os.path.basename(m['_session_dir'])):55s} {m['experiment']:50s} {S.group_label(p):20s} {p.get('sex'):6s} "
                   f"{(m.get('run') or {}).get('status', ''):9s} {st}{why}" + (f"  [{order}]" if order else ""))
         cells = collections.defaultdict(lambda: collections.Counter())
         for m in runs:
             c = S.balance_cell(m["pre"], m["experiment"])
             cells[(c["experiment"], c["genotype"], c["sex"])][run_state(m)] += 1
-        print("\ncells (experiment x genotype x sex):")
+        print("\ncells (experiment x group x sex):")
         for (e, g, sx), cnt in sorted(cells.items()):
             print(f"  {e:50s} {g:20s} {sx:6s} " + ", ".join(f"{k} {v}" for k, v in sorted(cnt.items())))
     elif args.cmd == "review":
