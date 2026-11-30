@@ -108,6 +108,9 @@ hardware:
     rows: 64
     cols: 8
     color: [0, 0, 0] # legacy experiments always sent an all-black image
+    autostart: true # not running? start LEDClient.py over ssh (key login, sudo -n), detached; it keeps running
+    ssh_user: flyprojection
+    client_dir: ws2812b_controller # on the server, relative to the ssh user's home
 
 realtime:
   # Pin the latency-critical stages to dedicated cores (16-core host) so background load

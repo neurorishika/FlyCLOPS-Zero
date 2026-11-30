@@ -74,7 +74,7 @@ def schema() -> Dict[str, Any]:
         "postprocess": _leaves("legacy_export", "overlay_speedup", "overlay_size"),
         "hardware": {
             "ir_backlight": _leaves("enabled", "host", "required", "off_at_end"),
-            "led_panel": _leaves("enabled", "host", "port", "rows", "cols", "color"),
+            "led_panel": _leaves("enabled", "host", "port", "rows", "cols", "color", "autostart", "ssh_user", "client_dir"),
         },
         "realtime": {"cpu_affinity": OPEN, "nice": OPEN, "sched_fifo": OPEN},
         "logging": _leaves("level"),

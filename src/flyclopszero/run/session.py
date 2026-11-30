@@ -107,14 +107,25 @@ def setup_hardware(cfg: dict, session: dict, say: Callable[[str], None] = print)
     if led.get("enabled") and not simulated:
         from ..io.led import LEDPanel
 
-        panel = LEDPanel(led.get("host", "flyprojection-server"), int(led.get("port", 65432)), int(led.get("rows", 64)), int(led.get("cols", 8)))
-        if panel.connect():
+        host = led.get("host", "flyprojection-server")
+        panel = LEDPanel(host, int(led.get("port", 65432)), int(led.get("rows", 64)), int(led.get("cols", 8)))
+        start = None
+        if led.get("autostart", True):  # start LEDClient.py over SSH if it is not running
+            from ..io.led import start_remote_client
+
+            def start():
+                say(f"LED panel: client not running; starting LEDClient.py on {host} over ssh")
+                return start_remote_client(host, led.get("ssh_user", "flyprojection"), led.get("client_dir", "ws2812b_controller"))
+        status = panel.connect_or_start(start)
+        if status in ("connected", "started"):
             panel.fill(led.get("color", [0, 0, 0]))
             hw["led"] = panel
-            info["led_panel"] = f"connected, color {led.get('color', [0, 0, 0])}"
+            info["led_panel"] = f"{status}, color {led.get('color', [0, 0, 0])}"
+            if status == "started":
+                say("LED panel: client started and connected")
         else:
-            info["led_panel"] = "unavailable"
-            say("warning: LED panel client unavailable (continuing, as legacy did)")
+            info["led_panel"] = status
+            say(f"warning: LED panel {status} (continuing, as legacy did)")
     return hw
 
 

@@ -328,7 +328,7 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
 - **Background CPU load:** the VS Code unittest-discovery processes (about 60 % CPU each since October) are the likely cause of the residual missed vblanks; kill them on the rig PC.
 - **Photodiode latency test.** Measure true capture→photon latency.
 - **Hardware camera trigger.** Not implemented in either system.
-- **LED panel.** Needs `LEDClient.py` running on flyprojection-server (`ssh -t flyprojection@flyprojection-server "cd ws2812b_controller && sudo python3 LEDClient.py"`). Without it, runs continue with a warning, as legacy did.
+- **LED panel.** Driven by `LEDClient.py` on flyprojection-server (Raspberry Pi), a persistent server that blanks the panel when a connection closes. If it isn't running, each run starts it over SSH (`hardware.led_panel.autostart`: key login, `sudo -n`, detached; log `~/LEDClient.log` on the Pi) and leaves it running. Real rig 2026-11-30: start + connect + blank in 1.5 s. If the start fails, the run continues with a warning, as legacy did.
 - **Unported legacy pieces:**
   - `tests/tracking_tests/full_tracker*.py`: experimental trackers.
   - The Flask/redis web viewer, which was unused; it is replaced by `view_live.py`.
