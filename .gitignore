@@ -20,6 +20,9 @@ env/
 
 # anything in data folders
 data/**
-# calibration wizard logs
+# calibration wizard logs and verification reports (local, like the .h5 files)
 calibrations/logs/
-calibrations/verification/*_sim.json
+calibrations/verification/
+
+# MkDocs build output
+site/

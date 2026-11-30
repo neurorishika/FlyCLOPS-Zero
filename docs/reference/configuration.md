@@ -1,0 +1,415 @@
+# Configuration keys
+
+!!! user "In plain words"
+    The rig's settings live in one text file, `config.yaml`, at the top of the repository. It says which camera
+    to use, where the projector is, which calibration file is active, where data goes, and so on. Each
+    experiment has its own small settings file with the experiment's numbers (durations, widths, colours).
+    You normally never edit either: the calibration wizard writes the camera and calibration settings for you,
+    and the run console fills in everything else. If you do need to change one value for one run, use
+    `--set` on the command line (examples below) instead of editing the file.
+
+    A misspelt setting is **refused** with a suggestion ("did you mean `late_latch_ms`?"), so a typo can never
+    silently run with the wrong value.
+
+!!! safety "Safety"
+    `config.yaml` controls real hardware: the IR backlight plug, the LED panel and which calibration runs use.
+    Change it only when you know why, keep a note of the old value, and never point
+    `rig.calibration` at a calibration you have not verified (see [Verifying a calibration](../user-guide/verify-calibration.md)).
+    Normally it stays `active`: switch calibrations with `scripts/calibrations.py activate`
+    ([Managing calibrations](../user-guide/calibrations.md)). Calibrations must never be deleted.
+
+## Where settings come from
+
+!!! user "In plain words"
+    Three layers, each overriding the one before: the rig file, then the experiment file, then anything you
+    type with `--set`.
+
+```mermaid
+flowchart LR
+    A["config.yaml<br/>(rig: camera, display, hardware, ...)"] --> M((deep merge))
+    B["experiments/&lt;family&gt;/&lt;name&gt;/&lt;variant&gt;.yaml<br/>(experiment: only)"] --> M
+    M --> S["--set key.path=value<br/>(command line / run console)"]
+    S --> R["final config<br/>(saved in session.json)"]
+```
+
+1. **`config.yaml`** (repo root) is loaded and validated by `load_rig_config()`
+   (`src/flyclopszero/utils/config_loader.py`). An empty `experiment:` section is added if missing.
+   `rig.calibration` is then resolved through the calibration store (`calibration/store.py:
+   apply_to_config`): it becomes the absolute path of the calibration file, `rig.calibration_id` is set,
+   and `camera.offset_x/offset_y`, `camera.width/height` and `camera.exposure_us` are **replaced by the values the
+   calibration records**: from the registry for a stored calibration, from the file's own attributes for a file
+   outside the store. The `config.yaml` values are only a fallback for files that do not record them (e.g.
+   imported legacy files without those attributes).
+2. **The experiment's YAML** (`experiments/<family>/<name>/config.yaml` or `<variant>.yaml`) is loaded by
+   `load_config(experiment_id)`. It may contain only `experiment:` (and `legacy:`, the old script name, which is
+   removed before the merge). It is **deep-merged** over the rig config with `deep_merge()`: nested mappings merge
+   key by key, everything else (numbers, strings, **lists**) is replaced whole.
+3. **Command-line overrides** are applied by `apply_overrides()` in `src/flyclopszero/run/session.py`, in this
+   order: the shortcut flags (`--camera`, `--replay`, `--preview`, `--headless`, `--no-record`, `--duration`,
+   `--fit-duration`; `--n-targets` for test runs), then `--set rig.calibration=…` if given (resolved like step 1:
+   path, `rig.calibration_id`, and that calibration's ROI, size and exposure), then every other `--set KEY=VALUE`
+   in the order given (so e.g. `--set camera.exposure_us=…` still wins).
+4. The supervisor then adds runtime keys starting with `_` (`_experiment_id`, `_calibration_sha1`,
+   `_measured_fps`, `_metadata`, `_balance`). These cannot be set by you.
+
+The final, merged config of every run is saved in the session folder's `session.json`
+(see [Data files](data-files.md)).
+
+| Flag | Same as |
+|---|---|
+| `--camera synthetic` | `camera.type: synthetic` |
+| `--replay VIDEO` | `camera.type: replay` and `camera.path: <absolute path of VIDEO>` |
+| `--preview` | `display.preview: true` |
+| `--headless` | `display.headless: true` |
+| `--no-record` | `recording.camera.enabled: false` and `recording.stimulus.enabled: false` |
+| `--duration S` | `experiment.max_duration_s: S` |
+| `--fit-duration S` | `experiment.fit_duration_s: S` |
+| `--n-targets N` (test runs only) | `experiment.n_targets: N` |
+| `--data-dir DIR` | replaces `data_dir` for this run (and the console's remembered folder) |
+
+## Validation rules
+
+!!! user "In plain words"
+    Three rules keep the settings honest: unknown names are refused, experiment files cannot touch the rig,
+    and `--set` cannot invent new names.
+
+!!! tech "Under the hood"
+    `src/flyclopszero/utils/config_schema.py` lists every key the code reads. Schema nodes are `LEAF` (any value),
+    `OPEN` (a mapping with free keys: `metadata`, `experiment`, `realtime.*`) or a dict of child nodes (a closed
+    section). History: stages read settings with `cfg.get(key, default)`, so a typo such as
+    `display.late_latch_m: 3` used to run silently with the 5 ms default.
+
+1. **Unknown key → error with the nearest valid name.** `validate()` walks `config.yaml` and raises
+   `ConfigError` listing *every* unknown key, each with a `difflib` suggestion. Top-level keys starting with `_`
+   are skipped (runtime values).
+2. **Experiment YAML may hold only `experiment:` (and `legacy:`).** `validate_experiment_file()` refuses anything
+   else, so an experiment can never change the rig (exposure, gain, calibration, hardware).
+3. **`--set` cannot create keys.** `validate_override()` checks the path before `set_dotted()` writes:
+    - rig sections: every name must be in the schema; inside an `OPEN` mapping anything goes;
+    - `experiment.*`: the key must already exist in this experiment's merged config, **or** be one of the framework
+      keys (`n_targets`, `seed`, `start_on`, `min_update_hz`, `max_duration_s`, `init_timeout_s`, `fit_duration_s`),
+      which have defaults in code;
+    - list indices must exist (`display.gain[5]` on a 3-element list fails);
+    - you cannot go below a plain value (`display.gain.x`), and you cannot set runtime keys (`_metadata.x`).
+
+Real error messages (from `set_dotted()` on `strip/gradient_motion`):
+
+```text
+--set display.late_latch_m: unknown config key 'late_latch_m' (did you mean 'late_latch_ms'?)
+--set camera.exposure: unknown config key 'exposure' (did you mean 'exposure_us'?)
+--set display.gain[5]: index [5] does not exist
+--set display.gain.x: 'x' is below a plain value
+--set experiment.stim_seconds: this experiment has no key 'stim_seconds'
+--set _metadata.x: runtime keys cannot be set
+```
+
+!!! warning "Replacing a whole section"
+    `--set rig=x` passes validation (the key `rig` exists) and replaces the whole section with a plain value,
+    which then breaks the run. Always set leaf keys (`rig.id=...`), not sections.
+
+## `--set` syntax
+
+```text
+--set section.key=value
+--set section.list_key[i]=value
+--set experiment.nested.key=value
+```
+
+- The key is split on `.`; each part may end in one or more `[i]` list indices (0-based).
+- Everything after the first `=` is the value, **parsed as YAML**: `960` → int, `0.9` → float, `true` → bool,
+  `null` → None, `[1, 0, 0]` → list, `outward` → string. Quote the whole argument in the shell when the value has
+  spaces or brackets.
+- `--set` may be repeated; later ones win.
+
+```bash title="Examples"
+# experiment numbers
+python scripts/run_experiment.py strip/gradient_motion --set experiment.condition_s=300
+python scripts/run_experiment.py strip/gradient_motion --set experiment.grating.speed=10
+python scripts/run_experiment.py strip/gradient_motion --set "experiment.color=[1, 0, 0]"
+# one element of a list (second channel of the projector gain)
+python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --set "display.gain[1]=0.9"
+# rig keys that are absent from config.yaml but in the schema are allowed
+python scripts/run_experiment.py trail/closed_loop_trail/blueback --camera synthetic --headless \
+    --set tracker.accel_noise_px_s2=2000 --set experiment.init_timeout_s=0
+# open mapping: free keys
+python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --set realtime.sched_fifo.tracker=50
+# a list inside an experiment's list (if the experiment has one)
+python scripts/run_experiment.py <exp> --set "experiment.segments[0].duration_s=960"
+```
+
+`scripts/tracker_parity.py` has its own `--set` for `tracker.<key>=value`; `scripts/fault_matrix.py` passes
+`--set postprocess.overlay_speedup=0` to its runs. See [Command line](cli.md).
+
+## Key reference
+
+Columns: **default** is the value in `config.yaml` today; when a key is absent from `config.yaml`, the code
+default is given as *(code: …)*. "Read in" names the file that uses the key.
+
+### Top level
+
+| key | default | type / unit | plain meaning | technical detail |
+|---|---|---|---|---|
+| `data_dir` | `data` | path (relative to repo root) | Where datasets and test runs are saved. | Read in `scripts/run_experiment.py`. Precedence: `--data-dir` > the run console's remembered folder (QSettings `FlyCLOPS-Zero/run-console`, key `data_dir`; ignored for `--metadata` and `--autotest`) > `data_dir`. Test runs go to `<data_dir>/_unassigned/`. |
+| `metadata` | see below | open mapping | Lab-wide defaults and word lists for the run form. | `OPEN` node: any keys. |
+| `experiment` | `{}` | open mapping | The experiment's own numbers. | Filled from the experiment YAML; see [experiment](#experiment). |
+| `logging.level` | `INFO` | `DEBUG`/`INFO`/`WARNING`/`ERROR` | How much each stage writes to `logs/<stage>.log`. | `init_stage()` in `src/flyclopszero/core/runtime.py`; unknown names fall back to INFO. |
+
+### `metadata`
+
+!!! user "In plain words"
+    Pre-filled values for the run form, and the starting word lists offered in its drop-downs.
+
+| key | default | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `metadata.defaults.species` | `Drosophila melanogaster` | string | Pre-filled species. | `suggest_pre()` in `src/flyclopszero/datasets/autofill.py` merges `schema.DEFAULTS` ← `metadata.defaults` ← the dataset's `dataset.yaml: defaults`. |
+| `metadata.defaults.strain` | `""` | string | Strain marker; blank = none. | as above |
+| `metadata.defaults.manipulation` | `none` | string | Default manipulation. | as above |
+| `metadata.defaults.num_arenas` | `1` | int | Arenas per run. | as above |
+| `metadata.defaults.<field>` | — | string | Any other form field default (`room`, `experimenter`, `housing`, `food`). | Same merge; `experimenter` is still taken from the dataset's last run first. |
+| `metadata.vocab.<field>` | `species: [Drosophila melanogaster]` | list of strings | Seed words for a drop-down. | Fields in `schema.VOCAB_FIELDS`: `experimenter`, `room`, `assay_type`, `species`, `strain`, `genotype`, `manipulation`, `housing`, `food`. Merged with values used in earlier runs (`DataRoot.vocabulary`). See [Datasets internals](../technical/datasets.md). |
+
+### `rig`
+
+| key | default | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `rig.id` | `fcz1` | string | Short rig name, part of every run tag. | Run tag `{YYYYMMDD}_{experimenter}_bh_{co\|ol\|mixed}_r{NN}_{rig.id}_{M}m_{F}f`; run numbers count per rig per day. Read in `scripts/run_experiment.py`. |
+| `rig.state_dir` | `/mnt/sda1/FlyCLOPS-rig` | path | Where the rig's state lives, outside the repository. | `<state_dir>/calibrations/` is the [calibration store](../user-guide/calibrations.md) (`registry.json`, one folder per calibration, `logs/`). If the store is missing, runs refuse to start: `calibration: no calibration store at '…' (rig.state_dir)`. Unset: calibrations are plain files (fallback). |
+| `rig.calibration` | `active` | `active` \| store id (or unique prefix) \| file path | Which calibration runs use: normally the store's active one. | Resolved at load time by `apply_to_config` (also old `calibrations/<name>.h5` paths, by original file name). **Never edited by the wizard** or `calibrations.py activate`; they change the store's active entry. `prepare_run` copies the file into the session folder (`calibration.h5`, sha1 checked); every stage loads that copy via `load_run_calibration()` and must match `_calibration_sha1`. `--set rig.calibration=<id\|file>` is resolved the same way (path, `rig.calibration_id`, that calibration's camera ROI, size and exposure) before the other `--set` overrides. See [Calibration internals](../technical/calibration.md#saving-activation-and-storage). |
+| `rig.calibration_method` | `null` | `distortion` \| `homography` \| `none` \| null | Only for old legacy `calib.h5` files. | Passed as `method=` to `load_calibration()`; ignored for native files. |
+
+`rig.calibration_id`, `rig.calibration_error` and `rig.calibration_original` are filled in at load or
+run time (store id; why no calibration could be resolved; the store path before the session copy).
+They are not set in `config.yaml`; the first and last appear in `session.json`.
+
+### `camera`
+
+!!! user "In plain words"
+    Which camera, which part of the sensor, and how long each picture is exposed. The sensor area (`width`,
+    `height`, `offset_x`, `offset_y`) and `exposure_us` are **always taken from the calibration in use** when it
+    records them (from the registry for a stored calibration, from the file's own attributes for a file outside
+    the store), because it was measured with them. The values in `config.yaml` are only a fallback for
+    calibration files that do not record them (e.g. imported legacy files). `--set camera.…` overrides still win.
+
+| key | default | type / unit | plain meaning | technical detail |
+|---|---|---|---|---|
+| `camera.type` | `basler` | `basler` \| `synthetic` \| `replay` | Real camera, made-up flies, or a recorded video. | `src/flyclopszero/camera/base.py`. Anything but `basler` is a simulated camera: hardware (IR plug, LED panel) is skipped and the ROI check is not done. `--camera`/`--replay` set it. |
+| `camera.index` | `0` | int | Which Basler camera if several are attached. | `camera/basler.py`, used when `serial` is null. |
+| `camera.serial` | `null` | string | Pick the camera by serial number instead. | `camera/basler.py`. |
+| `camera.width` | `2048` | px | Width of the sensor area read out (ROI). | Taken from the calibration in use (`camera_size`; `config.yaml` only as a fallback). Must match the calibration's camera size (`Calibration.check_camera_roi`). Also sizes the shared-memory ring. |
+| `camera.height` | `2048` | px | Height of the ROI. | as above |
+| `camera.offset_x` | `260` | px | ROI left edge on the sensor. | **Taken from the calibration in use** (registry `roi_offset`, or the file's `camera_offset_x/y`); the value here is only a fallback for a file that does not record it. Must match the calibration (checked at startup for `basler`: "camera ROI offset … != calibration offset …"). Sensor 2472×2064. |
+| `camera.offset_y` | `8` | px | ROI top edge on the sensor. | as above; only ±8 px of vertical freedom with a 2048 ROI. |
+| `camera.exposure_us` | `8091` | µs | Exposure for experiments (IR light). | **Taken from the calibration in use** (experiment exposure measured on the wizard's camera-position step, rounded to µs; registry or the file's `experiment_exposure_us`); the value here is only a fallback for a file that does not record it. Code default 9000. |
+| `camera.ir_target_level` | `143` | grey level 0–255 | Brightness the wizard aims for when it sets the experiment exposure. | `CalibrationEngine` (`calibration/procedure.py`): auto-exposure to this arena median (code default 160). |
+| `camera.max_exposure_us` | `9200` | µs | Upper limit for that exposure. | Keeps ~108 fps (code default 9200). |
+| `camera.gain` | `0.0` | dB | Camera analogue gain. | `camera/basler.py`. |
+| `camera.fps` | `0` | Hz | Frame-rate cap; 0 = as fast as possible. | 0 = free run (~108 fps at 9 ms exposure). For synthetic/replay cameras a non-zero value is their frame rate. |
+| `camera.nominal_fps` | `100` | Hz | Frame rate written in the video file header when `fps` is 0. | True per-frame timing is always in `data.h5` (`video_camera`). Also the synthetic/replay rate when `fps` is 0. |
+| `camera.driver_buffers` | `32` | count | Camera driver buffer count. | pypylon `MaxNumBuffer`. |
+| `camera.ring_slots` | `128` | count | How many frames the shared-memory buffer holds. | `FrameRing` depth: 128 × 4 MB = 512 MB, ~1.2 s at 108 fps. See [Frames & messages](../technical/frames-and-messages.md). |
+| `camera.pixel_format` | *(code: `Mono8`)* | Basler pixel format | Image format from the camera. | Only Mono8 is used by the pipeline. |
+| `camera.path` | — | path | Video to replay. | Replay camera only; set by `--replay`. |
+| `camera.loop` | *(code: `true`)* | bool | Restart the replay video at its end. | `camera/replay.py`. |
+| `camera.start_frame` | *(code: `0`)* | frame index | Start the replay at this frame. | `camera/replay.py`. |
+| `camera.n_flies` | *(code: `4`)* | count | Number of made-up flies. | Synthetic camera (`camera/synthetic.py`). |
+| `camera.noise` | *(code: `4`)* | grey levels | Image noise of the synthetic camera. | synthetic |
+| `camera.seed` | *(code: `0`)* | int | Random seed of the synthetic flies. | synthetic |
+| `camera.speed_px_s` | *(code: `150`)* | px/s | Synthetic fly speed. | synthetic |
+| `camera.fly_length_px` | *(code: `30`)* | px | Synthetic fly length. | synthetic |
+| `camera.arena_center_px` | *(code: image centre)* | [x, y] px | Synthetic arena centre. | synthetic |
+| `camera.arena_radius_px` | *(code: from image size)* | px | Synthetic arena radius. | synthetic |
+
+### `tracker`
+
+!!! user "In plain words"
+    How flies are found in each picture and followed over time. The defaults reproduce the legacy tracker;
+    change them only together with `scripts/tracker_parity.py` before/after numbers.
+
+All keys except the last six go to `TrackerParams` (`src/flyclopszero/behavior/tracker.py`) via
+`TrackerParams.from_config`. See [Tracker stage](../technical/tracker.md).
+
+| key | default | type / unit | plain meaning | technical detail |
+|---|---|---|---|---|
+| `tracker.threshold_value` | `50` | grey levels | How much darker than the background a pixel must be to count as fly. | Threshold on the uint8 running-max background difference. |
+| `tracker.morph_kernel_size` | `5` | px | Size of the clean-up filter. | Open/close kernel. |
+| `tracker.min_contour_area` | `50` | px² (full res) | Smallest blob counted as a fly. | Area filter in `detect_blobs`. |
+| `tracker.max_contour_area` | `500` | px² (full res) | Largest blob counted as a fly. | as above |
+| `tracker.min_detection_counts` | `10` | frames | Frames in a row with exactly the right number of flies before tracking starts. | Consecutive frames with exactly `n_targets` blobs; the experiment clock starts after it. |
+| `tracker.max_assignment_cost` | `25` | px + rad | Furthest a fly may move between frames and keep its identity. | Hungarian gate (legacy `max_distance_threshold`). |
+| `tracker.angle_cost_weight` | *(code: `1.0`)* | — | Weight of orientation in the identity match. | `cost = pos_cost + w·ang_cost`. |
+| `tracker.smoothing_tau_s` | `0.5` | s | How strongly speeds/directions are smoothed. | EMA time constant; 0.5 s = legacy alpha 0.1 at ~20 fps. |
+| `tracker.smoothing_alpha` | *(code: `null`)* | 0–1 | Legacy per-frame smoothing weight. | If set, overrides `smoothing_tau_s`. |
+| `tracker.velocity_window_s` | `0.05` | s | Time window for raw speed. | Legacy ~50 ms loop. |
+| `tracker.moving_threshold` | `5` | px/s | Below this speed the fly's direction is held. | Holds `direction_smooth`. |
+| `tracker.accel_noise_px_s2` | *(code: `3000`)* | px/s² | Expected fly acceleration. | Kalman white-noise-acceleration σ. |
+| `tracker.measurement_noise_px` | *(code: `1.0`)* | px | Expected position error of a detection. | Kalman measurement σ. |
+| `tracker.fallback_to_prediction` | `false` | bool | Fill a missed frame with the predicted position. | Off: misses are flagged, not filled. Legacy alias `fallback_to_last_position`. |
+| `tracker.process_scale` | `1` | factor | 2 = track on a half-size image (faster, less precise). | Areas stay in full-res px. |
+| `tracker.background_decay` | *(code: `0.0`)* | per frame | Let the background slowly forget. | 0 = legacy pure running max. |
+| `tracker.prediction_lead_s` | `0.03` | s | How far ahead `future_x/future_y` predict. | ≈ capture → photon latency. |
+| `tracker.reacquire_speed_px_s` | *(code: `800`)* | px/s | How fast the search area for a lost fly grows. | Gate = `max_assignment_cost` + speed × time missing. 0 = no re-acquisition. |
+| `tracker.reacquire_max_px` | *(code: `600`)* | px | Largest search area for a lost fly (~46 mm). | Cap on the gate. |
+| `tracker.reacquire_ambiguity_ratio` | *(code: `1.5`)* | ratio | When two matches are this close, wait. | Runner-up within ratio → wait. |
+| `tracker.reacquire_max_wait_s` | *(code: `1.0`)* | s | How long to wait before assigning an ambiguous match. | Then assigned with `ambiguous: true` in the [`track_reacquired`](events.md#track_reacquired) event. |
+| `tracker.n_targets` | *(code: `1`)* | count | Number of flies. | Overridden by `experiment.n_targets` in runs. |
+| `tracker.max_distance_threshold`, `fallback_to_last_position` | — | — | Legacy names. | Mapped to `max_assignment_cost` / `fallback_to_prediction`. |
+| `tracker.kalman_noise_covariance`, `kalman_measurement_noise_covariance`, `process_noise`, `measurement_noise` | — | — | Legacy names, accepted and ignored. | Dropped in `from_config`. |
+| `tracker.mask_arena` | `true` | bool | Only look for flies inside the arena. | `processes/tracker_process.py`. |
+| `tracker.arena_mask_margin_mm` | `2.0` | mm | Extra margin outside the arena edge that is still searched. | Added to the calibration's arena radius. |
+| `tracker.debug_every` | `10` | frames | How often to send a live-view image (0 = off). | Feeds the run console's live view and `scripts/view_live.py`. |
+| `tracker.debug_size` | `1024` | px | Size of the live-view image. | 0 = full 2048²: ~18 ms of tracker time per image instead of ~2 ms. |
+| `tracker.arena_check` | *(code: `true`)* | bool | Compare the arena edge with the calibration at each run. | Emits [`arena_check`](events.md#arena_check). |
+| `tracker.arena_check_frames` | *(code: `300`)* | frames | When the arena check runs. | Max over every 10th frame up to this frame (removes walking flies). |
+
+### `display`
+
+!!! user "In plain words"
+    Where the projector picture goes and how it is drawn. The defaults are tuned for this rig; the most common
+    temporary change is `--preview` (draw in a small window instead of the projector).
+
+Read in `processes/renderer_process.py` unless noted. See [Renderer stage](../technical/renderer.md).
+
+| key | default | type / unit | plain meaning | technical detail |
+|---|---|---|---|---|
+| `display.position` | `[0, 0]` | [x, y] screen px | Projector's top-left corner on the desktop. | `SDL_VIDEO_WINDOW_POS`. Also used by `run_focus.py`, `run_calibration.py`. |
+| `display.fullscreen` | `false` | bool | Exclusive full screen on the projector. | Picks the display with the projector's size; bypasses the compositor. |
+| `display.sync_display` | `DP-1` | output name | Which monitor output to sync to. | `__GL_SYNC_DISPLAY_DEVICE` (`configure_nvidia_env`). |
+| `display.refresh_hz` | `59.81` | Hz | Projector refresh rate. | Frame period for late-latching; stimulus.mp4 rate. |
+| `display.late_latch_ms` | `5.0` | ms | How late before each projector frame to draw it. | Lower = less latency, more missed vblanks. Measured: 5 ms → p50 16.4 ms, 0–1 missed/min; 3 ms → 14.5 ms, 1–5/min; 2 ms → 13.5 ms, 6–7/min. |
+| `display.finish_after_flip` | *(code: `true`)* | bool | Wait until the frame is really shown. | `glFinish` after swap so `t_flip` is the vblank (else ~4.7 ms early). |
+| `display.canvas_scale` | `0.5` | factor | Resolution of the drawing canvas vs. the camera. | 0.5 → 1024² camera-space canvas. |
+| `display.msaa` | `4` | samples | Edge smoothing. | MSAA samples of the canvas. |
+| `display.mask_arena` | `true` | bool | Black outside the arena. | Uses the calibration's coating circle (`Calibration.mask_*`). |
+| `display.mask_margin_mm` | `0.0` | mm | Grow/shrink that mask. | |
+| `display.gain` | `[1.0, 1.0, 1.0]` | per-channel factor | Dim red, green or blue. | Multiplies the canvas colour before the flat-field; clamped to 0–1. |
+| `display.flatfield` | `true` | bool | Make the light even across the arena. | Applies the calibration's uniformity correction if it has one. A renderer warning names old power-law files. See [Illumination uniformity](../technical/uniformity.md). |
+| `display.dither` | `true` | bool | Avoid banding at dim levels. | 4×4 ordered dither to 8 bits after the flat-field. |
+| `display.thumb_size` | `[512, 512]` | [w, h] px | Size of `stimulus.mp4`. | Camera-space thumbnails into the stimulus ring. |
+| `display.preview` | `false` | bool | Draw in a small window on the operator screen. | `--preview`. Window at `preview_position`. |
+| `display.preview_position` | `[1400, 100]` | [x, y] screen px | Where that window goes. | |
+| `display.headless` | `false` | bool | Draw without any window. | Offscreen GL context; `--headless`. |
+| `display.stale_scene_ms` | *(code: `250`)* | ms | How long without a new stimulus before warning. | Emits [`scene_stale`](events.md#scene_stale). |
+| `display.stale_scene_policy` | *(code: `freeze`)* | `freeze` \| `blank` | What to show then: last picture, or black. | |
+| `display.projector_width` | *(code: `1280`)* | px | Projector width. | Read only by `calibrate.py`, `run_focus.py`, `run_calibration.py`, `stability_test.py`; runs take the size from the calibration. |
+| `display.projector_height` | *(code: `800`)* | px | Projector height. | as above |
+
+### `recording`
+
+!!! user "In plain words"
+    Video recording of the camera (`camera.mp4`) and of the stimulus (`stimulus.mp4`). Leave both on for real
+    runs; `--no-record` turns both off for tests.
+
+Both subsections `recording.camera` and `recording.stimulus` accept the same keys. Read in
+`processes/recorder_process.py` and `run/session.py`. See [Recorder stage](../technical/recorder.md).
+
+| key | default (camera / stimulus) | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `enabled` | `true` / `true` | bool | Record this video. | If false the recorder stage (and the stimulus ring) is not created. |
+| `scale` | `1` / *(code 1)* | factor | 2 = half-size video. | Output size `w/scale` × `h/scale`, rounded to even. |
+| `codec` | `h264_nvenc` / `h264_nvenc` | ffmpeg codec | Video encoder. | `*_nvenc` → constqp; other codecs → `-crf`. |
+| `preset` | `p4` / `p4` | string | Encoder speed/quality preset. | Code default `p4` (nvenc) or `veryfast` (others). |
+| `qp` | `20` / `23` | 0–51 | Quality (lower = better, bigger). | nvenc `-qp` (code default 18). |
+| `crf` | *(code: 18)* | 0–51 | Quality for non-nvenc codecs. | |
+| `lossless` | `false` / — | bool | Lossless video. | nvenc `-tune lossless`. |
+| `fps` | *(code: measured)* | Hz | Frame rate written in the file. | Default: camera's reported fps (`logs/camera_info.json`) or `display.refresh_hz`. |
+| `out_pix_fmt` | *(code: `yuv420p`)* | ffmpeg pix_fmt | Output pixel format. | |
+| `fragmented` | *(code: `true`)* | bool | Keep the file playable if recording is killed. | Fragmented mp4, fragment per keyframe. |
+| `gop` | *(code: ~1 s of frames)* | frames | Keyframe interval. | Bounds the loss after a crash. |
+
+### `postprocess`
+
+| key | default | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `postprocess.legacy_export` | `true` | bool | Also write `data_legacy.h5` for the old notebook. | `analysis/export_legacy.py`, after the run (`RunSession.postprocess`). |
+| `postprocess.overlay_speedup` | `20` | factor | Make `overlay_x20.mp4` (camera + stimulus, 20× speed); 0 = off. | `analysis/overlay.py`. |
+| `postprocess.overlay_size` | `1024` | px | Size of the overlay video. | |
+
+### `hardware`
+
+!!! safety "Safety"
+    These keys switch real devices. For simulated cameras (`synthetic`, `replay`) both devices are skipped.
+
+Read in `setup_hardware()` / `teardown_hardware()` (`src/flyclopszero/run/session.py`), and by `calibrate.py`,
+`run_focus.py`, `run_calibration.py`, `stability_test.py` for the backlight.
+
+| key | default | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `hardware.ir_backlight.enabled` | `true` | bool | Switch the IR backlight (Kasa smart plug) on before the run. | `io/power.py: KasaPlug`, verified. |
+| `hardware.ir_backlight.host` | `192.168.0.1` | IP / hostname | Address of the plug. | Required when enabled. |
+| `hardware.ir_backlight.required` | `true` | bool | Stop the run if the backlight cannot be switched on. | Error tells you to set it false to run anyway. |
+| `hardware.ir_backlight.off_at_end` | `true` | bool | Switch the backlight off after the run. | As legacy did. |
+| `hardware.led_panel.enabled` | `true` | bool | Set the LED panel's image at the start. | Best effort: failure only warns. |
+| `hardware.led_panel.host` | `flyprojection-server` | hostname | The Raspberry Pi running `LEDClient.py`. | `io/led.py: LEDPanel`. |
+| `hardware.led_panel.port` | `65432` | TCP port | Its port. | |
+| `hardware.led_panel.rows` | `64` | count | Panel rows. | |
+| `hardware.led_panel.cols` | `8` | count | Panel columns. | |
+| `hardware.led_panel.color` | `[0, 0, 0]` | RGB 0–255 | Colour of the whole panel. | Legacy always sent black. |
+| `hardware.led_panel.autostart` | `true` | bool | Start `LEDClient.py` on the Pi if it is not running. | SSH key login, `sudo -n`, detached; log `~/LEDClient.log` on the Pi. |
+| `hardware.led_panel.ssh_user` | `flyprojection` | user | SSH login on the Pi. | |
+| `hardware.led_panel.client_dir` | `ws2812b_controller` | path | Folder of `LEDClient.py` on the Pi (relative to home). | |
+
+### `realtime`
+
+!!! user "In plain words"
+    Advanced CPU scheduling. On this rig the tracker and renderer each get their own CPU pair with real-time
+    priority, and the other stages run on the idle cores. The layout is specific to this PC: remove or edit it
+    for a different machine.
+
+Read in `init_stage()` (`src/flyclopszero/core/runtime.py`). Each is an open mapping
+`{stage name: value}`, stage names `camera`, `tracker`, `experiment`, `renderer`, `logger`,
+`recorder_camera`, `recorder_stimulus`.
+
+| key | default | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `realtime.cpu_affinity` | tracker `[12, 13]`, renderer `[14, 15]`, experiment `[16–19]`, camera `[20–23]`, both recorders `[24–31]`, logger `[16–23]` | `{stage: [cpu, ...]}` | Pin a stage to CPU cores. | `os.sched_setaffinity`. Host i9-14900K: 0–15 = P-cores (shared with the desktop), 16–31 = E-cores. Replay A/B 2026-11-30 with 14 CPU+memory hogs on 0–15: frame → flip p50/p95 139/301 ms (default) vs 24/36 ms with this layout. |
+| `realtime.nice` | `{}` | `{stage: int}` | Lower/raise a stage's priority. | `os.nice`; negative values need privileges (refusal logged, harmless). |
+| `realtime.sched_fifo` | `{tracker: 50, renderer: 50}` | `{stage: priority}` | Real-time scheduling for a stage. | `SCHED_FIFO` for the stage process; threads it starts later (ZMQ I/O, GL driver) inherit it; OpenCV is set single-threaded. Needs `ulimit -r` ≥ priority. **Refused for a stage pinned to a single CPU** (replay A/B 2026-11-28: track→logic p99 1.2 s from starving its own ZMQ thread). |
+
+### `calibration`
+
+| key | default | type | plain meaning | technical detail |
+|---|---|---|---|---|
+| `calibration.exposure_us` | *(code: `40000`)* | µs | Exposure for the **older** CLI calibration. | Only `scripts/run_calibration.py` (its `--exposure-us` wins). The wizard uses frame-locked exposures instead. |
+
+### `experiment`
+
+!!! user "In plain words"
+    The experiment's own numbers come from its YAML file and are described on the experiment's page
+    ([Experiments](../experiments/index.md)). A few general keys work for every experiment.
+
+Framework keys (`EXPERIMENT_FRAMEWORK_KEYS`), read in `processes/experiment_process.py` and `run/session.py`.
+They may be `--set` even when the experiment's YAML does not list them.
+
+| key | default | type / unit | plain meaning | technical detail |
+|---|---|---|---|---|
+| `experiment.n_targets` | *(code: `1`; most experiments set it)* | count | Number of flies in the arena. | Tracking waits for exactly this many blobs. 0 = empty-arena control (starts when no blobs are seen). Dataset runs take it from the metadata. |
+| `experiment.seed` | *(code: current time)* | int | Random seed. | `ExperimentContext.seed`, recorded in `experiment_setup.json`. |
+| `experiment.start_on` | *(code: `tracking`)* | `tracking` \| `immediate` | When the experiment clock starts. | `tracking` = after tracking initialises. |
+| `experiment.min_update_hz` | *(code: `60`)* | Hz | Minimum stimulus update rate when tracking is slow. | Fallback timer so the stimulus never freezes. |
+| `experiment.max_duration_s` | *(code: none)* | s | Hard stop after this time. | `--duration`. Result reason `max_duration`. |
+| `experiment.init_timeout_s` | *(code: `300`)* | s | Give up if the flies are not all found within this time. | 0 = wait forever. Ends the run failed (`init_timeout`), event [`tracking_init_timeout`](events.md#tracking_init_timeout). |
+| `experiment.fit_duration_s` | *(code: none)* | s | Squeeze the whole schedule into this time (testing). | `--fit-duration`; every segment scaled by the same factor. |
+
+## Adding a new configuration key
+
+1. Read it in code with a default: `cfg.get("display", {}).get("my_key", 1.0)`.
+2. Add the name to `schema()` in `src/flyclopszero/utils/config_schema.py` (for the tracker: a field of
+   `TrackerParams`, which the schema picks up automatically; for a new experiment framework key:
+   `EXPERIMENT_FRAMEWORK_KEYS`).
+3. Optionally add it, with a comment, to `config.yaml`.
+4. Run `python -m pytest -q tests/test_config.py`. It fails if code reads a key with `.get("...")` that the schema
+   does not list, if `config.yaml` has a key the schema does not list, or if an experiment YAML has a key no code
+   reads.
+5. Document it on this page.
+
+Experiment-specific numbers do not go into the schema: put them under `experiment:` in the experiment's YAML and
+read them from `self.cfg` (see [Writing a new experiment](../experiments/writing.md)).
+
+## See also
+
+- [Command line](cli.md): `--set` and the shortcut flags.
+- [Data files](data-files.md): `session.json` holds the final merged config of every run.
+- [Events](events.md): what `arena_check`, `scene_stale`, `track_reacquired` mean.
+- [Supervisor & shutdown](../technical/supervisor.md), [Tracker stage](../technical/tracker.md),
+  [Renderer stage](../technical/renderer.md), [Recorder stage](../technical/recorder.md).
+- API: [`flyclopszero.utils`](api/utils.md).

@@ -1,0 +1,177 @@
+# Static experiments and the example
+
+!!! user "In plain words"
+    The **static** experiments show a picture that never changes and never reacts to the flies:
+    a **black** arena (baseline behaviour in darkness) or four **coloured quadrants** (colour or place
+    preference). The flies are still tracked and recorded the whole time.
+
+    The **example** (`examples/sample`) is not a real assay. It is the smallest complete experiment and the
+    starting point for programmers who want to [write a new one](writing.md).
+
+## Darkness, no stimulus
+
+`static/darkness_no_stimulus` · **open loop** · 10 min · legacy `darkness_no_stimulus`
+
+<figure markdown="span">
+  ![darkness_no_stimulus preview](../assets/experiments/static__darkness_no_stimulus.png){ loading=lazy width="320" }
+  <figcaption><code>static/darkness_no_stimulus</code>: the projector is black; only the flies (white circles, model flies in the simulator) move.</figcaption>
+</figure>
+
+<figure markdown="span">
+  ![static/darkness_no_stimulus on the real rig](../assets/experiments/real/static__darkness_no_stimulus.png){ loading=lazy width="900" }
+  <figcaption><b>On the real rig:</b> <code>static/darkness_no_stimulus</code> in a real session recorded on 2026-05-07 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+</figure>
+
+!!! user "In plain words"
+    The projector shows **black** for 10 min. Only tracking and recording run. It measures how flies behave
+    with no visual stimulus, under the IR backlight that they cannot see. It is the baseline for the other
+    experiments, and the 16 legacy darkness sessions were used to build the simulator's model flies.
+
+**Schedule:** one segment, `darkness`, `duration_s` (600 s).
+
+| key | default | unit | meaning |
+|---|---|---|---|
+| `n_targets` | 5 | flies | number of flies |
+| `duration_s` | 600 | s | run length |
+| `background` | `[0, 0, 0]` (code default, not in the YAML) | RGB drive 0–1 | arena colour |
+
+**Logged:** no per-fly fields beyond the framework columns (`seq`, `frame_id`, `fresh`, `t`, `id`); per update
+`segment_index`, `segment`. The tracking itself is in the `tracking` table of `data.h5`.
+
+## Thermal quadrants
+
+`static/thermal_quadrants` · **open loop** · 60 min · legacy `thermal_quadrants`
+
+<figure markdown="span">
+  ![thermal_quadrants preview](../assets/experiments/static__thermal_quadrants.png){ loading=lazy width="320" }
+  <figcaption><code>static/thermal_quadrants</code> with the default colours: top-right blue, top-left red, bottom-left magenta, bottom-right black (as on the camera image).</figcaption>
+</figure>
+
+<figure markdown="span">
+  ![static/thermal_quadrants on the real rig](../assets/experiments/real/static__thermal_quadrants.png){ loading=lazy width="900" }
+  <figcaption><b>On the real rig:</b> <code>static/thermal_quadrants</code> in a real session recorded on 2026-04-17 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+</figure>
+
+!!! user "In plain words"
+    Four static **quadrants** of colour for one hour. It records which quadrant each fly is in, so you can
+    measure a preference. "Top" and "bottom" are as on the **camera image** (live view). The legacy script
+    asked for the colours in pop-up dialogs; here they are in the config file, and tracking is now logged
+    (legacy did not track or save anything).
+
+**Schedule:** one segment, `quadrants`, `duration_s` (3600 s).
+
+| key | default | unit | meaning |
+|---|---|---|---|
+| `n_targets` | 1 | flies | number of flies |
+| `duration_s` | 3600 | s | run length |
+| `colors.top_right` | `[0, 0, 1]` | RGB | blue |
+| `colors.top_left` | `[1, 0, 0]` | RGB | red |
+| `colors.bottom_left` | `[1, 0, 1]` | RGB | magenta |
+| `colors.bottom_right` | `[0, 0, 0]` | RGB | black |
+| `rotation_deg` | 0 (code default, not in the YAML) | degrees | rotate all quadrants (positive = clockwise on the image, since y points down) |
+
+**Logged per fly:** `quadrant` (`top_right`, `top_left`, `bottom_left`, `bottom_right`, or `""` when the fly is not tracked).
+
+```python title="experiments/static/thermal_quadrants/experiment.py (quadrant test)"
+# sector angle ranges in the y-down image frame
+SECTORS = {"bottom_right": (0, 0.5 * np.pi), "bottom_left": (0.5 * np.pi, np.pi), "top_left": (np.pi, 1.5 * np.pi), "top_right": (1.5 * np.pi, 2 * np.pi)}
+...
+a = (np.arctan2(fly.y, fly.x) - self.rot) % (2 * np.pi)
+```
+
+!!! tip "Changing a default that is not in the YAML"
+    `--set` can only change keys that exist in the experiment's YAML (or the framework keys such as
+    `seed`), so `--set experiment.rotation_deg=45` is refused. To use a rotation or another darkness
+    colour, add the key to the YAML, preferably as a new variant file (a changed file changes the run's
+    `code_hash`).
+
+## Sample (example for programmers) { #sample }
+
+`examples/sample` · **open loop** · 2 min 12 s · no legacy name
+
+<figure markdown="span">
+  ![sample preview](../assets/experiments/examples__sample.png){ loading=lazy width="900" }
+  <figcaption><code>examples/sample</code>: 6 s blue, 2 min magenta ring on blue, 6 s blue.</figcaption>
+</figure>
+
+!!! user "In plain words"
+    A tiny demonstration: 6 s of blue, then a magenta ring (radius 50 mm, 5 mm wide) for 2 minutes, then 6 s
+    of blue. It records whether each fly is on the ring. Use it to try the software (simulator, test runs),
+    not for data.
+
+**Schedule:** `pre` 6 s → `stim` 120 s → `post` 6 s.
+
+| key | default | unit | meaning |
+|---|---|---|---|
+| `n_targets` | 4 | flies | number of flies (matches the synthetic camera) |
+| `duration_pre_s` / `duration_stim_s` / `duration_post_s` | 6 / 120 / 6 | s | segment durations |
+| `trail_radius_mm` / `trail_width_mm` | 50 / 5 | mm | ring |
+| `colors.background` / `colors.stimulus` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | blue / magenta |
+
+**Logged per fly:** `on_trail` (bool: within `trail_width_mm/2` of the ring, in **every** segment, not only `stim`)
+and `dist_trail_mm` (mm). Per update: `segment_index`, `segment`.
+
+The whole experiment, line by line, is the worked example in [Writing a new experiment](writing.md).
+
+```bash
+python scripts/simulate_experiment.py examples/sample --no-ui
+```
+
+```text title="output"
+examples/sample: simulated 132 / 132 s with 4 model flies (darkness baseline (legacy recordings))
+  pre                    6 s  on_trail 0.00, dist_trail_mm 21.80
+  stim                 120 s  on_trail 0.08, dist_trail_mm 16.79
+  post                   6 s  on_trail 0.04, dist_trail_mm 13.90
+  events: experiment_finished x1
+(2.0 s wall, x67)
+```
+
+## How to run
+
+=== "Run console"
+
+    Create a dataset for `static/darkness_no_stimulus` or `static/thermal_quadrants` (**New…** in the dataset
+    list), fill in the flies and press **Start run**. See [Run console](../user-guide/run-console.md).
+
+=== "Command line"
+
+    ```bash
+    python scripts/datasets.py create CS_darkness --experiment darkness_no_stimulus
+    python scripts/run_experiment.py examples/sample --camera synthetic --headless          # 4 flies, 2 min 12 s
+    python scripts/run_experiment.py static/thermal_quadrants --camera synthetic --headless --n-targets 4 --fit-duration 20
+    ```
+
+=== "Simulator"
+
+    ```bash
+    python scripts/simulate_experiment.py static/thermal_quadrants --no-ui
+    ```
+
+??? tech "Under the hood"
+    Both static experiments are a few lines each and use no family building blocks:
+
+    ```python title="experiments/static/darkness_no_stimulus/experiment.py"
+    class DarknessNoStimulus(Experiment):
+        LOOP = "open"
+        ASSAY = "darkness"
+
+        def setup(self):
+            self.schedule = Schedule([("darkness", float(self.cfg.get("duration_s", 600)))])
+            self.color = self.cfg.get("background", [0, 0, 0])
+
+        def update(self, t, flies):
+            return Scene().disk((0, 0), self.R, self.color)
+    ```
+
+    `ThermalQuadrants.update` draws four `Scene.sector`s of radius `R` (the arena radius from the calibration).
+    `ASSAY` (`darkness`, `quadrants`, `sample`) overrides the family name as the assay label in the run metadata.
+    None of these call `entered()`, so they log no `segment` events.
+
+## See also
+
+- [Experiments overview and catalogue](index.md)
+- [Trail family](trail.md) · [Strip family](strip.md) · [Chord family](chord.md)
+- [Writing a new experiment](writing.md)
+- [Run console](../user-guide/run-console.md) · [Experiment simulator](../user-guide/simulator.md) · [Datasets & groups](../user-guide/datasets.md)
+- [Experiment stage](../technical/experiment-stage.md)
+- API: [experiments](../reference/api/experiments.md) · [stimulus](../reference/api/stimulus.md)

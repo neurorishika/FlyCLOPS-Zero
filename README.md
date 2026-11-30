@@ -14,6 +14,19 @@ What you get:
 
 It replaces the legacy [FlyProjection](/mnt/sda1/Rishika/FlyProjection) scripts and runs the same paradigms; see [experiments/README.md](experiments/README.md).
 
+## Documentation
+
+Full documentation (operator guide with screenshots, experiment catalogue, technical guide, CLI/config/data reference,
+Python API) is an MkDocs Material site in `docs/`:
+
+```bash
+conda activate flyclops-zero
+mkdocs serve          # live preview at http://127.0.0.1:8000
+mkdocs build          # static site in site/
+```
+
+Start at `docs/index.md`; technicians: `docs/user-guide/run-console.md`.
+
 ## Quick start
 
 ```bash
@@ -28,7 +41,9 @@ Other tools:
 ```bash
 python scripts/view_live.py                         # live tracking view while an experiment runs
 python scripts/run_focus.py                         # focus projector (grid) and camera (sharpness score)
-python scripts/run_calibration.py --activate        # calibrate (switch the camera IR filter OFF first)
+./calibrate.sh                                      # calibration wizard (GUI; scripts/calibrate.py)
+./calibrate.sh --verify                             # check the active calibration against the rig
+python scripts/calibrations.py list                 # the calibration store: which one is active, older ones
 python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # dry run, no hardware
 python -m pytest -q tests                           # test suite (no hardware needed)
 ```
@@ -45,6 +60,12 @@ Each run creates `data/<timestamp>_<experiment>_<name>/`:
 | `overlay_x20.mp4` | camera + stimulus at 20× speed |
 | `data_legacy.h5` | legacy FlyProjection layout (`data`, `metadata`) for existing notebooks |
 | `session.json`, `summary.json`, `logs/` | full config and provenance, latency/drop summary, per-process logs |
+| `calibration.h5` | copy of the calibration the run used (its store id is in `session.json`) |
+
+Calibrations are rig state, not code: they live in the calibration store `<rig.state_dir>/calibrations/`
+(`/mnt/sda1/FlyCLOPS-rig/calibrations/`), one folder per calibration, exactly one active
+(`config.yaml: rig.calibration: active`). Manage them with `scripts/calibrations.py`
+(`list`, `show`, `activate`, `status`, `note`, `path`, `add`); never delete one, mark it `rejected`.
 
 ## Requirements
 

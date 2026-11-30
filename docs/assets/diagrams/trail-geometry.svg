@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="13">
+  <title>Trail geometry: ring, task boundary and a lasso</title>
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#fff"/></marker></defs>
+  <rect x="0" y="0" width="640" height="400" fill="#ffffff"/>
+  <!-- scale: 2.4 px per mm, centre (200,200); arena R 75 mm = 180 px -->
+  <circle cx="200" cy="200" r="180" fill="#2233cc"/>
+  <!-- task boundary: ring r 50 +/- (2.5 + 5) mm = 42.5 .. 57.5 mm -->
+  <circle cx="200" cy="200" r="138" fill="none" stroke="#ffd54f" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <circle cx="200" cy="200" r="102" fill="none" stroke="#ffd54f" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <!-- ring r 50 mm, width 5 mm = 12 px -->
+  <circle cx="200" cy="200" r="120" fill="none" stroke="#ff33ff" stroke-width="12"/>
+  <!-- lasso from the fly (r ~ 70 mm) curving onto the ring -->
+  <path d="M 340 318 C 330 300, 318 286, 305 276 S 290 266, 285 262" fill="none" stroke="#ff33ff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- fly -->
+  <ellipse cx="344" cy="323" rx="8" ry="4" transform="rotate(-125 344 323)" fill="#111" stroke="#fff" stroke-width="1.2"/>
+  <line x1="352" y1="334" x2="362" y2="348" stroke="#fff" stroke-width="0"/>
+  <!-- centre and radius -->
+  <circle cx="200" cy="200" r="2.5" fill="#fff"/>
+  <line x1="200" y1="200" x2="80" y2="200" stroke="#fff" stroke-width="1"/>
+  <text x="100" y="193" fill="#fff">r = 50 mm</text>
+  <g fill="#222">
+    <line x1="420" y1="58" x2="296" y2="128" stroke="#666"/>
+    <text x="424" y="56">ring (the trail), width w</text>
+    <line x1="420" y1="100" x2="318" y2="138" stroke="#666"/>
+    <text x="424" y="96">task boundary (dashed):</text>
+    <text x="424" y="112">w/2 + 5 mm from the ring</text>
+    <line x1="420" y1="250" x2="312" y2="280" stroke="#666"/>
+    <text x="424" y="246">lasso: guide path</text>
+    <text x="424" y="262">from the fly onto the ring</text>
+    <line x1="420" y1="318" x2="356" y2="326" stroke="#666"/>
+    <text x="424" y="314">fly, walking towards the</text>
+    <text x="424" y="330">ring at ≥ 12 mm/s</text>
+    <line x1="420" y1="376" x2="330" y2="358" stroke="#666"/>
+    <text x="424" y="380">arena edge, R = 75 mm</text>
+  </g>
+</svg>

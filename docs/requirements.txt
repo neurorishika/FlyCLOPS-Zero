@@ -1,0 +1,11 @@
+# Documentation build requirements (versions installed in the flyclops-zero conda env, 2026-11-30).
+# Install:  ~/mambaforge/envs/flyclops-zero/bin/pip install -r docs/requirements.txt
+mkdocs==1.6.1
+mkdocs-material==9.7.1
+mkdocstrings==0.30.1
+mkdocstrings-python==1.18.2
+mkdocs-autorefs==1.4.3
+griffe==1.14.0
+pymdown-extensions==10.20
+Markdown==3.9
+Pygments==2.19.2

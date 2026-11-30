@@ -1,5 +1,16 @@
 # Legacy FlyProjection reference
 
+!!! user "In plain words"
+    FlyProjection is the **old** rig software that FlyCLOPS-Zero replaces. It is still kept (read-only) as a reference and
+    was used for the real sessions shown as "On the real rig" frames in the experiment pages. You do not need it to run
+    experiments; read this page only if you work with old data or compare old and new behaviour.
+
+!!! tech "Under the hood"
+    Repository `/mnt/sda1/Rishika/FlyProjection` (never modified). How FlyCLOPS-Zero reproduces it, and what is
+    intentionally different, is in [Legacy parity](technical/legacy-parity.md); old data can still be read through
+    `data_legacy.h5` ([data files](reference/data-files.md)).
+
+
 What the production rig at `/mnt/sda1/Rishika/FlyProjection` does, and how. FlyCLOPS-Zero must reproduce its science and fix its engineering. Paths are relative to that repo. Line numbers were checked against the tree as of 2026-11-27; re-check before you rely on one. Treat that repo as **read-only**.
 
 Contents:
@@ -124,7 +135,7 @@ Runtime chain (`artist.py:545-606`):
 
 - `configs/rig_config.json` is **about 503 MB**: indented JSON holding every map as nested lists. It is rewritten after each step ("conservative saving").
 - Each run archives a full copy to `configs/archived_configs/rig_config_until_<ts>.json`. There are 42 of them, about 21 GB in total.
-- `configs/rig_config.h5` and FlyCLOPS-Zero's `calibrations/calib.h5` are an **external conversion holding a subset of the data**. They have the maps, Hpdc, markers, arena geometry, scalings and methods. They **lack `H_refined`** and the projector/camera size keys. No legacy code writes the h5.
+- `configs/rig_config.h5` and FlyCLOPS-Zero's old `calibrations/calib.h5` (now `20250909-135711-imported` in the calibration store, rejected) are an **external conversion holding a subset of the data**. They have the maps, Hpdc, markers, arena geometry, scalings and methods. They **lack `H_refined`** and the projector/camera size keys. No legacy code writes the h5.
 - `gpu_mode` (torch/kornia) is broken: `H_inv_tensor` is undefined (RC:1007), and `utils/utils.py` never imports torch.
 - `rig_configuration-test.py` is the same algorithm with every save commented out (a dry run).
 

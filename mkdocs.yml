@@ -1,0 +1,194 @@
+site_name: FlyCLOPS-Zero
+site_description: Closed-loop projection rig for Drosophila behaviour — operator guide and technical reference
+site_author: Rutalab
+copyright: Rutalab · FlyCLOPS-Zero documentation
+repo_name: FlyCLOPS-Zero
+docs_dir: docs
+site_dir: site
+strict: false
+
+theme:
+  name: material
+  language: en
+  icon:
+    logo: material/bug-outline
+  favicon: assets/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep purple
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep purple
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - navigation.instant
+    - navigation.tracking
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - search.share
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.tooltips
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src, ., processes]
+          options:
+            docstring_style: sphinx
+            show_source: true
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            members_order: source
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            merge_init_into_class: true
+            filters: ["!^_[^_]"]
+            heading_level: 2
+            show_if_no_docstring: true
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets:
+      auto_append:
+        - docs/includes/abbreviations.md
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.critic
+  - pymdownx.caret
+  - pymdownx.tilde
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
+
+not_in_nav: |
+  includes/*
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - getting-started/index.md
+      - Key concepts & glossary: getting-started/concepts.md
+      - Installation: getting-started/installation.md
+      - Your first run (no hardware): getting-started/first-run.md
+  - Technician guide:
+      - user-guide/index.md
+      - The rig, part by part: user-guide/rig.md
+      - Daily checklist: user-guide/daily-checklist.md
+      - Run console (GUI): user-guide/run-console.md
+      - Reviewing a run: user-guide/review.md
+      - Datasets & groups: user-guide/datasets.md
+      - Experiment simulator (GUI): user-guide/simulator.md
+      - Calibration wizard (GUI): user-guide/calibration-wizard.md
+      - Verifying a calibration: user-guide/verify-calibration.md
+      - Managing calibrations: user-guide/calibrations.md
+      - Focus, live view & arena check: user-guide/focus-live-view.md
+      - Your data files: user-guide/data-outputs.md
+      - Troubleshooting: user-guide/troubleshooting.md
+      - FAQ: user-guide/faq.md
+  - Experiments:
+      - experiments/index.md
+      - Trail family: experiments/trail.md
+      - Strip family: experiments/strip.md
+      - Chord family: experiments/chord.md
+      - Static & example: experiments/static.md
+      - Writing a new experiment: experiments/writing.md
+  - Technical guide:
+      - technical/index.md
+      - Architecture: technical/architecture.md
+      - Supervisor & shutdown: technical/supervisor.md
+      - Frames & messages: technical/frames-and-messages.md
+      - Camera stage: technical/camera.md
+      - Tracker stage: technical/tracker.md
+      - Experiment stage: technical/experiment-stage.md
+      - Renderer stage: technical/renderer.md
+      - Recorder stage: technical/recorder.md
+      - Logger & HDF5 tables: technical/logger.md
+      - Calibration internals: technical/calibration.md
+      - Illumination uniformity: technical/uniformity.md
+      - Datasets & metadata internals: technical/datasets.md
+      - Simulator internals: technical/simulator.md
+      - Performance & latency: technical/performance.md
+      - Testing & fault matrix: technical/testing.md
+      - Legacy parity: technical/legacy-parity.md
+      - Legacy FlyProjection: legacy-flyprojection.md
+  - Reference:
+      - reference/index.md
+      - Command line: reference/cli.md
+      - Configuration keys: reference/configuration.md
+      - Data files & tables: reference/data-files.md
+      - Events: reference/events.md
+      - Python API:
+          - reference/api/index.md
+          - core: reference/api/core.md
+          - camera: reference/api/camera.md
+          - behavior: reference/api/behavior.md
+          - experiments: reference/api/experiments.md
+          - stimulus: reference/api/stimulus.md
+          - projection: reference/api/projection.md
+          - calibration: reference/api/calibration.md
+          - datasets: reference/api/datasets.md
+          - run: reference/api/run.md
+          - sim: reference/api/sim.md
+          - analysis: reference/api/analysis.md
+          - io: reference/api/io.md
+          - utils: reference/api/utils.md
+          - processes: reference/api/processes.md
+  - Development:
+      - development/index.md
+      - Building these docs: development/docs.md
