@@ -75,6 +75,11 @@ def _wait_running(session_dir, timeout=60.0):
     raise AssertionError("run did not start")
 
 
+def _rings(pid):
+    """Shared-memory rings of supervisor ``pid`` (named ``fcz_<pid>_<ms>_<cam|stim>``, run/session.py)."""
+    return glob.glob(f"/dev/shm/fcz_{pid}_*")
+
+
 def test_init_timeout_ends_run(tmp_path):
     """Synthetic camera has 4 flies; asking for 5 used to wait forever (seen: a 60 s test run alive 12 h)."""
     t0 = time.monotonic()
@@ -128,7 +133,7 @@ def test_sigterm_finalises(tmp_path):
     with h5py.File(os.path.join(d, "data.h5"), "r") as f:
         assert f["tracker_frames"].shape[0] > 0
     assert json.load(open(os.path.join(d, "experiment_result.json")))["reason"] == "stopped"
-    assert not os.path.exists(f"/dev/shm/fcz_{p.pid}_cam")
+    assert not _rings(p.pid)
 
 
 def test_supervisor_killed_stages_exit(tmp_path):
@@ -152,9 +157,9 @@ def test_supervisor_killed_stages_exit(tmp_path):
     with h5py.File(os.path.join(d, "data.h5"), "r") as f:  # closed normally by the logger
         assert f["tracker_frames"].shape[0] > 0
     deadline = time.monotonic() + 10  # the resource tracker unlinks the ring once the last child is gone
-    while time.monotonic() < deadline and os.path.exists(f"/dev/shm/fcz_{p.pid}_cam"):
+    while time.monotonic() < deadline and _rings(p.pid):
         time.sleep(0.5)
-    assert not os.path.exists(f"/dev/shm/fcz_{p.pid}_cam")
+    assert not _rings(p.pid)
 
 
 def test_dropped_rows_reported(tmp_path):

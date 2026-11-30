@@ -33,7 +33,8 @@ python scripts/run_experiment.py <exp> --fit-duration 30   # compress a whole sc
 python scripts/import_legacy_calibration.py <rig_config.json> calibrations/<name>.h5
 python scripts/check_arena.py                  # physical arena edge vs active calibration (mm offset)
 python -m experiments.trail.legacy_parity <legacy_session_dir>   # replay a legacy session through trail/task.py
-python -m pytest -q tests                      # hardware-free tests incl. GUI autotest + legacy replays (~40 s)
+python -m pytest -q tests                      # hardware-free tests incl. GUI autotest + legacy replays (~4.5 min)
+python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips the 5 long calibration/simulator tests (tests/conftest.py)
 ```
 
 **Datasets and sessions** (`flyclopszero/datasets/`):
