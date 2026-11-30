@@ -606,6 +606,15 @@ class SetupPanel(QtWidgets.QWidget):
         drow.addWidget(self.data_change)
         drow.addWidget(self.data_free)
         t.addLayout(drow, 2, 0, 1, 3)
+        # the calibration runs will use: id, age, last verification (calibration store)
+        self.cal_info = QtWidgets.QLabel()
+        self.cal_info.setWordWrap(True)
+        self.cal_info.setTextFormat(QtCore.Qt.RichText)
+        self.cal_info.setToolTip("The active calibration (scripts/calibrations.py list) and its last check (./calibrate.sh --verify)")
+        crow = QtWidgets.QHBoxLayout()
+        crow.addWidget(QtWidgets.QLabel("Calibration"))
+        crow.addWidget(self.cal_info, 1)
+        t.addLayout(crow, 3, 0, 1, 3)
         self.ds_combo = QtWidgets.QComboBox()
         self.ds_combo.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         self.ds_new = QtWidgets.QPushButton("New…")
@@ -661,6 +670,20 @@ class SetupPanel(QtWidgets.QWidget):
         self.set_recent_dirs([])
         self.reload(dataset)
 
+    # ------------------------------------------------------------------ calibration
+    def update_calibration(self) -> Dict[str, Any]:
+        """Show the calibration the next run will use and its last verification."""
+        try:
+            from ..calibration.store import calibration_status
+
+            st = calibration_status()
+        except Exception as e:  # noqa: BLE001 - informative only, never blocks the form
+            st = {"level": "bad", "text": f"unavailable: {e}"}
+        col = {"good": GOOD, "warn": WARN, "bad": BAD}.get(st.get("level"), DIM)
+        self.cal_info.setText(f"<span style='color:{col}'>{st.get('text', '?')}</span>")
+        self.calibration = st
+        return st
+
     # ------------------------------------------------------------------ data folder
     def set_recent_dirs(self, recent: List[str]) -> None:
         cur = self.root.path
@@ -711,6 +734,7 @@ class SetupPanel(QtWidgets.QWidget):
     # ------------------------------------------------------------------ datasets
     def reload(self, select: Optional[str] = None) -> None:
         """Re-read datasets and runs from disk (after every run) and re-suggest."""
+        self.update_calibration()  # may have been recalibrated / verified meanwhile
         self._all_runs = self.root.all_runs()
         self.fields.refresh_vocab()
         self._loading = True

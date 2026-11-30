@@ -2,7 +2,11 @@
 
     python scripts/calibrate.py                    # real rig: camera + projector on display.sync_display
     python scripts/calibrate.py --simulate         # rehearse on a simulated rig (no hardware)
-    python scripts/calibrate.py --previous calibrations/legacy_20260204.h5
+    python scripts/calibrate.py --previous 20260204-000000-imported   # starting values: a store id or a file
+    python scripts/calibrate.py --verify [--calibration ID|FILE]         # check the active (or another) calibration
+
+Saved calibrations go into the calibration store (<rig.state_dir>/calibrations, see
+scripts/calibrations.py); simulated ones to a temp folder (or --out), never into the store.
 
 Steps: setup -> filters & glare (polarisers on camera and projector) -> projector arena ->
 camera arena -> pattern registration (AprilTag, markers, chessboard) -> maps & measured
@@ -31,7 +35,7 @@ def main() -> int:
     ap.add_argument("--manual-arena", action="store_true", help="include the manual projector-arena page (fallback if the AprilTag fails)")
     ap.add_argument("--uniformity", action="store_true", help="uniformity only: re-measure the flat-field of the active calibration (maps and edges unchanged)")
     ap.add_argument("--edges", action="store_true", help="edges only: re-measure the machined rim + coating edge of the active calibration (maps unchanged)")
-    ap.add_argument("--calibration", default=None, help="calibration to verify (default: config.yaml rig.calibration)")
+    ap.add_argument("--calibration", default=None, help="calibration to verify / update: store id or file (default: the active one)")
     ap.add_argument("--smoke", metavar="DIR", help="real rig: open camera + projector window, screenshot the filter page and visibility check, quit")
     args = ap.parse_args()
     os.chdir(ROOT)
@@ -84,10 +88,23 @@ def main() -> int:
         return CalibrationEngine(rig, cam_cfg, arena_mm=float(cfg.get("rig", {}).get("arena_radius_mm", 75.0)), log=log,
                                  projector_hz=float(dcfg.get("refresh_hz", 59.81)))
 
-    previous = args.previous if args.previous else (None if sim else cfg["rig"]["calibration"])
+    from flyclopszero.calibration.store import store_from_config
+
+    store = store_from_config(cfg)
+    if store is not None and not store.exists():
+        store = None
+
+    def resolve(ref):  # store id / "active" / file path
+        if store is not None:
+            return store.resolve(ref)
+        if ref is None and cfg["rig"].get("calibration_error"):
+            raise SystemExit(f"calibration: {cfg['rig']['calibration_error']}")
+        return ref or cfg["rig"]["calibration"]
+
+    previous = resolve(args.previous) if args.previous else (None if sim or cfg["rig"].get("calibration_error") else cfg["rig"]["calibration"])
     active = None
     if args.verify or args.edges or args.uniformity:
-        active = load_calibration(args.calibration or cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
+        active = load_calibration(resolve(args.calibration), method=cfg["rig"].get("calibration_method"))
         if active.camera_offset is not None:  # verify with the camera configured as in config.yaml
             cam_cfg.setdefault("offset_x", active.camera_offset[0])
     win = CalibrationWindow(
@@ -97,6 +114,7 @@ def main() -> int:
             tuple(p for c in CALIBRATION_PAGES for p in ((ProjectorArenaPage, c) if c is EdgesPage else (c,))) if args.manual_arena else None)),
         title="FlyCLOPS-Zero calibration check" if args.verify else ("FlyCLOPS-Zero arena edges" if args.edges else
                                                                      "FlyCLOPS-Zero flat-field" if args.uniformity else None), active_cal=active,
+        store=store,
     )
     if win.projector is not None:
         win.projector.show()

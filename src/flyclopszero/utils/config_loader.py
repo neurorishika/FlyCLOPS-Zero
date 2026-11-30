@@ -21,12 +21,16 @@ def deep_merge(override: Dict, base: Dict) -> Dict:
 
 
 def load_rig_config(root: str = ".") -> Dict[str, Any]:
-    """Only the root ``config.yaml`` (rig, data_dir, metadata defaults)."""
+    """Only the root ``config.yaml`` (rig, data_dir, metadata defaults), with ``rig.calibration``
+    resolved through the calibration store (``calibration/store.py``): an absolute file path,
+    ``rig.calibration_id``, and the camera ROI offset / experiment exposure of that calibration."""
     with open(os.path.join(root, "config.yaml")) as f:
         cfg = yaml.safe_load(f) or {}
     cfg.setdefault("experiment", {})
     validate(cfg, "config.yaml")
-    return cfg
+    from ..calibration.store import apply_to_config
+
+    return apply_to_config(cfg)  # rig.calibration -> file path; camera ROI / exposure from the calibration
 
 
 def load_config(experiment_name: str, root: str = ".") -> Dict[str, Any]:

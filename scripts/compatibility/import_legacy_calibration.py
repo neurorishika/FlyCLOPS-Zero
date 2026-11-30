@@ -2,7 +2,9 @@
 
     python scripts/import_legacy_calibration.py \
         /mnt/sda1/Rishika/FlyProjection/configs/rig_config.json \
-        calibrations/legacy_<date>.h5 [--method distortion|homography|none]
+        legacy_<date>.h5 [--method distortion|homography|none]
+
+Then store it: python scripts/calibrations.py add legacy_<date>.h5 --kind imported [--activate]
 
 The output (~a few MB) holds the composed projector->camera backward map plus arena
 geometry and the camera ROI/exposure the calibration was made with. The runtime

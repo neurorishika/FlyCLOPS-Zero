@@ -10,8 +10,8 @@ from __future__ import annotations
 import datetime
 import time
 import os
-import re
 import shutil
+import tempfile
 from typing import Callable, Dict, Optional
 
 import cv2
@@ -21,6 +21,7 @@ import numpy as np
 from . import legacy_method as L
 from . import uniformity as U
 from .model import Calibration, save_calibration
+from .store import sha1_of as _sha1
 
 #: BLAS threads for the thin-plate-spline solves and evaluations (52 solves of ~650 points
 #: per registration). Insurance against load: on a busy machine OpenBLAS's default of one
@@ -113,6 +114,8 @@ class CalibrationEngine:
         self.marker_frac = 1.0
         self.uniformity: Optional[U.UniformityResult] = None
         self.use_flatfield = True
+        self.store = None  # calibration.store.CalibrationStore: where saved calibrations go (set by the wizard)
+        self.log_path: Optional[str] = None  # this wizard session's log (stored with the calibration)
         self.report: dict = {}
         self.quality: dict = {}  # camera position / focus / projector focus records
 
@@ -1491,7 +1494,8 @@ class CalibrationEngine:
 
         rows = []
         t0 = _t.monotonic()
-        out_csv = out_csv or os.path.join("calibrations", "logs", datetime.datetime.now().strftime("stability_%Y%m%d_%H%M%S.csv"))
+        logs = self.store.logs_dir() if self.store is not None else os.path.join("calibrations", "logs")
+        out_csv = out_csv or os.path.join(logs, datetime.datetime.now().strftime("stability_%Y%m%d_%H%M%S.csv"))
         os.makedirs(os.path.dirname(os.path.abspath(out_csv)), exist_ok=True)
         fields = ["t_s", "load", "rms_mm", "p95_mm", "max_mm", "shift_x_mm", "shift_y_mm", "scale_at_rim_mm", "rotation_at_rim_mm", "remainder_mm", "missing"]
         with open(out_csv, "w", newline="") as fh:
@@ -1778,10 +1782,46 @@ class CalibrationEngine:
                 "cam_center": uc, "cam_radius": ur, "log": self.log}
 
     # ------------------------------------------------------------------ save
+    def _out_path(self, out: Optional[str], name: str, root: str, simulated: bool) -> str:
+        """Where to write a new calibration file: ``out``; else a staging file in the store
+        (moved into its entry by :meth:`_store_result`); simulated ones to a temp folder (never
+        into the store); without a store, ``<root>/calibrations``."""
+        if out:
+            return out
+        if simulated:
+            d = os.path.join(tempfile.gettempdir(), "flyclops-calibrations-sim")
+        elif self.store is not None:
+            d = os.path.join(self.store.root, ".incoming")
+        else:
+            d = os.path.join(root, "calibrations")
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, name)
+
+    def _store_result(self, path: str, kind: str, activate: bool, notes: str = "", parent_src: Optional[str] = None,
+                      simulated: bool = False) -> str:
+        """Put a just-written calibration into the store as a new entry (``active`` or
+        ``candidate``) with this session's log. Returns the stored file's path."""
+        if simulated or self.store is None:
+            if activate and not simulated:
+                self.log("WARNING: no calibration store (rig.state_dir): saved, NOT activated")
+            self.log(f"saved {path}")
+            return path
+        parent = None
+        if parent_src:
+            e = self.store.find_sha1(_sha1(parent_src))
+            parent = e["id"] if e else None
+        staged = os.path.dirname(os.path.abspath(path)) == os.path.join(self.store.root, ".incoming")
+        cid = self.store.add(path, kind, parent=parent, notes=notes, log=self.log_path, status="active" if activate else "candidate",
+                             move=staged, created=datetime.datetime.now().isoformat(timespec="seconds"))
+        final = self.store.path(cid)
+        self.log(f"stored as {cid} ({'ACTIVE: experiments use it now' if activate else 'candidate, not active'})" + (f", parent {parent}" if parent else ""))
+        self.log(f"saved {final}")
+        return final
+
     def save(self, out: Optional[str] = None, activate: bool = False, notes: str = "", root: str = ".", simulated: bool = False,
              force_activate: bool = False) -> str:
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        out = out or os.path.join(root, "calibrations", f"calibration_{stamp}{'_sim' if simulated else ''}.h5")
+        out = self._out_path(out, f"calibration_{stamp}{'_sim' if simulated else ''}.h5", root, simulated)
         self.require_roi("saving")
         verified = bool((self.report.get("verification_suite") or {}).get("pass"))
         if activate and not simulated and not verified and not force_activate:
@@ -1856,23 +1896,10 @@ class CalibrationEngine:
                 f.create_dataset("uniformity_profile", data=self.uniformity.profile.astype(np.float32), compression="gzip", compression_opts=4)
                 if getattr(self.uniformity, "glare", None) is not None:
                     f.create_dataset("uniformity_glare_mask", data=self.uniformity.glare.astype(np.uint8), compression="gzip", compression_opts=4)
-        hist = os.path.join(root, "calibrations", "history")
-        os.makedirs(hist, exist_ok=True)
-        shutil.copy(out, os.path.join(hist, os.path.basename(out)))
         if activate and not simulated:
-            cfg_path = os.path.join(root, "config.yaml")
-            s = open(cfg_path).read()
-            rel = os.path.relpath(out, root)
-            s = re.sub(r"(\n  calibration: )\S+", rf"\g<1>{rel}", s, count=1)
-            for key in ("width", "height", "offset_x", "offset_y"):
-                if key in self.cam_cfg:
-                    s = re.sub(rf"(\ncamera:(?:\n  .*)*?\n  {key}: )\S+", rf"\g<1>{int(self.cam_cfg[key])}", s, count=1)
-            s = re.sub(r"(\ncamera:(?:\n  .*)*?\n  exposure_us: )\S+", rf"\g<1>{int(round(self.experiment_exposure_us))}", s, count=1)
-            open(cfg_path, "w").write(s)
-            self.log(f"config.yaml camera.exposure_us -> {int(round(self.experiment_exposure_us))}")
-            self.log(f"config.yaml rig.calibration -> {rel}; camera ROI {self.cam_cfg.get('width')}x{self.cam_cfg.get('height')}+{self.cam_cfg.get('offset_x')}+{self.cam_cfg.get('offset_y')}")
-        self.log(f"saved {out}")
-        return out
+            self.log(f"camera ROI {self.cam_cfg.get('width')}x{self.cam_cfg.get('height')}+{self.cam_cfg.get('offset_x')}+{self.cam_cfg.get('offset_y')}, "
+                     f"experiment exposure {int(round(self.experiment_exposure_us))} us: stored with the calibration (runs take them from it)")
+        return self._store_result(out, "full", activate, notes=notes, simulated=simulated)
 
     def save_edges(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".", note: str = "",
                    force_activate: bool = False) -> str:
@@ -1893,8 +1920,8 @@ class CalibrationEngine:
                                f"coating edge moved {moved:.2f} mm vs the calibration (> 1 mm: re-run the full calibration)")
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         base = os.path.splitext(os.path.basename(src))[0]
-        out = out or os.path.join(root, "calibrations", f"{base}_edges_{stamp}.h5")
-        shutil.copy(src, out)
+        out = self._out_path(out, f"{base}_edges_{stamp}.h5", root, False)
+        shutil.copyfile(src, out)  # not copy(): a stored source is read-only
         with h5py.File(out, "a") as f:
             old = (np.asarray(f.attrs["arena_center_px"]).round(1).tolist(), round(float(f.attrs["arena_radius_px"]), 1))
             for k in ("arena_center_px", "camera_arena_center"):
@@ -1917,16 +1944,7 @@ class CalibrationEngine:
             f.attrs["edges_update"] = (f"{stamp}: arena {old} -> machined {np.round(self.cc, 1).tolist()}, r {self.cr:.1f}; coating "
                                        f"{np.round(self.coating[0], 1).tolist()}, r {self.coating[1]:.1f}. {self.report.get('machined_edge', '')} {note}")
             f.attrs["source_file"] = src
-        os.makedirs(os.path.join(root, "calibrations", "history"), exist_ok=True)
-        shutil.copy(out, os.path.join(root, "calibrations", "history", os.path.basename(out)))
-        if activate:
-            cfg_path = os.path.join(root, "config.yaml")
-            txt = open(cfg_path).read()
-            txt = re.sub(r"(\n  calibration: )\S+", rf"\g<1>{os.path.relpath(out, root)}", txt, count=1)
-            open(cfg_path, "w").write(txt)
-            self.log(f"config.yaml rig.calibration -> {os.path.relpath(out, root)}")
-        self.log(f"saved {out}")
-        return out
+        return self._store_result(out, "edges", activate, notes=note, parent_src=src)
 
     def save_uniformity(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".") -> str:
         """Uniformity-only update of an existing calibration: copy ``src`` with the newly measured
@@ -1938,8 +1956,8 @@ class CalibrationEngine:
             raise RuntimeError("verify the correction first")
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         base = os.path.splitext(os.path.basename(src))[0]
-        out = out or os.path.join(root, "calibrations", f"{base}_ff_{stamp}.h5")
-        shutil.copy(src, out)
+        out = self._out_path(out, f"{base}_ff_{stamp}.h5", root, False)
+        shutil.copyfile(src, out)  # not copy(): a stored source is read-only
         with h5py.File(out, "a") as f:
             for k in ("flatfield", "flatfield_gain", "flatfield_response", "uniformity_profile", "uniformity_glare_mask"):
                 if k in f:
@@ -1963,16 +1981,7 @@ class CalibrationEngine:
             f.attrs["uniformity_refine"] = str(self.report.get("uniformity_refine", ""))
             f.attrs["flatfield_note"] = f"{stamp}: flat-field re-measured (uniformity-only update)"
             f.attrs["source_file"] = src
-        os.makedirs(os.path.join(root, "calibrations", "history"), exist_ok=True)
-        shutil.copy(out, os.path.join(root, "calibrations", "history", os.path.basename(out)))
-        if activate:
-            cfg_path = os.path.join(root, "config.yaml")
-            txt = open(cfg_path).read()
-            txt = re.sub(r"(\n  calibration: )\S+", rf"\g<1>{os.path.relpath(out, root)}", txt, count=1)
-            open(cfg_path, "w").write(txt)
-            self.log(f"config.yaml rig.calibration -> {os.path.relpath(out, root)}")
-        self.log(f"saved {out}")
-        return out
+        return self._store_result(out, "ff", activate, notes="flat-field re-measured (uniformity-only update)", parent_src=src)
 
     # ------------------------------------------------------------------ reuse
     def load_previous(self, path: str) -> dict:

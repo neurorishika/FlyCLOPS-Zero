@@ -33,7 +33,7 @@ if [ -n "$busy" ]; then
 fi
 
 cd "$REPO" || exit 1
-echo "FlyCLOPS-Zero calibration ($(date '+%Y-%m-%d %H:%M')); session logs: $REPO/calibrations/logs/"
+echo "FlyCLOPS-Zero calibration ($(date '+%Y-%m-%d %H:%M')); session logs: the calibration store's logs/ (python scripts/calibrations.py path -> its folder)"
 "$PY" scripts/calibrate.py "$@"
 status=$?
 if [ $status -ne 0 ]; then

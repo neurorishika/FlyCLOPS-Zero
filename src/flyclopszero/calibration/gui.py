@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -346,7 +347,7 @@ class SetupPage(Page):
         self.complete = True
 
     def browse(self):
-        f, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Previous calibration", "calibrations", "HDF5 (*.h5)")
+        f, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Previous calibration", self.win.store.root if self.win.store is not None else "calibrations", "HDF5 (*.h5)")
         if f:
             self.prev.setText(f)
 
@@ -1011,7 +1012,7 @@ class VerifyPage(Page):
         self.body.addLayout(st)
         self.label("<i>Stability test: keeps this map fixed and re-measures the held-out lattice every 30 s; the plot "
                    "splits the error into shift / scale / rotation (projector drift: heat, focus) and remainder. "
-                   "Log: calibrations/logs/stability_*.csv</i>")
+                   "Log: stability_*.csv in the calibration store's logs/</i>")
         self._stop = False
 
     def stability(self):
@@ -1205,7 +1206,9 @@ class UniformityPage(Page):
 
 class SavePage(Page):
     title = "Save"
-    instructions = "Save the calibration. <b>Activate</b> points config.yaml at it so experiments use it. A copy is kept in calibrations/history/."
+    instructions = ("Stores the calibration in the calibration store (one folder per calibration, with this session's log). "
+                    "<b>Activate</b> makes it the one experiments use (with its camera ROI and exposure); otherwise it is kept as a "
+                    "candidate (scripts/calibrations.py activate ID).")
     live = False
 
     def __init__(self, win):
@@ -1214,7 +1217,7 @@ class SavePage(Page):
         self.notes.setPlaceholderText("notes (filters, focus, anything unusual)")
         self.notes.setMaximumHeight(90)
         self.body.addWidget(self.notes)
-        self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
+        self.activate = QtWidgets.QCheckBox("Activate (experiments use it)")
         self.activate.setChecked(not win.simulated)
         self.body.addWidget(self.activate)
         self.force = QtWidgets.QCheckBox("activate anyway (verification suite did not pass)")
@@ -1261,8 +1264,8 @@ class VSetupPage(Page):
     title = "Verify: setup"
     instructions = (
         "Checks that the <b>active calibration</b> is still valid for the rig as it is now, without changing it: "
-        "camera ROI, physical arena position, projection accuracy and illumination uniformity. A report is saved "
-        "in calibrations/verification/."
+        "camera ROI, physical arena position, projection accuracy and illumination uniformity. The report is stored "
+        "with the calibration it checked (calibration store: &lt;id&gt;/verify/)."
     )
 
     def __init__(self, win):
@@ -1275,7 +1278,10 @@ class VSetupPage(Page):
         r = self.E.check_roi(cal, self.E.cam_cfg)
         self.win.vreport["calibration"] = cal.source
         self.win.vreport["roi"] = r
-        self.res.setText(f"calibration: <b>{os.path.basename(cal.source)}</b> ({cal.method})<br>ROI: " + _verdict(r))
+        e = self.win.store.find_sha1(cal.sha1) if self.win.store is not None else None
+        self.win.vreport["calibration_id"] = e["id"] if e else None
+        name = f"{e['id']} ({e['status']})" if e else os.path.basename(cal.source)
+        self.res.setText(f"calibration: <b>{name}</b> ({cal.method})<br>ROI: " + _verdict(r))
         self.complete = True
 
 
@@ -1384,7 +1390,7 @@ class VUniformityPage(Page):
 
 class VReportPage(Page):
     title = "Verify: report"
-    instructions = "Summary of all checks. <b>Save report</b> writes calibrations/verification/verify_&lt;time&gt;.json."
+    instructions = "Summary of all checks. <b>Save report</b> stores verify_&lt;time&gt;.json with the calibration it checked (calibration store)."
     live = False
 
     def __init__(self, win):
@@ -1409,11 +1415,17 @@ class VReportPage(Page):
     def save(self):
         import json
 
-        d = os.path.join(self.win.root, "calibrations", "verification")
+        st = self.win.store
+        entry = st.find_sha1(self.win.active_cal.sha1) if st is not None else None
+        d = os.path.join(st.root, entry["id"], "verify") if entry else os.path.join(
+            tempfile.gettempdir() if self.win.simulated else self.win.root, "flyclops-verification" if self.win.simulated else os.path.join("calibrations", "verification"))
         os.makedirs(d, exist_ok=True)
         path = os.path.join(d, time.strftime("verify_%Y%m%d_%H%M%S") + ("_sim" if self.win.simulated else "") + ".json")
         with open(path, "w") as f:
             json.dump(self.win.vreport, f, indent=2, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o))
+        if entry:
+            st.add_verification(entry["id"], path)
+            self.win.log(f"verification recorded for {entry['id']}")
         self.win.saved = path
         self.win.log(f"verification report saved: {path}")
 
@@ -1429,14 +1441,14 @@ VERIFY_PAGES = (VSetupPage, VArenaPage, FilterPage, VProjectionPage, VUniformity
 class EdgeSavePage(Page):
     title = "Save arena edges"
     instructions = (
-        "Writes a <b>copy</b> of the active calibration with the measured machined rim (arena circle, scale) and coating "
-        "edge (stimulus mask, arena check). Maps are unchanged. <b>Activate</b> points config.yaml at the copy."
+        "Stores a <b>new</b> calibration: the checked one with the measured machined rim (arena circle, scale) and coating "
+        "edge (stimulus mask, arena check); maps unchanged; the original stays as it is (parent). <b>Activate</b> makes experiments use it."
     )
     live = False
 
     def __init__(self, win):
         super().__init__(win)
-        self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
+        self.activate = QtWidgets.QCheckBox("Activate (experiments use it)")
         self.activate.setChecked(not win.simulated)
         self.body.addWidget(self.activate)
         self.force = QtWidgets.QCheckBox("activate anyway (ROI differs or the coating edge moved > 1 mm)")
@@ -1466,14 +1478,14 @@ EDGE_PAGES = (VSetupPage, FilterPage, EdgesPage, EdgeSavePage)
 class UniformitySavePage(Page):
     title = "Save flat-field"
     instructions = (
-        "Writes a <b>copy</b> of the active calibration with the newly measured flat-field (maps and edges unchanged). "
-        "<b>Activate</b> points config.yaml at the copy."
+        "Stores a <b>new</b> calibration: the measured one with the new flat-field (maps and edges unchanged; the original "
+        "stays as it is, as its parent). <b>Activate</b> makes experiments use it."
     )
     live = False
 
     def __init__(self, win):
         super().__init__(win)
-        self.activate = QtWidgets.QCheckBox("Activate (update config.yaml)")
+        self.activate = QtWidgets.QCheckBox("Activate (experiments use it)")
         self.activate.setChecked(not win.simulated)
         self.body.addWidget(self.activate)
         self.button("Save", self.save)
@@ -1504,7 +1516,8 @@ class CalibrationWindow(QtWidgets.QMainWindow):
     progress_signal = QtCore.Signal(int)
     status_signal = QtCore.Signal(str, float)  # busy dialog: label, fraction (-1 = unknown)
 
-    def __init__(self, engine_factory, projector_screen, simulated=False, previous=None, out=None, root=".", experiment_exposure_us=9000, pages=None, title=None, active_cal=None):
+    def __init__(self, engine_factory, projector_screen, simulated=False, previous=None, out=None, root=".", experiment_exposure_us=9000, pages=None, title=None, active_cal=None,
+                 store=None):
         super().__init__()
         self.setWindowTitle((title or "FlyCLOPS-Zero calibration") + (" (SIMULATED RIG)" if simulated else ""))
         self.simulated = simulated
@@ -1521,13 +1534,15 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.projector = None if simulated else ProjectorWindow(projector_screen, (1280, 800))
         self.projector_signal.connect(self._show_projector, QtCore.Qt.BlockingQueuedConnection)
         self.log_signal.connect(self._append_log)
-        log_dir = os.path.join(root, "calibrations", "logs")
+        self.store = None if simulated else store  # calibration.store.CalibrationStore (None: files only)
+        log_dir = self.store.logs_dir() if self.store is not None else os.path.join(root, "calibrations", "logs")
         os.makedirs(log_dir, exist_ok=True)
         self.logfile_path = os.path.join(log_dir, time.strftime("calibration_%Y%m%d_%H%M%S") + ("_sim" if simulated else "") + ".log")
         self._logfile = open(self.logfile_path, "w")
         self._gui_thread = threading.current_thread()
         self.last_projector = None
         self.E: CalibrationEngine = engine_factory(self.show_projector, self.log)
+        self.E.store, self.E.log_path = self.store, self.logfile_path
         self.E.status_cb = lambda label, frac: self.status_signal.emit(label, -1.0 if frac is None else frac)
         # layout
         central = QtWidgets.QWidget()

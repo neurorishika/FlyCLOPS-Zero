@@ -144,6 +144,12 @@ def test_prepare_run_enforces_dataset(tmp_path):
     m = load_meta(run.session_dir)
     assert m["run"]["status"] == "running" and len(m["code_hash"]) == 12 and run.cfg["experiment"]["n_targets"] == 3
     assert os.path.isfile(os.path.join(run.session_dir, "experiment_source", "strip", "conditions.py"))
+    # the session holds its own copy of the calibration, and every stage loads that copy
+    from flyclopszero.calibration.store import sha1_of
+
+    copy = os.path.join(run.session_dir, "calibration.h5")
+    assert run.cfg["rig"]["calibration"] == copy and sha1_of(copy) == run.cfg["_calibration_sha1"]
+    assert run.cfg["rig"]["calibration_original"] != copy
 
 
 @pytest.fixture

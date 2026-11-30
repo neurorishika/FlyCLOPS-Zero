@@ -8,7 +8,7 @@ held-out dot lattice every ``--interval`` seconds; each check is split into shif
 rotation (projector drift: heat, focus, bumps) and remainder (map error). Between checks the
 projector shows full white (``--load white``, the heat load of calibration) or black.
 
-Writes calibrations/logs/stability_<time>.csv and a plot next to it (.png). Ctrl+C stops early
+Writes stability_<time>.csv (calibration store logs/) and a plot next to it (.png). Ctrl+C stops early
 and keeps what was measured.
 """
 
@@ -28,7 +28,7 @@ def main() -> int:
     ap.add_argument("--load", default="white", help="dark | white | white50 | blue | red | magenta ... (shown between checks)")
     ap.add_argument("--sequence", default=None,
                     help='load sweep, e.g. "dark:300,white25:300,white50:300,white:300,blue:300,dark:300" (load:seconds); overrides --minutes/--load')
-    ap.add_argument("--calibration", default=None, help="default: config.yaml rig.calibration")
+    ap.add_argument("--calibration", default=None, help="store id or file (default: the active calibration)")
     args = ap.parse_args()
     os.chdir(ROOT)
 
@@ -46,7 +46,12 @@ def main() -> int:
     cam_cfg = dict(cfg["camera"])
     dcfg = cfg.get("display", {})
     proj_size = (int(dcfg.get("projector_width", 1280)), int(dcfg.get("projector_height", 800)))
-    cal_path = args.calibration or cfg["rig"]["calibration"]
+    from flyclopszero.calibration.store import store_from_config
+
+    store = store_from_config(cfg)
+    store = store if store is not None and store.exists() else None
+    cal_path = store.resolve(args.calibration) if store is not None else (args.calibration or cfg["rig"]["calibration"])
+    logs_dir = store.logs_dir() if store is not None else os.path.join("calibrations", "logs")
     cal = load_calibration(cal_path)
     cal.check_camera_roi(cam_cfg)
 
@@ -70,7 +75,7 @@ def main() -> int:
 
         plug = KasaPlug(ir["host"])
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    log_path = os.path.join("calibrations", "logs", f"stability_{stamp}.log")
+    log_path = os.path.join(logs_dir, f"stability_{stamp}.log")
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     logf = open(log_path, "a")
 
@@ -85,7 +90,7 @@ def main() -> int:
     E.load_for_verification(cal)
     log(f"stability test on {cal_path}: " + (f"sequence {args.sequence}" if args.sequence else f"{args.minutes:g} min, {args.load} between checks")
         + f", every {args.interval:g} s")
-    csv_path = os.path.join("calibrations", "logs", f"stability_{stamp}.csv")
+    csv_path = os.path.join(logs_dir, f"stability_{stamp}.csv")
     stop = {"flag": False}
     rows = []
     try:

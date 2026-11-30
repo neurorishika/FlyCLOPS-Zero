@@ -20,8 +20,10 @@ metadata:
 
 rig:
   id: fcz1  # rig id in run tags: {date}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig_id}_{M}m_{F}f
-  # Native calibration (see scripts/import_legacy_calibration.py / scripts/run_calibration.py)
-  calibration: calibrations/calibration_20261130_111311_ff_20261130_115414.h5
+  # Rig state outside the repo: <state_dir>/calibrations/ is the calibration store
+  # (registry, one folder per calibration; scripts/calibrations.py list | show | activate).
+  state_dir: /mnt/sda1/FlyCLOPS-rig
+  calibration: active # the store's active calibration; or a store id, or a file path
   calibration_method: null # only used for legacy calib.h5 files: distortion | homography | none
 
 camera:
@@ -30,9 +32,11 @@ camera:
   serial: null # optional: pick camera by serial number
   width: 2048
   height: 2048
-  offset_x: 260 # MUST match the calibration (checked at startup)
+  # ROI offset / size and experiment exposure: taken from the calibration in use (it was made with
+  # them); the values here are only a fallback for a calibration file that does not record them
+  offset_x: 260
   offset_y: 8
-  exposure_us: 8091 # experiment exposure; set by the calibration wizard (camera-position step)
+  exposure_us: 8091
   ir_target_level: 143 # wizard: experiment exposure brings the IR-backlit arena to this median (= 9 ms on the real rig, 2026-11-27)
   max_exposure_us: 9200 # wizard cap for the experiment exposure (keeps ~108 fps)
   gain: 0.0

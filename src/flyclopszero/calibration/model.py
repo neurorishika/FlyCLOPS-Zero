@@ -77,7 +77,8 @@ class Calibration:
             if off != tuple(self.camera_offset):
                 raise ValueError(
                     f"camera ROI offset {off} != calibration offset {tuple(self.camera_offset)}; "
-                    "fix config.yaml camera.offset_x/offset_y or recalibrate"
+                    "for a calibration in the store the ROI comes from it (check --set camera.offset_*); for a file outside "
+                    "the store fix config.yaml camera.offset_x/offset_y; or recalibrate"
                 )
 
     # ------------------------------------------------------------- unit helpers

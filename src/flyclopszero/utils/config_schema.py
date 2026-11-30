@@ -55,7 +55,8 @@ def schema() -> Dict[str, Any]:
         "data_dir": LEAF,
         "metadata": OPEN,
         "experiment": OPEN,  # experiment-specific; see validate_override for --set
-        "rig": _leaves("id", "calibration", "calibration_method"),
+        # calibration_id / calibration_error / calibration_original: set at load / run time (calibration/store.py), not in config.yaml
+        "rig": _leaves("id", "state_dir", "calibration", "calibration_method", "calibration_id", "calibration_error", "calibration_original"),
         "camera": _leaves(
             "type", "index", "serial", "width", "height", "offset_x", "offset_y", "exposure_us", "ir_target_level",
             "max_exposure_us", "gain", "fps", "nominal_fps", "driver_buffers", "ring_slots", "pixel_format",

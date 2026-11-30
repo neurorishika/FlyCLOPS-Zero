@@ -32,7 +32,8 @@ python scripts/calibrate.py --simulate         # rehearse the wizard on a simula
 python scripts/calibrate.py --verify           # check the active calibration is still valid (report JSON)
 python scripts/run_calibration.py              # older CLI calibration (legacy prompts/clicks)
 python scripts/run_experiment.py <exp> --fit-duration 30   # compress a whole schedule (hardware checks)
-python scripts/import_legacy_calibration.py <rig_config.json> calibrations/<name>.h5
+python scripts/calibrations.py list [--all] | show [ID] | activate ID | status ID rejected | note ID TEXT | path [ID] | add FILE --kind K
+python scripts/import_legacy_calibration.py <rig_config.json> legacy_<date>.h5   # then: calibrations.py add ... --kind imported
 python scripts/check_arena.py                  # physical arena edge vs active calibration (mm offset)
 python -m experiments.trail.legacy_parity <legacy_session_dir>   # replay a legacy session through trail/task.py
 python -m pytest -q tests                      # hardware-free tests incl. GUI autotest + legacy replays (~4.5 min)
@@ -94,7 +95,8 @@ Each session folder contains:
 | `stimulus.mp4` | 512² camera-space stimulus at the display rate |
 | `data_legacy.h5` | legacy layout, for `observer.ipynb` |
 | `overlay_x20.mp4` | camera + stimulus overlay at 20× speed |
-| `session.json` | config snapshot, git commit, calibration hash, wall-clock anchor |
+| `session.json` | config snapshot, git commit, calibration (store id, hash, original path), wall-clock anchor |
+| `calibration.h5` | the calibration the run used (copied at start, same sha1; every stage loads this copy) |
 | `summary.json` | latency and drop statistics |
 | `experiment_setup.json`, `experiment_result.json` | schedule/order chosen; how the experiment ended |
 | `experiment_source/` | the experiment folder + its family's shared files, `MANIFEST.json` with hashes |
@@ -210,7 +212,7 @@ Rig filters are turned by hand:
 - **Experiments:** camera on IR. Projector on red (red-only stimulation) or none.
 
 Tools:
-- **`scripts/calibrate.py`**: the GUI wizard (PySide2). Each session writes a log to `calibrations/logs/`.
+- **`scripts/calibrate.py`**: the GUI wizard (PySide2). Each session writes a log to the store's `logs/` (and the calibration it saves gets a copy).
   - **Camera setup** (IR backlight and camera IR filter):
     1. setup
     2. camera position & ROI: full-sensor live view, physical arena edge, offset in mm and arrows; "Set ROI on arena" picks a 2048² ROI. The sensor is 2472×2064, so only ±8 px of vertical freedom.
@@ -230,10 +232,10 @@ Tools:
        - the projector arena is re-derived from the coating edge.
     9. uniformity (**projector filter none**, as in experiments; camera on the polariser): an optional two-angle glare map (A/B captures with the camera polariser rotated ~20–30°), then measure, verify at every level, refine.
   - **Finishing:**
-    10. save/activate: writes `rig.calibration` **and the camera ROI** into config.yaml
+    10. save/activate: stores the calibration as a new store entry (`full`), active or candidate; its camera ROI and experiment exposure travel with it (config.yaml is not edited)
     11. back to experiment mode
   - Steps are numbered automatically (`CALIBRATION_PAGES`). There is no separate projector-arena step; `--manual-arena` adds the manual page as a fallback.
-- **`scripts/calibrate.py --verify [--calibration F]`**: verification mode. It checks the active calibration against the rig as it is now and writes `calibrations/verification/verify_<ts>.json`. The checks:
+- **`scripts/calibrate.py --verify [--calibration F]`**: verification mode. It checks the active calibration against the rig as it is now and stores `verify_<ts>.json` in the checked calibration's store folder (`<id>/verify/`, recorded in the registry). The checks:
   1. ROI matches;
   2. coating edge (IR) within 1 mm;
   3. projection: centred AA chessboard (RMS ≤ 0.15 mm, max ≤ 0.3 mm), held-out lattice, radial grid, multi-scale chessboards;
@@ -299,10 +301,10 @@ Tools:
 - `calibration/legacy_method.py`: the legacy algorithm, validated to reproduce the stored legacy results to <0.01 px.
 - `scripts/run_calibration.py`: the interactive procedure, plus the new numeric verification. It projects a chessboard *through* each candidate map and reports the RMS error in mm, then picks the better method.
 - **The camera's IR filter must be switched OFF for calibration**, and back ON afterwards. The script prompts for this and checks that the projector is visible.
-- **Active calibration: `calibrations/calibration_20261130_111311_ff_20261130_115414.h5`** (2026-11-30). Geometry from the wizard run `calibration_20261130_111311.h5` (ROI 260, 8; experiment exposure 8091 µs; map `dense`; held-out lattice RMS 0.022 mm, radial grid 0.034 mm; `--verify` 11:36: held-out 0.035 mm, radial 0.034 mm, arena 0.01 mm). Flat-field: response-table model, measured with the projector filter **none**, camera on the polariser, 19 levels 4–100 %.
+- **Active calibration: `20261130-115414-ff`** (store id; was `calibration_20261130_111311_ff_20261130_115414.h5`, 2026-11-30). Geometry from the wizard run `20261130-111311-full` (ROI 260, 8; experiment exposure 8091 µs; map `dense`; held-out lattice RMS 0.022 mm, radial grid 0.034 mm; `--verify` 11:36: held-out 0.035 mm, radial 0.034 mm, arena 0.01 mm). Flat-field: response-table model, measured with the projector filter **none**, camera on the polariser, 19 levels 4–100 %.
   - Corrected CV at 100/75/50/25/10 %: red 0.34/0.54/0.53/0.32/0.53 %, green 0.29/0.27/0.33/0.38/0.48 %, blue 0.32/0.36/0.52/0.41/0.45 % (uncorrected 2.4 / 1.9 / 1.6 %). Gradients (same drive → same light, bands ≥ 50 %): red 0.96 %, green 0.94 %, **blue 1.62 % (limit 1.5 %: accepted by the operator for now)**. Stray light 2.4–2.8 % of full drive.
   - Blue's pattern changes with drive level (separability 1.06 % at 60 %, in all three measurements; red 0.26 %, green 0.14 %): one gain map cannot be exact at every blue level, and refining traded blue levels against each other (75 %: 0.36 → 1.21 %). See Open items.
-- Superseded 2026-11-30: `calibration_20261128_142447.h5` (real-rig wizard run, 2026-11-28 14:24; old power-law flat-field, measured through the projector polariser). ROI (260, 8), experiment exposure 8713 µs, calibration exposure 16 720 µs (one projector frame), map `dense`.
+- Superseded 2026-11-30: `20261128-142447-full` (`calibration_20261128_142447.h5`; real-rig wizard run, 2026-11-28 14:24; old power-law flat-field, measured through the projector polariser). ROI (260, 8), experiment exposure 8713 µs, calibration exposure 16 720 µs (one projector frame), map `dense`.
   - Arena = machined rim, 10 marker points (fit 0.24 mm RMS): r 968.3 px (0.0775 mm/px). Coating edge r 937.4 px = 72.61 mm, 0.15 mm off the rim centre.
   - Dense: 661/661 dots, CV error 0.016 mm. Held-out lattice 708/708: RMS 0.023 mm, p95 0.037, max 0.184. Radial grid RMS 0.037 mm (p95 0.070), ring inside the coating −0.023 mm. Multi-scale chessboards 19/19: RMS 0.063 mm, p95 0.117. All pass.
   - Uniformity CV before → after correction: red 3.06 → 0.29 %, green 1.90 → 0.26 %, blue 1.43 → 0.25 % (wizard measurement; a real-rig `--verify` and the photometer check are still open).
@@ -312,8 +314,14 @@ Tools:
   - Dense: 661/661 dots, held-out error 0.017 mm. Chessboard check: dense 0.11–0.13 mm, homography 0.18, legacy distortion 0.23. Radial grid: dense 0.043–0.057 mm RMS (p95 ≤ 0.11), coating ring −0.08 mm vs IR edge; the other maps 0.09–0.13.
   - `_ff` = the saved file with its flat-field rebuilt from `uniformity_profile`. The operator had set 0.5 mm smoothing (now min 2 mm), and specular glare had been "corrected" (green/blue dimmed to 0.72–0.75 in one spot). The rebuilt correction is 3 mm, with glare rejected before smoothing and blended softly; min gain red 0.89, green 0.93, blue 0.95. Uniformity before: CV red 3.1 %, green 1.9 %, blue 1.5 % (corrected fields not yet re-measured: run `--verify`).
 - Superseded today: `calibration_20261127_184613[_edge].h5`. Its arena was the coating edge, i.e. 3.3 % scale error.
-- The previous calibration, `calibrations/legacy_20260204.h5`, was imported from the legacy `rig_config.json` (Feb 2026, ROI 268, 12). The old `calibrations/calib.h5` (Sep 2025) is stale; don't use it.
-- Calibration files are `.h5`, so git ignores them (`*.h5`). Never delete them; copies go in `calibrations/history/`.
+- `20260204-000000-imported` (`legacy_20260204.h5`) was imported from the legacy `rig_config.json` (Feb 2026, ROI 268, 12); the legacy-parity tests use it. `20250909-135711-imported` (old `calib.h5`, Sep 2025) is rejected (stale).
+- **Calibration store** (`calibration/store.py`, since 2026-11-30): calibrations are rig state, not code, so they live outside the repo in `<rig.state_dir>/calibrations/` (`/mnt/sda1/FlyCLOPS-rig/calibrations/`):
+  - `registry.json`: every calibration with kind (`full` / `edges` / `ff` / `converted` / `imported`), `parent`, status (`active` / `candidate` / `superseded` / `rejected`), notes, sha1, git commit, ROI / exposure / flat-field mode, and its verifications. One folder per id: `calibration.h5` (read-only, never modified), `wizard.log`, `verify/`.
+  - `rig.calibration: active` in config.yaml (or an id / a file). `load_rig_config` resolves it and takes the **camera ROI offset / size and experiment exposure from the calibration in use** (registry, or the file's own attributes; config.yaml's values only for files that do not record them); `--set rig.calibration=<id|file>` re-resolves all of it, also on a machine without a store. Activating (wizard or `calibrations.py activate`) never edits config.yaml.
+  - Updates (edges, flat-field, conversion) are new entries with a parent. Simulated calibrations never enter the store (temp folder or `--out`). Never delete a stored calibration: mark it `rejected`.
+  - Every run copies its calibration into the session folder (`calibration.h5`); old `calibrations/<name>.h5` paths still resolve (`source_name`).
+  - The run console's setup page shows the calibration the next run uses: id, age and last `--verify` (green: passed within 14 days; orange: never verified or due; red: last check failed or rejected). Information only; it does not block Start.
+  - Migrated 2026-11-30 from the repo's `calibrations/` (12 files). Simulated files, test leftovers in `history/`, the identical history copies, simulated logs and reports are in `_attic/`, to be deleted by hand.
 
 ## Measured performance (real rig, 2026-11-27)
 

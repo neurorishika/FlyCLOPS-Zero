@@ -2,9 +2,10 @@
 """Convert a calibration's old power-law flat-field (before 2026-11-30: exact at full drive
 only) to the response-table model the renderer now uses (all drive levels).
 
-    python scripts/convert_flatfield.py calibrations/calibration_20261128_142447.h5 [--out F] [--activate]
+    python scripts/convert_flatfield.py <store id | file> [--out F] [--activate]
 
-Writes a NEW file (default ``<name>_lut.h5``; the source is never modified) with
+Stores a NEW calibration (kind ``converted``, parent = the source; the source is never
+modified), or writes ``--out``, with
 ``flatfield_gain`` + ``flatfield_response`` built from the source's own measurement: the
 arena-median response at the measured levels (``uniformity_response``) and the per-pixel
 full-drive levels of the old flat-field. Exact at full drive (that is what the old one was
@@ -18,7 +19,6 @@ from __future__ import annotations
 import argparse
 import ast
 import os
-import re
 import shutil
 import sys
 
@@ -50,7 +50,7 @@ def convert(src: str, out: str) -> dict:
     if any(len(x) != len(levels) for x in light):
         raise SystemExit(f"response has {[len(x) for x in light]} values but {len(levels)} levels")
     flat = U.FlatField.from_powerlaw(ff, gamma, levels, light)
-    shutil.copy(src, out)
+    shutil.copyfile(src, out)  # not copy(): a stored source is read-only
     with h5py.File(out, "a") as f:
         f.create_dataset("flatfield_gain", data=flat.gain.astype(np.float32), compression="gzip", compression_opts=4)
         f.create_dataset("flatfield_response", data=flat.response.astype(np.float32))
@@ -69,29 +69,39 @@ def convert(src: str, out: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("calibration")
-    ap.add_argument("--out", default=None)
-    ap.add_argument("--activate", action="store_true", help="point config.yaml rig.calibration at the converted file")
+    ap.add_argument("calibration", help="store id or file")
+    ap.add_argument("--out", default=None, help="write a file here instead of storing a new calibration")
+    ap.add_argument("--activate", action="store_true", help="make the converted calibration the active one")
     args = ap.parse_args()
     os.chdir(ROOT)
-    src = args.calibration
-    out = args.out or os.path.splitext(src)[0] + "_lut.h5"
-    if os.path.exists(out):
-        raise SystemExit(f"{out} exists; not overwriting")
+    import tempfile
+
+    from flyclopszero.calibration.store import sha1_of, store_from_config
+    from flyclopszero.utils.config_loader import load_rig_config
+
+    store = store_from_config(load_rig_config(ROOT))
+    store = store if store is not None and store.exists() else None
+    src = store.resolve(args.calibration) if store is not None else args.calibration
+    if args.out:
+        out = args.out
+        if os.path.exists(out):
+            raise SystemExit(f"{out} exists; not overwriting")
+    else:
+        if store is None:
+            raise SystemExit("no calibration store (rig.state_dir): give --out")
+        out = os.path.join(tempfile.mkdtemp(dir=store.root, prefix=".incoming-"), "converted.h5")
     info = convert(src, out)
-    print(f"wrote {out}")
     print(f"  min gain (r, g, b): {[round(x, 3) for x in info['gain_min']]}")
     for lv, v in info["response_at"].items():
         print(f"  response at {lv:g} drive (r, g, b): {v}")
-    hist = os.path.join(ROOT, "calibrations", "history")
-    os.makedirs(hist, exist_ok=True)
-    shutil.copy(out, os.path.join(hist, os.path.basename(out)))
-    if args.activate:
-        cfg = os.path.join(ROOT, "config.yaml")
-        s = open(cfg).read()
-        s = re.sub(r"(\n  calibration: )\S+", rf"\g<1>{os.path.relpath(os.path.abspath(out), ROOT)}", s, count=1)
-        open(cfg, "w").write(s)
-        print(f"config.yaml rig.calibration -> {os.path.relpath(os.path.abspath(out), ROOT)}")
+    if args.out:
+        print(f"wrote {out}")
+        return 0
+    parent = store.find_sha1(sha1_of(src))
+    cid = store.add(out, "converted", parent=parent["id"] if parent else None, move=True, status="active" if args.activate else "candidate",
+                    notes="power-law flat-field converted to the response-table model (scripts/convert_flatfield.py)")
+    os.rmdir(os.path.dirname(out))
+    print(f"stored as {cid}" + (" (ACTIVE)" if args.activate else " (candidate; scripts/calibrations.py activate " + cid + ")"))
     return 0
 
 

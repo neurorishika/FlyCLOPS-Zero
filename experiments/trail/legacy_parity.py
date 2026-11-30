@@ -1,6 +1,6 @@
 """Replay recorded legacy FlyProjection trail sessions through the FlyCLOPS-Zero paradigm code.
 
-    python -m experiments.trail.legacy_parity <legacy_session_dir> [--calibration calibrations/legacy_20260204.h5]
+    python -m experiments.trail.legacy_parity <legacy_session_dir> [--calibration ID|FILE]
 
 Checks (legacy logged everything needed except the encounter timers, which are rebuilt from
 the logged state sequence with the legacy rules):
@@ -58,8 +58,10 @@ def load_session(session_dir: str):
         return f["data"][()], f["metadata"][()]
 
 
-def run(session_dir: str, calibration: str = "calibrations/legacy_20260204.h5", max_frames: int = None) -> dict:
-    cal = load_calibration(calibration)
+def run(session_dir: str, calibration: str = "legacy_20260204.h5", max_frames: int = None) -> dict:
+    from flyclopszero.calibration.store import resolve_calibration
+
+    cal = load_calibration(resolve_calibration(calibration))  # store id, original file name, or a file
     sp = session_params(session_dir)
     data, meta = load_session(session_dir)
     if max_frames:
@@ -205,7 +207,7 @@ def run(session_dir: str, calibration: str = "calibrations/legacy_20260204.h5", 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sessions", nargs="+")
-    ap.add_argument("--calibration", default="calibrations/legacy_20260204.h5")
+    ap.add_argument("--calibration", default="legacy_20260204.h5", help="store id, original file name, or file (default: the imported legacy calibration)")
     ap.add_argument("--max-frames", type=int, default=None)
     a = ap.parse_args()
     for s in a.sessions:

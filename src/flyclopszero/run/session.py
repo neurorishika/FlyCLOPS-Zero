@@ -21,12 +21,14 @@ import json
 import multiprocessing as mp
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional
 
 from ..calibration.model import load_calibration
+from ..calibration.store import sha1_of as sha1_file
 from ..core.runtime import ProcessContext
 from ..core.shm import FrameRing, RingSpec
 from ..datasets import schema as S
@@ -188,9 +190,16 @@ def apply_overrides(cfg: dict, o: Dict[str, Any]) -> dict:
         cfg["experiment"]["fit_duration_s"] = o["fit_duration"]
     if o.get("n_targets") is not None:
         cfg["experiment"]["n_targets"] = o["n_targets"]
-    for kv in o.get("set") or []:
-        k, v = kv.split("=", 1)
-        set_dotted(cfg, k, v)
+    sets = [kv.split("=", 1) for kv in o.get("set") or []]
+    for k, v in sets:  # another calibration: resolve it (and its ROI / exposure) before the other overrides
+        if k.strip() == "rig.calibration":
+            from ..calibration.store import apply_to_config
+
+            set_dotted(cfg, k, v)
+            apply_to_config(cfg)
+    for k, v in sets:
+        if k.strip() != "rig.calibration":
+            set_dotted(cfg, k, v)
     return cfg
 
 
@@ -200,6 +209,8 @@ def prepare_run(exp_id: str, overrides: Dict[str, Any], root: DataRoot, pre: Opt
     Nothing is started. ``pre`` = pre-run metadata (dataset run) or None (test run)."""
     cfg = apply_overrides(load_config(exp_id, REPO_ROOT), overrides)
     cfg["_experiment_id"] = exp_id
+    if cfg["rig"].get("calibration_error"):
+        raise RuntimeError(f"calibration: {cfg['rig']['calibration_error']}")
     cal = load_calibration(os.path.join(REPO_ROOT, cfg["rig"]["calibration"]) if not os.path.isabs(cfg["rig"]["calibration"]) else cfg["rig"]["calibration"],
                            method=cfg["rig"].get("calibration_method"))
     if cfg["camera"].get("type", "basler") == "basler":
@@ -233,6 +244,14 @@ def prepare_run(exp_id: str, overrides: Dict[str, Any], root: DataRoot, pre: Opt
         session_dir = os.path.join(root.unassigned_dir, f"{stamp}_{exp_id.replace('/', '-')}" + (f"_{name}" if name else ""))
         os.makedirs(os.path.join(session_dir, "logs"), exist_ok=True)
     session_dir = os.path.abspath(session_dir)
+    # The session keeps its own copy of the calibration (px <-> mm, projection map, flat-field):
+    # self-contained whatever later happens to the store. Every stage loads this copy (same sha1).
+    cal_copy = os.path.join(session_dir, "calibration.h5")
+    shutil.copy2(cal.source, cal_copy)
+    if sha1_file(cal_copy) != cal.sha1:
+        raise RuntimeError(f"calibration copy in {session_dir} differs from {cal.source}")
+    cfg["rig"]["calibration_original"] = cal.source
+    cfg["rig"]["calibration"] = cal.source = cal_copy
     manifest = snapshot(exp_id, os.path.join(session_dir, "experiment_source"), REPO_ROOT)
     if ds is not None:
         meta = new_meta(ds.name, exp_id, pre)
@@ -288,7 +307,7 @@ class RunSession:
             "host": platform.node(),
             "python": sys.version,
             "git": git_info(self.session_dir),
-            "calibration": self.cal.summary(),
+            "calibration": {**self.cal.summary(), "id": cfg["rig"].get("calibration_id"), "original": cfg["rig"].get("calibration_original")},
             "argv": sys.argv,
             "config": cfg,
         }

@@ -11,7 +11,22 @@ sys.path.insert(0, ROOT)
 
 from experiments.trail.legacy_parity import run  # noqa: E402
 
-CAL = os.path.join(ROOT, "calibrations", "legacy_20260204.h5")
+
+
+def _legacy_cal():
+    """The imported legacy calibration (Feb 2026) from the calibration store (None if absent)."""
+    sys.path.insert(0, os.path.join(ROOT, "src"))
+    from flyclopszero.calibration.store import store_from_config
+    from flyclopszero.utils.config_loader import load_rig_config
+
+    st = store_from_config(load_rig_config(ROOT))
+    if st is None or not st.exists():
+        return None
+    e = st.find_source("legacy_20260204.h5")
+    return os.path.join(st.root, e["id"], "calibration.h5") if e else None
+
+
+CAL = _legacy_cal() or os.path.join(ROOT, "calibrations", "legacy_20260204.h5")
 SESSIONS = {
     "trail_lasso": "/home/rutalab/chidera/20260204/Orco_Gal4_CsChr_s24_blueback_2026-02-04_10-40",
     "surround_lasso": "/home/rutalab/chidera/20260204/Orco_Gal4_CsChr_s24_surround_2026-02-04_11-07",

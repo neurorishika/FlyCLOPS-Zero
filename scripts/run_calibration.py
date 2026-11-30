@@ -21,8 +21,8 @@ Steps (as in legacy scripts/rig_configuration.py; see docs/legacy-flyprojection.
      candidate calibration and detected by the camera; the error is reported in px and mm.
      The method with the lower error is selected (override with --method).
 
-Output: calibrations/calibration_<timestamp>.h5 (+ a copy in calibrations/history/).
-``--activate`` points config.yaml at the new file. Previous values (arena circles, markers)
+Output: calibrations/calibration_<timestamp>.h5 (or --out), then stored in the calibration store.
+``--activate`` makes it the active calibration in the store (config.yaml is not edited). Previous values (arena circles, markers)
 can be reused with --reuse-from <calibration.h5> (asked interactively otherwise).
 """
 
@@ -31,8 +31,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import os
-import re
-import shutil
 import sys
 import time
 
@@ -260,7 +258,7 @@ def main() -> int:
     ap.add_argument("--ransac", action="store_true", help="robust H_refined fit (legacy: plain least squares)")
     ap.add_argument("--method", choices=["auto", "distortion", "homography"], default="auto")
     ap.add_argument("--reuse-from", default=None, help="calibration .h5 to offer previous arena circles / markers from")
-    ap.add_argument("--activate", action="store_true", help="point config.yaml rig.calibration at the result")
+    ap.add_argument("--activate", action="store_true", help="make the result the active calibration (calibration store)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -469,14 +467,16 @@ def main() -> int:
             f["observed_markers"] = observed
             for m, p2c in maps.items():
                 f.create_dataset(f"proj_to_cam_{m}", data=p2c, compression="gzip", compression_opts=4)
-        os.makedirs(os.path.join("calibrations", "history"), exist_ok=True)
-        shutil.copy(out, os.path.join("calibrations", "history", os.path.basename(out)))
         print(f"saved {out}")
-        if args.activate and not sim:
-            s = open("config.yaml").read()
-            s = re.sub(r"(\n  calibration: )\S+", rf"\g<1>{out}", s, count=1)
-            open("config.yaml", "w").write(s)
-            print(f"config.yaml rig.calibration -> {out}")
+        from flyclopszero.calibration.store import store_from_config
+
+        store = store_from_config(cfg)
+        if not sim and store is not None and store.exists():
+            cid = store.add(out, "full", status="active" if args.activate else "candidate", notes="scripts/run_calibration.py (older CLI)",
+                            move=not args.out)  # the default output is only staging; --out keeps its file
+            print(f"stored as {cid}" + (" (ACTIVE)" if args.activate else " (candidate)"))
+        elif args.activate and not sim:
+            print("no calibration store (rig.state_dir): not activated")
         return 0
     finally:
         rig.close()

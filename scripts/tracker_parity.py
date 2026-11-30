@@ -36,7 +36,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
     ap.add_argument("--n-targets", type=int, default=None)
-    ap.add_argument("--calibration", default="calibrations/legacy_20260204.h5")
+    ap.add_argument("--calibration", default="legacy_20260204.h5", help="store id or file (default: the imported legacy calibration in the store)")
     ap.add_argument("--max-frames", type=int, default=0)
     ap.add_argument("--set", action="append", default=[], help="tracker.<key>=value overrides")
     ap.add_argument("--json")
@@ -62,7 +62,10 @@ def main() -> int:
         tcfg[k.replace("tracker.", "")] = val
     tcfg["n_targets"] = n
     params = TrackerParams.from_config(tcfg)
-    cal = load_calibration(a.calibration)
+    from flyclopszero.calibration.store import store_from_config
+
+    st = store_from_config(cfg)
+    cal = load_calibration(st.resolve(a.calibration) if st is not None and st.exists() else a.calibration)
     cap = cv2.VideoCapture(os.path.join(a.session, "camera.mp4"))
     fps = cap.get(cv2.CAP_PROP_FPS) or 100.0
     total = max(int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0), int(fn.max()) + 1 if len(fn) else 0)
