@@ -22,6 +22,28 @@ from . import legacy_method as L
 from . import uniformity as U
 from .model import Calibration, save_calibration
 
+#: BLAS threads for the thin-plate-spline solves and evaluations (52 solves of ~650 points
+#: per registration). Insurance against load: on a busy machine OpenBLAS's default of one
+#: thread per core (16) oversubscribes, 12.8 vs 3.7 ms per solve; on an idle one 4 threads
+#: cost a little (5.5 vs 3.9 ms, ~0.1 s per registration). Measured 2026-11-30.
+TPS_BLAS_THREADS = 4
+
+
+def _blas_limited(fn):
+    """Run ``fn`` with BLAS capped at :data:`TPS_BLAS_THREADS` (no-op without threadpoolctl)."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        try:
+            from threadpoolctl import threadpool_limits
+        except ImportError:
+            return fn(*a, **k)
+        with threadpool_limits(TPS_BLAS_THREADS, user_api="blas"):
+            return fn(*a, **k)
+
+    return wrapper
+
 
 class CalibrationEngine:
     def __init__(self, rig, cam_cfg: dict, arena_mm: float = 75.0, detail: int = 6, n_squares: int = 20, log: Callable[[str], None] = print,
@@ -809,6 +831,7 @@ class CalibrationEngine:
             pts.append(np.c_[cc_[0] + r * s * np.cos(th), cc_[1] + r * s * np.sin(th)])
         return np.vstack([p.reshape(-1, 2) for p in pts])
 
+    @_blas_limited
     def run_dense_dots(self, spacing_mm: float = 5.0, dot_px: int = 3, require_edge_coverage: bool = True, max_edge_gap_deg: float = 10.0) -> dict:
         """Dense registration: ~650 projected dots over the whole arena (to 2.5 mm from the edge),
         each *measured* in the camera (legacy measured 18 and interpolated 198 along ellipses).
@@ -913,6 +936,7 @@ class CalibrationEngine:
         f = RBFInterpolator(drawn, obs - drawn, kernel="thin_plate_spline", smoothing=smoothing)
         return lambda q: q + f(q)
 
+    @_blas_limited
     def fit_dense(self, smoothings=(0.0, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0), folds: int = 5, _refit: bool = False) -> dict:
         """Choose the TPS smoothing by k-fold cross-validation (error on dots *not* used in the
         fit, in mm), then build the 'dense' map from all dots."""
@@ -1058,6 +1082,7 @@ class CalibrationEngine:
         raise RuntimeError("chessboard not detected")
 
     # ------------------------------------------------------------------ maps + verification
+    @_blas_limited
     def build_maps(self, interpolation="cubic", legacy: bool = False):
         """The ``dense`` map (thin-plate spline through ~650 measured dots) is the calibration.
         The legacy maps (18 markers: 'distortion' and the residual 'homography') are built only

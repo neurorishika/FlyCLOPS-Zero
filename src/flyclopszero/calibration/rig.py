@@ -10,6 +10,7 @@ that streams continuously (for live preview) and can return *fresh*, averaged fr
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from typing import Callable, Optional, Tuple
@@ -271,6 +272,40 @@ class SimulatedRig(BaseRig):
             self.display(self.current)
 
     def _render(self, noise=True):
+        img = self._render_clean()
+        if noise:
+            img = img + self.rng.normal(0, 2.0, img.shape)
+        return np.clip(img, 0, 255).astype(np.float32)
+
+    def _render_key(self):
+        """Every input of :meth:`_render_clean`. Scalars and small arrays by value, the fixed
+        scene arrays by identity (built once in ``__init__``; replace, don't edit in place),
+        the projected image by content (callers may edit it in place)."""
+        proj = None
+        if not self.backlight:
+            cur = np.ascontiguousarray(self.current)
+            proj = (cur.shape, cur.dtype.str, hashlib.blake2b(cur.data, digest_size=16).digest())
+        return (tuple(self.roi_offset), tuple(self.camera_size), bool(self.backlight), float(self.exposure_us),
+                float(self.glare_angle), float(self.cam_defocus), float(self.proj_defocus),
+                getattr(self, "top_knee", None), getattr(self, "knee_slope", 0.25), getattr(self, "response_model", None),
+                np.asarray(self.gamma).tobytes(), float(getattr(self, "nonsep", 0.0)), float(getattr(self, "stray", 0.0)),
+                np.asarray(self.chan_sens).tobytes(),
+                id(self.map), id(self.texture), id(self.marker), id(self.falloff), id(self.glare_spot), id(self.ir_scene), proj)
+
+    def _render_clean(self):
+        """The noise-free image for the current state, cached (one entry). n-frame captures and
+        repeated captures of an unchanged scene re-render nothing; the noise is drawn per call
+        exactly as before, so frames are bit-identical to the uncached code."""
+        key = self._render_key()
+        cached = getattr(self, "_clean_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        img = self._render_clean_uncached()
+        img.flags.writeable = False  # shared between captures
+        self._clean_cache = (key, img)
+        return img
+
+    def _render_clean_uncached(self):
         ox, oy = self.roi_offset
         w, h = self.camera_size
         scale = 200.0 * (self.exposure_us / 40000.0)
@@ -293,9 +328,7 @@ class SimulatedRig(BaseRig):
             img = 6 + scale * (cam + glare)
         if self.cam_defocus > 0:
             img = cv2.GaussianBlur(img, (0, 0), self.cam_defocus)
-        if noise:
-            img = img + self.rng.normal(0, 2.0, img.shape)
-        return np.clip(img, 0, 255).astype(np.float32)
+        return img
 
     def latest(self):
         key = (getattr(self, "_version", 0), self.exposure_us, self.glare_angle, self.cam_defocus, self.proj_defocus)
