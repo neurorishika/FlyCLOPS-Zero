@@ -11,6 +11,21 @@ data_dir: /mnt/sda1/FlyCLOPS-data
 # 0 = never. Dataset runs are never pruned.
 unassigned_keep_days: 14
 
+# Backup (scripts/backup_data.py): one-way rsync of finished sessions and the calibration store to
+# <dest>/data/<dataset>/ and <dest>/calibrations/. Nothing at the destination is ever deleted and the
+# copies are read-only. Nightly via a systemd user timer (scripts/backup_data.py install; re-run it
+# after changing `time`). A dataset is left out with `scripts/backup_data.py exclude NAME`.
+backup:
+  enabled: true            # false: the nightly job does nothing (`backup_data.py now` still works)
+  dest: /mnt/hermes/FlyCLOPS-Zero   # must already exist: an unmounted share is never written to
+  time: "02:30"            # nightly start (HH:MM)
+  calibrations: true       # also copy <rig.state_dir>/calibrations
+  include_archived: true   # archived datasets too
+  include_unassigned: false  # test runs (_unassigned) are not backed up
+  bwlimit_mbps: 0          # 0 = no limit
+  wait_for_run_min: 180    # a run in progress: wait up to this long (checks every 5 min), then skip the night
+  stale_after_h: 12        # an unfinished session (crashed run) untouched this long is copied anyway
+
 # Run metadata (lab behavioural template). Lab-wide defaults and seed vocabularies;
 # each dataset.yaml can set its own defaults, and values used in earlier runs are
 # offered automatically.

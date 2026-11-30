@@ -356,6 +356,30 @@ Test runs do not count for anything and can be deleted when no longer needed (as
 
 ---
 
+## Backup: `scripts/backup_data.py`
+
+Every night at 02:30 the rig copies finished runs and the calibration store to
+`/mnt/hermes/FlyCLOPS-Zero/` (`data/<dataset>/…` and `calibrations/…`). The copy is one way:
+nothing on the rig is changed, nothing in the backup is ever deleted, and the backed-up files are
+read-only. It waits while a run is in progress, and a run still being recorded is picked up the
+next night.
+
+```bash
+python scripts/backup_data.py status                      # is it on, when did it last succeed, what is left out
+python scripts/backup_data.py now                         # back up now (e.g. before a long weekend)
+python scripts/backup_data.py now --dataset OrcoCsChr_gradient   # just one dataset
+python scripts/backup_data.py now --dry-run               # list what would be copied
+python scripts/backup_data.py exclude NAME                # never back up this dataset (e.g. a practice dataset)
+python scripts/backup_data.py include NAME                # back up again
+python scripts/backup_data.py now --include-unassigned    # test runs too (normally not backed up)
+```
+
+Lab-wide options are in `config.yaml` under `backup:`: destination, time, whether calibrations,
+archived datasets and test runs are included, and a bandwidth limit. After changing `time`, run
+`python scripts/backup_data.py install` again.
+
+---
+
 ## Runs without the console: `--metadata pre.json`
 
 For scripted or remote runs, the pre-run details can come from a JSON file instead of the

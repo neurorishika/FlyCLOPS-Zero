@@ -58,6 +58,9 @@ def schema() -> Dict[str, Any]:
     return {
         "data_dir": LEAF,
         "unassigned_keep_days": LEAF,
+        # scripts/backup_data.py, datasets/backup.py (defaults: backup.DEFAULTS)
+        "backup": _leaves("enabled", "dest", "time", "calibrations", "include_archived", "include_unassigned",
+                          "bwlimit_mbps", "wait_for_run_min", "stale_after_h"),
         "metadata": OPEN,
         "experiment": OPEN,  # experiment-specific; see validate_override for --set
         # calibration_id / calibration_error / calibration_original: set at load / run time (calibration/store.py), not in config.yaml

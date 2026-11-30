@@ -21,7 +21,7 @@ Code: `flyclopszero/datasets/`, `run/console.py`. Human version: [docs/user-guid
 - Outside the repo, in `config.yaml: data_dir` = `/mnt/sda1/FlyCLOPS-data/` (moved 2026-11-30; the repo's `data/` is
   a placeholder; the 2025 folders and legacy `order_history/` are in `<data_dir>/_attic/` to be deleted by hand).
   The console's Data folder overrides it, then `--data-dir`.
-- Kept apart from the calibration store (`/mnt/sda1/FlyCLOPS-rig/`). Both are on one disk: back them up.
+- Kept apart from the calibration store (`/mnt/sda1/FlyCLOPS-rig/`). Both are on one disk; both are backed up nightly (see Backup below).
 - **Layout:** `<data_dir>/<dataset>/` holds `dataset.yaml` (experiment, groups, description, defaults,
   active/archived), `runs.csv` (lab template columns + ours, rebuilt from the sessions) and one folder per group:
   `<data_dir>/<dataset>/<group>/<run_tag>/` (`OrcoCsChr [ATR]` → `OrcoCsChr__ATR/`).
@@ -31,6 +31,35 @@ Code: `flyclopszero/datasets/`, `run/console.py`. Human version: [docs/user-guid
   `scripts/datasets.py unlock SESSION_DIR` for a deliberate re-processing (`lock` to redo it).
 - Folder names are not metadata; `metadata.json` is.
 - Each run records `code_hash`, the hash of the experiment snapshot.
+
+## Backup (`scripts/backup_data.py`, `datasets/backup.py`)
+
+Set up 2026-11-30: nightly at 02:30 to `/mnt/hermes/FlyCLOPS-Zero/` (SMB share, autofs mount) by the systemd **user**
+timer `flyclops-backup.timer` (`~/.config/systemd/user/`, linger is on, so it runs with nobody logged in). Logs:
+`journalctl --user -u flyclops-backup`; every attempt is also a line in `/mnt/sda1/FlyCLOPS-rig/backup/history.jsonl`
+(`last.json`, `last_ok.json` next to it).
+
+- **One way, additive:** rsync reads the source and never deletes at the destination (no `--delete`), so files pruned
+  or removed at the source stay in the backup. Copies are made read-only.
+- **Layout:** `<dest>/data/<dataset>/…` (same tree as `data_dir`) and `<dest>/calibrations/…` (the store).
+- **What:** every dataset (archived too) except those with `dataset.yaml: backup: false` (`backup_data.py exclude
+  NAME`); only finished sessions (`summary.json`, locked, a final `run.status`, or untouched for `stale_after_h` = a
+  crashed run). Unfinished ones are listed and left for the next night. `_unassigned` only with
+  `include_unassigned` / `--include-unassigned` / `--dataset _unassigned`; `_attic` and other `_`/`.` folders never.
+- **Rig safety:** waits while a run is in progress (a `/dev/shm/fcz_<pid>_*_cam` ring of a live pid), checking every
+  5 min for up to `wait_for_run_min`, then skips the night (recorded as a failure). The copy runs at `ionice -c3`
+  and `nice 19`; `bwlimit_mbps` can cap it. `now` does not wait: it refuses during a run unless `--during-run`.
+- **Destination must exist:** if `dest` is missing (share not mounted) nothing is created or written.
+- **Settings:** `config.yaml: backup` (`enabled`, `dest`, `time`, `calibrations`, `include_archived`,
+  `include_unassigned`, `bwlimit_mbps`, `wait_for_run_min`, `stale_after_h`). After changing `time`, re-run
+  `backup_data.py install`.
+- **SMB quirks (measured 2026-11-30 on hermes):** (1) a file rsync writes to a temp name and renames loses its
+  mtime, and (2) the client holds a closed handle for `closetimeo` (1 s) and the server stamps "now" when it really
+  closes, again undoing rsync's mtime. Either way every file was re-sent on every run. Fix: `--inplace`; existing
+  copies to be updated are made writable first (always: `actimeo` caching can show a just-locked file as
+  writable); after the copy, wait 2 s, re-stamp each sent file's mtime from the source, then make it read-only
+  (`finish_copies`). Checked: a second run sends 0 files, also seconds later.
+- The console's Data folder can point elsewhere; only `config.yaml: data_dir` (or `--data-dir`) is backed up.
 
 ## Test runs (`_unassigned`)
 

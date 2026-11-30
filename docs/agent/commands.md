@@ -25,6 +25,11 @@ python scripts/view_live.py                    # live tracking view from another
 python scripts/datasets.py list | create NAME --experiment EXP | show NAME | review NAME | archive NAME
 python scripts/datasets.py unlock SESSION_DIR | lock SESSION_DIR     # deliberate re-processing of a finished session
 python scripts/datasets.py prune-unassigned [--days N] [--dry-run]   # prune old test runs by hand
+python scripts/backup_data.py status                                # backup settings, timer, last result, what is left out
+python scripts/backup_data.py now [--dry-run] [--dataset NAME ...] [--include-unassigned] [--no-calibrations] [--dest DIR] [--during-run]
+python scripts/backup_data.py exclude NAME | include NAME            # dataset.yaml: backup: false / back in
+python scripts/backup_data.py install | uninstall                    # nightly systemd user timer (flyclops-backup.timer)
+python scripts/backup_data.py --set backup.bwlimit_mbps=200 now      # any backup.* setting for one call
 ```
 
 ## Simulator
