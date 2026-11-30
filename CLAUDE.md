@@ -253,7 +253,12 @@ Tools:
 - `calibration/legacy_method.py`: the legacy algorithm, validated to reproduce the stored legacy results to <0.01 px.
 - `scripts/run_calibration.py`: the interactive procedure, plus the new numeric verification. It projects a chessboard *through* each candidate map and reports the RMS error in mm, then picks the better method.
 - **The camera's IR filter must be switched OFF for calibration**, and back ON afterwards. The script prompts for this and checks that the projector is visible.
-- **Active calibration: `calibrations/calibration_20261127_193719_ff.h5`** (full real-rig wizard run, 2026-11-27 19:37). ROI (256, 8), experiment exposure 9200 µs, map `dense`.
+- **Active calibration: `calibrations/calibration_20261128_142447.h5`** (real-rig wizard run, 2026-11-28 14:24). ROI (260, 8), experiment exposure 8713 µs, calibration exposure 16 720 µs (one projector frame), map `dense`.
+  - Arena = machined rim, 10 marker points (fit 0.24 mm RMS): r 968.3 px (0.0775 mm/px). Coating edge r 937.4 px = 72.61 mm, 0.15 mm off the rim centre.
+  - Dense: 661/661 dots, CV error 0.016 mm. Held-out lattice 708/708: RMS 0.023 mm, p95 0.037, max 0.184. Radial grid RMS 0.037 mm (p95 0.070), ring inside the coating −0.023 mm. Multi-scale chessboards 19/19: RMS 0.063 mm, p95 0.117. All pass.
+  - Uniformity CV before → after correction: red 3.06 → 0.29 %, green 1.90 → 0.26 %, blue 1.43 → 0.25 % (wizard measurement; a real-rig `--verify` and the photometer check are still open).
+- Superseded 2026-11-28: `calibration_20261127_193719_ff.h5` (ROI 256, 8; 9200 µs; notes below), `_213028`, `_215457`.
+- Previous active (2026-11-27 19:37): `calibrations/calibration_20261127_193719_ff.h5`. ROI (256, 8), experiment exposure 9200 µs, map `dense`.
   - Arena = machined rim from 10 auto-found dots: r 969.1 px (0.0774 mm/px), dot scatter 0.25 mm RMS. Coating edge r 937.6 px = 72.57 mm (stimulus mask, arena check).
   - Dense: 661/661 dots, held-out error 0.017 mm. Chessboard check: dense 0.11–0.13 mm, homography 0.18, legacy distortion 0.23. Radial grid: dense 0.043–0.057 mm RMS (p95 ≤ 0.11), coating ring −0.08 mm vs IR edge; the other maps 0.09–0.13.
   - `_ff` = the saved file with its flat-field rebuilt from `uniformity_profile`. The operator had set 0.5 mm smoothing (now min 2 mm), and specular glare had been "corrected" (green/blue dimmed to 0.72–0.75 in one spot). The rebuilt correction is 3 mm, with glare rejected before smoothing and blended softly; min gain red 0.89, green 0.93, blue 0.95. Uniformity before: CV red 3.1 %, green 1.9 %, blue 1.5 % (corrected fields not yet re-measured: run `--verify`).
@@ -328,3 +333,5 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
   - `tests/tracking_tests/full_tracker*.py`: experimental trackers.
   - The Flask/redis web viewer, which was unused; it is replaced by `view_live.py`.
   - `rdp_client.py`: data transfer, not part of the runtime.
+  - Keys are validated (`utils/config_schema.py`): an unknown key in `config.yaml` or `--set` is an error with the nearest valid name. Experiment YAML may only hold `experiment:` (and `legacy:`), so it cannot change the rig. `--set` cannot create keys.
+  - A new config option is added to `config_schema.py`; `tests/test_config.py` fails if code reads a key the schema doesn't list, or an experiment YAML has a key no code reads.

@@ -32,7 +32,7 @@ class StaticTrail(Experiment):
         seg = self.schedule.at(t)
         self.entered(seg)
         if seg.name != "stim":
-            bg = self.cfg[f"{seg.name}_background"]
+            bg = self.cfg["pre_background"] if seg.name == "pre" else self.cfg["post_background"]
             self.task.configure(background=bg)
             self.task.pause(t, flies)
             return Scene().disk((0, 0), self.R, bg)

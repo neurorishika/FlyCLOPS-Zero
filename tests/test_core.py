@@ -124,9 +124,9 @@ def test_set_dotted():
     from flyclopszero.utils.config_loader import set_dotted
 
     cfg = {"experiment": {"segments": [{"duration_s": 900}]}}
-    set_dotted(cfg, "experiment.segments[0].duration_s", "960")
-    set_dotted(cfg, "experiment.trail.radius", "45")
-    set_dotted(cfg, "display.gain", "[1, 0.9, 1]")
+    set_dotted(cfg, "experiment.segments[0].duration_s", "960", strict=False)
+    set_dotted(cfg, "experiment.trail.radius", "45", strict=False)
+    set_dotted(cfg, "display.gain", "[1, 0.9, 1]", strict=False)
     assert cfg["experiment"]["segments"][0]["duration_s"] == 960
     assert cfg["experiment"]["trail"]["radius"] == 45 and cfg["display"]["gain"] == [1, 0.9, 1]
 

@@ -7,6 +7,8 @@ from typing import Any, Dict
 
 import yaml
 
+from .config_schema import validate, validate_experiment_file, validate_override
+
 
 def deep_merge(override: Dict, base: Dict) -> Dict:
     """Recursively merge ``override`` into ``base`` (override wins). Mutates and returns base."""
@@ -23,6 +25,7 @@ def load_rig_config(root: str = ".") -> Dict[str, Any]:
     with open(os.path.join(root, "config.yaml")) as f:
         cfg = yaml.safe_load(f) or {}
     cfg.setdefault("experiment", {})
+    validate(cfg, "config.yaml")
     return cfg
 
 
@@ -36,14 +39,18 @@ def load_config(experiment_name: str, root: str = ".") -> Dict[str, Any]:
     cfg = load_rig_config(root)
     with open(exp_path) as f:
         exp_cfg = yaml.safe_load(f) or {}
+    validate_experiment_file(exp_cfg, exp_path)
     exp_cfg.pop("legacy", None)
     deep_merge(exp_cfg, cfg)
     cfg.setdefault("experiment", {})
     return cfg
 
 
-def set_dotted(cfg: Dict[str, Any], key: str, value: str) -> None:
-    """``set_dotted(cfg, "experiment.segments[0].duration_s", "960")`` (value parsed as YAML)."""
+def set_dotted(cfg: Dict[str, Any], key: str, value: str, strict: bool = True) -> None:
+    """``set_dotted(cfg, "experiment.segments[0].duration_s", "960")`` (value parsed as YAML).
+
+    ``strict`` (default): the key must already exist (see ``config_schema.validate_override``),
+    so a typo raises instead of adding a key nothing reads."""
     import re
 
     tokens = []
@@ -53,6 +60,8 @@ def set_dotted(cfg: Dict[str, Any], key: str, value: str) -> None:
             raise ValueError(f"bad key {key!r}")
         tokens.append(m.group(1))
         tokens += [int(i) for i in re.findall(r"\[(\d+)\]", m.group(2))]
+    if strict:
+        validate_override(cfg, tokens, key)
     d: Any = cfg
     for tok, nxt in zip(tokens[:-1], tokens[1:]):
         if isinstance(tok, int):

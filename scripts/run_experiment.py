@@ -212,4 +212,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from flyclopszero.utils.config_schema import ConfigError
+
+    try:
+        sys.exit(main())
+    except ConfigError as e:  # unknown config key: a usage error, not a crash
+        print(f"config error: {e}")
+        sys.exit(2)
