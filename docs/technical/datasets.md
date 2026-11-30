@@ -55,11 +55,18 @@ flowchart LR
       ...
   _unassigned/                        test runs (synthetic, replay, headless, --fit-duration, --no-metadata)
     20261130_114450_strip-gradient_motion[_<name>]/
+  _attic/                             (this rig) set aside by the 2026-11-30 move: two 2025 folders, legacy order_history/ CSVs
 ```
+
+On the rig `data_dir` is `/mnt/sda1/FlyCLOPS-data` (since 2026-11-30; before, `<repo>/data`). The 15 test
+runs then in `data/_unassigned/` were moved to `/mnt/sda1/FlyCLOPS-data/_unassigned/`; the repository's
+`data/` now only holds a README pointer. Data is kept apart from the calibration store
+(`/mnt/sda1/FlyCLOPS-rig/`) on purpose: experiment output is bigger and backed up differently from rig state.
+Both are on the same disk (`/mnt/sda1`).
 
 `data_dir` comes from, in order: `--data-dir`; the run console's remembered folder
 (QSettings `FlyCLOPS-Zero/run-console`, key `data_dir`, with up to 8 `recent_data_dirs`);
-`config.yaml: data_dir` (default `data`). The remembered folder is only used by the console
+`config.yaml: data_dir` (code default `data`). The remembered folder is only used by the console
 path (not with `--metadata` or `--autotest`). For the files inside a session folder, see
 [Data files & tables](../reference/data-files.md).
 
@@ -101,6 +108,13 @@ path (not with `--metadata` or `--autotest`). For the files inside a session fol
     All writes (`dataset.yaml`, `runs.csv`, `metadata.json`) go through `_atomic_write`: a temp
     file in the same folder, then `os.replace`. A crash mid-write leaves the old file intact.
 
+    **Session lock** (`store.py`): `lock_session(session_dir)` removes the write bits of every file in a
+    finished session except the top-level `metadata.json` (symlinks skipped) and returns the count;
+    `unlock_session` adds the owner write bit back; `session_locked` checks `data.h5`. Folders stay
+    writable, so `_atomic_write` of `metadata.json` (review, corrections) and new analysis files keep
+    working. Called at the end of `RunSession.postprocess()`; CLI `scripts/datasets.py lock|unlock
+    SESSION_DIR`. Runs before 2026-11-30 are not locked.
+
 ---
 
 ## `dataset.yaml`
@@ -112,7 +126,7 @@ path (not with `--metadata` or `--autotest`). For the files inside a session fol
 
 Real file, written by a synthetic console run (`scripts/run_experiment.py --autotest`):
 
-```yaml title="data/autotest/dataset.yaml"
+```yaml title="<data_dir>/autotest/dataset.yaml"
 name: autotest
 experiment: strip/gradient_motion
 groups:
@@ -427,7 +441,7 @@ and the cell counts:
 
 Real file (same autotest run):
 
-```csv title="data/autotest/runs.csv"
+```csv title="<data_dir>/autotest/runs.csv"
 run_tag,date,run_number,experimenter,time,assay_type,num_males,num_females,room,rig_id,humidity,temperature,arena,num_arenas,species_male,strain_male,genotype_male,manipulation_male,dob_male,age_male,housing_male,food_male,species_female,strain_female,genotype_female,manipulation_female,dob_female,age_female,housing_female,food_female,notes,dataset,experiment,code_hash,starvation_h,sex,females_differ,loop,group,status,decision,rejection_category,rejection_reason,reviewed_by,order,session
 20261130_RU0_bh_ol_r01_fcz1_4m_0f,20261130,1,RU0,11:44:54,strip,4,0,,fcz1,,,150.0,1,Drosophila melanogaster,,AUTOTEST,none,20261126,4,,,,,,,,,,,,autotest,strip/gradient_motion,cbb7dac3df8b,0.0,male,False,open,AUTOTEST,completed,include,,,RU0,burn_in gradient grating,AUTOTEST/20261130_RU0_bh_ol_r01_fcz1_4m_0f
 ```
@@ -565,7 +579,8 @@ non-negative counts; for each present sex a genotype and a DOB not after the run
 
 !!! user "In plain words"
     Practice and hardware-check runs never go into a dataset. They are written to
-    `data/_unassigned/` with a time-stamped folder name and no forms.
+    `<data folder>/_unassigned/` (`/mnt/sda1/FlyCLOPS-data/_unassigned/` on the rig) with a
+    time-stamped folder name and no forms.
 
 !!! tech "Under the hood"
     `scripts/run_experiment.py` treats a run as a test run when `--no-metadata` is given, or when

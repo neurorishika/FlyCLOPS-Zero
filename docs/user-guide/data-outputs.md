@@ -6,7 +6,8 @@ what each file is, which one to open for what, how to check a run went well, and
 disk space runs take.
 
 !!! user "In plain words"
-    - One run = one folder: `data/<dataset>/<group>/<run tag>/`.
+    - One run = one folder: `/mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run tag>/`.
+    - When the run is finished, its files are **locked** (read-only), except `metadata.json`.
     - The most important files are **`metadata.json`** (what was run, and your review),
       **`data.h5`** (all the numbers) and **`camera.mp4`** (the full video).
     - To *see* a run quickly, watch **`overlay_x20.mp4`**.
@@ -19,11 +20,13 @@ disk space runs take.
 
 ```text
 <data folder>/<dataset>/<group>/<run tag>/
-/mnt/sda1/Rishika/FlyCLOPS-Zero/data/OrcoCsChr_gradient/OrcoCsChr/20261130_RU12_bh_ol_r01_fcz1_0m_4f/
+/mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/OrcoCsChr/20261130_RU12_bh_ol_r01_fcz1_0m_4f/
 ```
 
 - The **data folder** is shown on the console's Setup page (normally
-  `/mnt/sda1/Rishika/FlyCLOPS-Zero/data`).
+  `/mnt/sda1/FlyCLOPS-data`, `data_dir` in `config.yaml`; outside the code folder since 2026-11-30).
+  It is separate from the calibration store `/mnt/sda1/FlyCLOPS-rig/` on purpose: data is experiment
+  output (bigger, backed up differently), the store is rig state.
 - The full path is printed in the console's log at the start (`session /…`) and at the end
   (`session saved to /…`). After the run, the status bar shows `ready · last session /…`.
 - Test runs go to `<data folder>/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`
@@ -258,7 +261,7 @@ up 20×. A 21-minute run gives a video of about 1 minute.
 To watch it, double-click it in the file manager, or:
 
 ```bash
-xdg-open /mnt/sda1/Rishika/FlyCLOPS-Zero/data/OrcoCsChr_gradient/OrcoCsChr/20261130_RU12_bh_ol_r01_fcz1_0m_4f/overlay_x20.mp4
+xdg-open /mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/OrcoCsChr/20261130_RU12_bh_ol_r01_fcz1_0m_4f/overlay_x20.mp4
 ```
 
 What to look for:
@@ -277,7 +280,9 @@ python -m flyclopszero.analysis.overlay <session folder> --speedup 20 --size 102
 python -m flyclopszero.analysis.export_legacy <session folder>      # data_legacy.h5
 ```
 
-(`--speedup 1`, the default, writes `overlay.mp4` at real speed.)
+(`--speedup 1`, the default, writes `overlay.mp4` at real speed.) A missing file can be written into a
+[locked session](#locked-sessions) (the folder stays writable), but replacing an existing
+`overlay_x20.mp4` or `data_legacy.h5` needs `python scripts/datasets.py unlock <session folder>` first.
 
 ---
 
@@ -285,6 +290,36 @@ python -m flyclopszero.analysis.export_legacy <session folder>      # data_legac
   ![overlay_x20.mp4 frame](../assets/real/real_overlay_frame.png){ loading=lazy width="600" }
   <figcaption>A frame of <code>overlay_x20.mp4</code> from the same run: camera image with the stimulus blended on top, time and frame id in yellow. Here one fly (top) is walking on the magenta trail the experiment drew from its own path; the blue is the blue background.</figcaption>
 </figure>
+
+## Locked sessions
+
+When a run is completely finished (after the review and post-processing, i.e. when the console shows
+`ready`), every file in its session folder becomes **read-only**, except `metadata.json`. The log then
+shows `session locked (N files read-only; metadata.json stays writable)`. Since 2026-11-30; older runs
+are not locked.
+
+- `data.h5`, the videos, `calibration.h5`, `session.json`, `summary.json`, `logs/`, `data_legacy.h5` and
+  the overlay cannot be overwritten by mistake, e.g. by an analysis script.
+- `metadata.json` stays writable, so reviewing later (`python scripts/datasets.py review NAME`) and
+  corrections keep working.
+- The folders stay writable: you **can add** new files (your analysis results) next to the raw files.
+- Writing into a locked file fails with `PermissionError: [Errno 13] Permission denied`. For a deliberate
+  re-processing (e.g. re-running the legacy export), unlock the session first and lock it again after:
+
+    ```bash
+    python scripts/datasets.py unlock /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run tag>
+    # … re-process …
+    python scripts/datasets.py lock /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run tag>
+    ```
+
+??? tech "Under the hood"
+    The last step of `RunSession.postprocess()` (after the console review; after `auto_review` for
+    headless / `--metadata` runs; also for test runs) calls `datasets.store.lock_session`, which removes the
+    owner/group/other write bits of every file except the top-level `metadata.json` (symlinks are skipped).
+    `unlock_session` adds the owner write bit back; `session_locked` checks `data.h5`. Test:
+    `tests/test_datasets.py::test_finished_session_is_locked`.
+
+---
 
 ## Disk space
 
@@ -306,13 +341,15 @@ red below 20 GB. **Do not start a run when it is red.**
 !!! note
     The camera video size depends on what the camera sees, so real runs with flies may
     differ a little from these numbers. Check with
-    `du -sh data/<dataset>/*/*/` after your first runs.
+    `du -sh /mnt/sda1/FlyCLOPS-data/<dataset>/*/*/` after your first runs.
 
 ---
 
 ## Backing up
 
-The rig disk is a working disk, not an archive. After each experiment day:
+The rig disk is a working disk, not an archive. The data folder (`/mnt/sda1/FlyCLOPS-data`) and the
+calibration store (`/mnt/sda1/FlyCLOPS-rig`) are on the **same disk** (`/mnt/sda1`): a disk failure loses
+both, so back up both (the store is small). After each experiment day:
 
 1. Make sure all runs are reviewed (`python scripts/datasets.py list` shows no
    `awaiting review`) and post-processing has finished (the console shows `ready`).
@@ -320,11 +357,12 @@ The rig disk is a working disk, not an archive. After each experiment day:
    to the lab's storage, keeping the folder structure. For example:
 
     ```bash
-    rsync -a --info=progress2 /mnt/sda1/Rishika/FlyCLOPS-Zero/data/OrcoCsChr_gradient/ \
+    rsync -a --info=progress2 /mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/ \
           /path/to/lab/storage/OrcoCsChr_gradient/
     ```
 
-    `rsync` copies only new or changed files, so running it again each day is fast.
+    `rsync` copies only new or changed files, so running it again each day is fast. `-a` keeps the
+    read-only permissions of locked sessions in the copy.
 3. Check the copy: the number of session folders and the size should match
    (`du -sh` on both sides).
 4. Delete from the rig only with the maintainer's agreement, and never a dataset that is

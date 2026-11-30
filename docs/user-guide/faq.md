@@ -91,7 +91,7 @@
 ## Data
 
 ??? question "Where is my data?"
-    In the data folder shown on the setup page (normally `data/` in the repository), as
+    In the data folder shown on the setup page (normally `/mnt/sda1/FlyCLOPS-data`), as
     `<dataset>/<group>/<run_tag>/`. Test runs go to `_unassigned/`. See
     [Your data files](data-outputs.md).
 

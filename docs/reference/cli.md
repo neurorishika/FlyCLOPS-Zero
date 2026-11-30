@@ -78,7 +78,8 @@ python scripts/run_experiment.py --help
    camera (synthetic, replay, `--autotest`, `--simulate`, `--smoke` and `--help` runs are ignored).
    If one is, it prints `The camera is in use (a calibration or experiment is already running):`
    with the process list and exits with status 1.
-4. Prints `FlyCLOPS-Zero experiments (<date>); data: <repo>/data/<dataset>/<group>/<run>/`.
+4. Prints `FlyCLOPS-Zero experiments (<date>); data: <data_dir>/<dataset>/<group>/<run>/ (or the console's Data folder)`,
+   with `data_dir` read from `config.yaml` (`/mnt/sda1/FlyCLOPS-data` on this rig).
 5. Runs `scripts/run_experiment.py` with **all the arguments you gave it** (so
    `./run_experiments.sh --dataset OrcoCsChr_trail` preselects a dataset).
 6. If the console exits with an error, it prints the status and waits for ++enter++ so you can
@@ -125,7 +126,7 @@ It works exactly like `run_experiments.sh` (same Python lookup, same "camera in 
 pause on error) but runs `scripts/calibrate.py` with your arguments and prints
 `FlyCLOPS-Zero calibration (<date>); session logs: the calibration store's logs/ (python scripts/calibrations.py path -> its folder)`.
 Real-rig wizard sessions log to `/mnt/sda1/FlyCLOPS-rig/calibrations/logs/` (the log's first line names the
-file); simulated sessions still log to `<repo>/calibrations/logs/`.
+file); simulated sessions (`--simulate`, `--autotest`) log to `/tmp/flyclops-calibration-logs/`.
 
 ```bash title="Examples"
 ./calibrate.sh             # full calibration
@@ -146,7 +147,7 @@ file); simulated sessions still log to `<repo>/calibrations/logs/`.
 !!! user "In plain words"
     The main program. With no options it opens the **run console** (the same as the desktop icon).
     With options you can also: start one dataset run without the console (`--metadata`), or make a
-    **test run** that goes to `data/_unassigned/` and never into a dataset (synthetic camera,
+    **test run** that goes to `<data folder>/_unassigned/` and never into a dataset (synthetic camera,
     replayed video, shortened schedule).
 
 ??? tech "Under the hood"
@@ -220,7 +221,7 @@ optional arguments:
                         manipulation group new to the dataset
   --console             open the run console even for a simulated camera
                         (rehearsal)
-  --no-metadata         test run outside any dataset (data/_unassigned)
+  --no-metadata         test run outside any dataset (<data_dir>/_unassigned)
   --set KEY=VALUE       override config, e.g. --set experiment.stim_s=960
   --camera {basler,synthetic,replay}
                         override camera.type
@@ -237,7 +238,8 @@ optional arguments:
                         _unassigned
   --n-targets N_TARGETS
                         test runs: number of flies
-  --data-dir DATA_DIR   data root (default: config data_dir or ./data)
+  --data-dir DATA_DIR   data root (default: the console's data folder, else
+                        config.yaml data_dir)
   --autotest DIR        (tests) drive one console run automatically;
                         screenshots into DIR
   --autotest-genotype AUTOTEST_GENOTYPE
@@ -263,7 +265,7 @@ optional arguments:
 | `--fit-duration S` | Squeeze the whole schedule into S seconds. | `experiment.fit_duration_s`; used for hardware checks of every segment. Makes the run a test run. |
 | `--name NAME` | Extra word in the test-run folder name. | Test runs only (error otherwise). |
 | `--n-targets N` | Number of flies for a test run. | Test runs only; dataset runs take the counts from the metadata. |
-| `--data-dir DIR` | Where datasets are stored. | Default: the folder remembered by the console (QSettings `FlyCLOPS-Zero/run-console`), then `data_dir` in `config.yaml`, then `./data`. |
+| `--data-dir DIR` | Where datasets (and test runs) are stored. | Default: the folder remembered by the console (QSettings `FlyCLOPS-Zero/run-console`; not for `--metadata`/`--autotest`), then `data_dir` in `config.yaml` (`/mnt/sda1/FlyCLOPS-data`). |
 | `--autotest DIR` | (Developers) drive one console run automatically and save screenshots. | Creates the dataset `autotest` (or `--dataset`) if needed; default experiment `closed_loop_trail_blueback`. Used by the GUI test and to [regenerate screenshots](../development/docs.md). |
 | `--autotest-genotype G` | Genotype typed by the autotest. | Default `AUTOTEST`. |
 
@@ -327,7 +329,7 @@ optional arguments:
     # add --add-group to add it, or use another dataset
     python scripts/run_experiment.py --metadata pre.json --add-group
     # added group OrcoCsChr to dataset Demo_strip
-    # FlyCLOPS-Zero | dataset Demo_strip | strip/gradient_motion | session data/Demo_strip/OrcoCsChr/20261130_RU0_bh_ol_r01_fcz1_3m_0f
+    # FlyCLOPS-Zero | dataset Demo_strip | strip/gradient_motion | session /mnt/sda1/FlyCLOPS-data/Demo_strip/OrcoCsChr/20261130_RU0_bh_ol_r01_fcz1_3m_0f
     # flies: 3 m / 0 f, group OrcoCsChr | balancing cell has 0 earlier runs
     ```
 
@@ -338,7 +340,7 @@ optional arguments:
 
     ```bash
     # replay a recorded video and watch the stimulus in a window on the operator screen
-    python scripts/run_experiment.py strip/gradient_motion --replay data/<dataset>/<group>/<run>/camera.mp4 --preview
+    python scripts/run_experiment.py strip/gradient_motion --replay /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run>/camera.mp4 --preview
 
     # change settings for one run (list index and dotted keys)
     python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --duration 30 \
@@ -388,7 +390,8 @@ optional arguments:
 
 ```text title="python scripts/datasets.py --help"
 usage: datasets.py [-h] [--data-dir DATA_DIR]
-                   {list,create,show,archive,unarchive,reindex,review} ...
+                   {list,create,show,archive,unarchive,reindex,lock,unlock,review}
+                   ...
 
 Manage datasets (projects) and review runs.
 
@@ -398,13 +401,16 @@ Manage datasets (projects) and review runs.
     python scripts/datasets.py review NAME [SESSION]  # post-run form for runs awaiting review (or one run)
     python scripts/datasets.py archive NAME | unarchive NAME
     python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
+    python scripts/datasets.py unlock SESSION_DIR     # make a finished session writable (deliberate re-processing)
+    python scripts/datasets.py lock SESSION_DIR       # make it read-only again (done automatically after a run)
 
 A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
 ``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
-from the run console but kept on disk.
+from the run console but kept on disk. The data root is ``config.yaml: data_dir`` (outside the repo;
+this rig: /mnt/sda1/FlyCLOPS-data), or ``--data-dir``.
 
 positional arguments:
-  {list,create,show,archive,unarchive,reindex,review}
+  {list,create,show,archive,unarchive,reindex,lock,unlock,review}
 
 optional arguments:
   -h, --help            show this help message and exit
@@ -412,8 +418,8 @@ optional arguments:
 ```
 
 `--data-dir` goes **before** the subcommand (`python scripts/datasets.py --data-dir /path list`).
-Default: `data_dir` from `config.yaml`, else `./data`. Note that, unlike the console, this program
-does not use the console's remembered data folder.
+Default: `data_dir` from `config.yaml` (`/mnt/sda1/FlyCLOPS-data`). Note that, unlike the console, this
+program does not use the console's remembered data folder.
 
 | Subcommand | Arguments | What it does |
 |---|---|---|
@@ -423,6 +429,8 @@ does not use the console's remembered data folder.
 | `review` | `NAME [SESSION] [--all]` | Opens the post-run review form for each run awaiting review, or for one run (`SESSION` = run tag, the folder name), or every run with `--all`. Rewrites `runs.csv` afterwards. Prints `reviewed n/m`. |
 | `archive` / `unarchive` | `NAME` | Hides the dataset from the run console (or shows it again). Nothing is deleted. |
 | `reindex` | `NAME` | Rebuilds `runs.csv` from every session's `metadata.json`. Use it after copying or moving session folders by hand. |
+| `unlock` | `SESSION_DIR` | Makes a finished (locked) session's files writable again, for a deliberate re-processing (e.g. re-running the legacy export, which otherwise fails with `PermissionError`). Prints `unlocked N files in …`. |
+| `lock` | `SESSION_DIR` | Makes the session's files read-only again, except `metadata.json` (done automatically at the end of every run's post-processing). Prints `locked N files in … (metadata.json stays writable)`. See [Locked sessions](../user-guide/data-outputs.md#locked-sessions). |
 
 ```text title="Subcommand help (real output)"
 usage: datasets.py create [-h] --experiment EXPERIMENT
@@ -445,7 +453,7 @@ usage: datasets.py list [-h] [--all]
 
 ```console
 $ python scripts/datasets.py create Demo_strip --experiment strip/gradient_motion --description "CLI doc demo" --experimenter RU0
-created /…/data/Demo_strip
+created /…/Demo_strip
 
 $ python scripts/datasets.py list
 Demo_strip                       strip/gradient_motion                           1 runs     1 included    0 rejected  | CLI doc demo
@@ -453,7 +461,7 @@ Demo_strip                       strip/gradient_motion                          
 $ python scripts/datasets.py show Demo_strip
 Demo_strip: strip/gradient_motion
 CLI doc demo
-/…/data/Demo_strip
+/…/Demo_strip
 groups: OrcoCsChr
 
   20261130_RU0_bh_ol_r01_fcz1_3m_0f                       strip/gradient_motion                              OrcoCsChr            male   completed included  [grating burn_in gradient]
@@ -529,7 +537,7 @@ optional arguments:
 | Option | Plain meaning | Technical detail |
 |---|---|---|
 | `experiment` | Experiment to simulate. | Id or legacy name. Either this or `--dataset` is required. |
-| `--dataset NAME` | Simulate the experiment of this dataset. | Looked up under `--data-dir` (default `data_dir` from `config.yaml`, else `data`). |
+| `--dataset NAME` | Simulate the experiment of this dataset. | Looked up under `--data-dir` (default `data_dir` from `config.yaml`, `/mnt/sda1/FlyCLOPS-data`). |
 | `--n-flies N` | How many model flies. | Default: the experiment's `experiment.n_targets`. |
 | `--seed N` | Change it to get a different random walk. | Default 0; same seed = same result. |
 | `--model FILE` | Which fly model to use. | Default `assets/fly_models/darkness_baseline.json`. Make your own with [`bake_fly_model.py`](#bake_fly_modelpy). |
@@ -586,7 +594,7 @@ The run console (scripts/run_experiment.py) shows this view built in; this scrip
 attaching from another screen or to a --metadata / test run.
 
     python scripts/view_live.py              # attach to the newest running session
-    python scripts/view_live.py --session data/<session_dir>
+    python scripts/view_live.py --session <data_dir>/<dataset>/<group>/<run_tag>
 
 Shows the tracker debug image (foreground mask in red, fly ids and headings) published
 every ``tracker.debug_every`` frames. Read-only: it never slows the pipeline down.
@@ -594,19 +602,19 @@ every ``tracker.debug_every`` frames. Read-only: it never slows the pipeline dow
 optional arguments:
   -h, --help           show this help message and exit
   --session SESSION
-  --data-dir DATA_DIR
+  --data-dir DATA_DIR  default: config.yaml data_dir
   --size SIZE
 ```
 
 | Option | Meaning |
 |---|---|
 | `--session DIR` | Session folder (or its `logs/addresses.json`) to attach to. Default: the session under `--data-dir` (searched 1–3 folders deep) whose `logs/addresses.json` is newest. |
-| `--data-dir DIR` | Where to look for sessions. Default: `<repo>/data`. For a test run in another folder, pass that folder (its `_unassigned/` is searched). |
+| `--data-dir DIR` | Where to look for sessions. Default: `data_dir` from `config.yaml` (`/mnt/sda1/FlyCLOPS-data`). For a test run in another folder, pass that folder (its `_unassigned/` is searched). |
 | `--size PX` | Window size in pixels (default 900). |
 
 ```bash title="Examples"
-python scripts/view_live.py                                         # newest session under data/
-python scripts/view_live.py --session data/_unassigned/20261130_114908_strip-gradient_motion
+python scripts/view_live.py                                         # newest session under the data folder
+python scripts/view_live.py --session /mnt/sda1/FlyCLOPS-data/_unassigned/20261130_114908_strip-gradient_motion
 ```
 
 Exit codes: 0 when closed with ++q++/++esc++; 1 with `no session found`.
@@ -930,7 +938,7 @@ Steps (as in legacy scripts/rig_configuration.py; see docs/legacy-flyprojection.
      candidate calibration and detected by the camera; the error is reported in px and mm.
      The method with the lower error is selected (override with --method).
 
-Output: calibrations/calibration_<timestamp>.h5 (or --out), then stored in the calibration store.
+Output: a new entry in the calibration store (or --out; simulated: a temp folder).
 ``--activate`` makes it the active calibration in the store (config.yaml is not edited). Previous values (arena circles, markers)
 can be reused with --reuse-from <calibration.h5> (asked interactively otherwise).
 
@@ -965,7 +973,7 @@ optional arguments:
 | `--method` | `auto` | Which map to keep: `auto` picks the lower chessboard error. |
 | `--reuse-from FILE` | the active calibration | Offer arena circles and markers from an older calibration (a file path; for a stored one use `scripts/calibrations.py path ID`). |
 | `--activate` | off | Make the result the **active** calibration in the store (otherwise `candidate`); not in `--simulate`. `config.yaml` is not edited. |
-| `--out FILE` | `calibrations/calibration_<timestamp>.h5` (staging) | Without `--out` the staged file is **moved** into the store. With `--out` the file stays there and a copy is stored. |
+| `--out FILE` | staging in the store's `.incoming/` | Without `--out` the file is staged in `.incoming/` and **moved** into the store (simulated: `/tmp/flyclops-calibrations-sim/`, never stored; no store: `calibrations/` as a fallback). With `--out` the file stays there and a copy is stored. |
 
 ```bash title="Examples"
 python scripts/run_calibration.py --simulate                       # dry run, no hardware
@@ -1168,7 +1176,7 @@ usage: bake_fly_model.py [-h] [--name NAME] [--out OUT] [--iters ITERS]
 Bake a fly-behaviour model for the experiment simulator from recorded tracking.
 
     python scripts/bake_fly_model.py                                   # default: legacy darkness sessions
-    python scripts/bake_fly_model.py data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" --out assets/fly_models/orco.json
+    python scripts/bake_fly_model.py /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" --out assets/fly_models/orco.json
 
 Inputs are session folders (or data.h5 files): FlyCLOPS-Zero sessions or legacy
 FlyProjection sessions. Prefer stimulus-free recordings (darkness) for a baseline: the

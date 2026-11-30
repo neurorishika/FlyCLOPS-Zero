@@ -57,7 +57,7 @@ There are three ways to open it. They all open the same window.
 When it starts, the terminal prints a line like this:
 
 ```text
-FlyCLOPS-Zero experiments (2026-11-30 09:05); data: /mnt/sda1/Rishika/FlyCLOPS-Zero/data/<dataset>/<group>/<run>/
+FlyCLOPS-Zero experiments (2026-11-30 09:05); data: /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run>/ (or the console's Data folder)
 Keep this terminal open: it shows the run log. Close the console window to finish.
 ```
 
@@ -98,7 +98,7 @@ Keep this terminal open: it shows the run log. Close the console window to finis
       `2 × arena_radius_mm`;
     - builds the experiment catalogue (`experiments/registry.py: discover/describe`);
     - picks the data folder: `--data-dir`, else the folder remembered in QSettings, else
-      `data_dir` from `config.yaml` (default `data`).
+      `data_dir` from `config.yaml` (`/mnt/sda1/FlyCLOPS-data` on this rig; code default `data`).
 
     All flags are listed in the [command-line reference](../reference/cli.md).
 
@@ -174,7 +174,7 @@ Start stays disabled with `this dataset's experiment '…' no longer exists in e
 Tell the maintainer.
 
 **⑤ Data folder** is the folder that holds all datasets (normally
-`/mnt/sda1/Rishika/FlyCLOPS-Zero/data`). The list remembers the last 8 folders used on
+`/mnt/sda1/FlyCLOPS-data`, `data_dir` in `config.yaml`; outside the code folder since 2026-11-30). The list remembers the last 8 folders used on
 this PC. **Change…** opens a folder chooser titled *Data folder (datasets live inside it)*.
 If you choose a folder you cannot write to, a warning says `<path> is not a writable folder.`
 and nothing changes.
@@ -212,11 +212,26 @@ is and its last verification (`calibrate.py --verify`):
   uniformity check: the failed checks are named in brackets).</figcaption>
 </figure>
 
+<figure markdown="span">
+  ![Whole Setup page with the Calibration line](../assets/screenshots/console_real/1_setup.png){ loading=lazy width="900" }
+  <figcaption>The whole Setup page (2026-11-30, replay rehearsal: hence the orange banner at the top). The
+  <b>Calibration</b> line sits at the bottom of the Dataset box, under <b>Data folder</b>.</figcaption>
+</figure>
+
+!!! note "The line shows the store's active calibration"
+    The line always names the calibration marked **active** in the store. A command-line run that picks another
+    one with `--set rig.calibration=<id or file>` uses that one (it is recorded in the session's `session.json` and
+    copied to `calibration.h5`), but the console line still names the active one.
+
 | Colour | Meaning | Example text | What to do |
 |---|---|---|---|
 | green | the last `--verify` passed, within the last 14 days | `… · 3 d old · verified 2026-12-01: passed` | nothing |
 | orange | never verified, or the last passing verification is older than 14 days, or `rig.calibration` names a file outside the calibration store | `… · today · not verified yet (./calibrate.sh --verify)`, `… · verified 2026-11-02 (28 d ago): due`, `file outside the store: legacy_20260204.h5 (no history)` | run [`--verify`](verify-calibration.md) when convenient (not during someone else's run: it needs the camera and projector); a file outside the store: tell the maintainer |
 | red | the last verification failed (the failed checks are named), the calibration is `rejected`, or there is no calibration / no store | `… · last verification 2026-11-30: FAILED (uniformity)`, `no calibration store at '/mnt/sda1/FlyCLOPS-rig' (rig.state_dir)` | see [Verifying a calibration → What to do when it fails](verify-calibration.md#what-to-do-when-it-fails); tell the maintainer |
+
+If the console was started with `--set rig.calibration=<id|file>`, the line shows **that** calibration (the
+one the runs will use) and, when it is not the active one, appends
+` · --set override (<status>, not the active one)`, e.g. `· --set override (superseded, not the active one)`.
 
 The line is **information only**: it never disables **Start**. (Without a calibration store a run
 cannot start anyway; Start then fails with the same message.) It is refreshed when the console starts,
@@ -465,7 +480,9 @@ The console checks a few things, one dialog at a time:
       `~/.config/FlyCLOPS-Zero/run-console.conf`. `--data-dir` overrides it. A `--metadata`
       run ignores it and uses `config.yaml: data_dir`.
     - **Calibration line**: `SetupPanel.update_calibration` → `calibration/store.py:
-      calibration_status()` (`level` good / warn / bad; `VERIFY_MAX_AGE_DAYS` = 14). Called from
+      calibration_status(ref=SetupPanel.calibration_ref)` (`level` good / warn / bad;
+      `VERIFY_MAX_AGE_DAYS` = 14). `calibration_ref` is the console's `--set rig.calibration=…` value
+      (None: `config.yaml`). Called from
       `reload()`, i.e. on start and after every run; exceptions only colour the line red.
 
 ---
@@ -709,8 +726,10 @@ While they run:
 - **Start run** stays greyed out.
 
 You can prepare the next flies and fill in the form in the meantime. When the jobs finish,
-the log shows `legacy-format data: …/data_legacy.h5`, `overlay video: …/overlay_x20.mp4` and
-`session saved to …`. The status bar shows `ready · last session …` and Start becomes
+the log shows `legacy-format data: …/data_legacy.h5`, `overlay video: …/overlay_x20.mp4`,
+`session locked (N files read-only; metadata.json stays writable)` and `session saved to …`. From then on
+the session's files are read-only except `metadata.json` (see
+[Locked sessions](data-outputs.md#locked-sessions)). The status bar shows `ready · last session …` and Start becomes
 available again.
 
 !!! info "Why the next run has to wait"
@@ -719,7 +738,8 @@ available again.
     cause skipped frames and late stimuli. So the console finishes them first. If a job
     fails, the log shows `(legacy export skipped: …)` or `(overlay skipped: …)` with the error. The run's own data
     (`data.h5`, the videos) are not affected, and the job can be redone later (see
-    [Your data files](data-outputs.md#the-overlay-video)).
+    [Your data files](data-outputs.md#the-overlay-video); unlock the session first with
+    `python scripts/datasets.py unlock SESSION_DIR`).
 
 ??? tech "Under the hood: post-processing"
     `Console.after_review` rebuilds `runs.csv` (`Dataset.write_index`), sets
@@ -727,7 +747,8 @@ available again.
     prefills, new run number) and runs `RunSession.postprocess()` in a worker thread. It runs
     `analysis/export_legacy.py: export_legacy` if `postprocess.legacy_export` (default
     true), and `analysis/overlay.py: make_overlay` if `postprocess.overlay_speedup` (default
-    20; 0 = off) and `camera.mp4` exists, at `postprocess.overlay_size` (1024 px).
+    20; 0 = off) and `camera.mp4` exists, at `postprocess.overlay_size` (1024 px), then
+    `datasets.store.lock_session` (every file read-only except `metadata.json`).
     `_postprocessed` clears `blocked`. `Console.busy` also blocks closing the window.
 
 ---

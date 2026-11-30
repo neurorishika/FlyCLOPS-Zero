@@ -479,7 +479,14 @@ geometry run; the parent file itself is unchanged.
   (`full`, candidate or `--activate`), `calibrations.py add` (any kind). `calibrations.py migrate` moved the
   repo's `calibrations/*.h5` into the store on 2026-11-30 (12 files); the repo folder now holds only a
   README.
-- **Run console.** `calibration_status()` gives the setup page's Calibration line: `good` (last
+- **Simulated sessions** (`--simulate`, `--autotest`, including `--verify` / `--edges` / `--uniformity`
+  rehearsals) never touch the store or the repository: logs go to `/tmp/flyclops-calibration-logs/`,
+  `save`, `save_edges` and `save_uniformity` write to `/tmp/flyclops-calibrations-sim/` (or `--out`) and never
+  activate (`simulated rig: saved, never activated`), and the Activate boxes of the three save pages are
+  disabled. `test_gui_autotest` asserts that nothing new appears in the repository's `calibrations/`.
+- **Run console.** `calibration_status(repo_root, ref=None)` gives the setup page's Calibration line (`ref`:
+  the console's `--set rig.calibration=<id|file>`, shown with ` · --set override (<status>, not the active one)`
+  when it is not the active one): `good` (last
   verification passed within `VERIFY_MAX_AGE_DAYS` = 14), `warn` (never verified, due, or a file outside
   the store), `bad` (last verification failed, `rejected`, or `calibration_error`).
 

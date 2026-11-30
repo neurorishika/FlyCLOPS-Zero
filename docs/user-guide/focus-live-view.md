@@ -85,7 +85,7 @@ second window, or a run started from the terminal (`--metadata` or test runs).
 
 ```bash
 ~/mambaforge/envs/flyclops-zero/bin/python scripts/view_live.py                     # newest running session
-~/mambaforge/envs/flyclops-zero/bin/python scripts/view_live.py --session data/<dataset>/<group>/<run_tag>
+~/mambaforge/envs/flyclops-zero/bin/python scripts/view_live.py --session /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run_tag>
 ~/mambaforge/envs/flyclops-zero/bin/python scripts/view_live.py --data-dir /path/to/data/folder
 ```
 
@@ -100,8 +100,8 @@ It updates about 10 times a second (every 10th camera frame). Press ++q++ or ++e
 it. Closing it does **not** affect the run.
 
 !!! note
-    By default it looks for runs in the repository's `data/` folder. If the run console uses
-    another data folder, pass it with `--data-dir`. If it prints `no session found`, no run has
+    By default it looks for runs in `config.yaml`'s `data_dir` (`/mnt/sda1/FlyCLOPS-data` on this
+    rig). If the run console uses another data folder, pass it with `--data-dir`. If it prints `no session found`, no run has
     been started in that folder.
 
 ??? tech "Under the hood"

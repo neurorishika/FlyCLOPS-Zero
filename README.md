@@ -50,7 +50,11 @@ python -m pytest -q tests                           # test suite (no hardware ne
 
 ## Output
 
-Each run creates `data/<timestamp>_<experiment>_<name>/`:
+Run data lives outside the repository, in `config.yaml: data_dir` (this rig: `/mnt/sda1/FlyCLOPS-data/`;
+the run console's Data folder or `--data-dir` override it). A dataset run creates
+`/mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run_tag>/` (with `metadata.json`); a test run (synthetic camera,
+replay, `--headless`, `--fit-duration`, `--no-metadata`) creates
+`/mnt/sda1/FlyCLOPS-data/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`. Each session folder holds:
 
 | file | contents |
 |---|---|
@@ -61,6 +65,10 @@ Each run creates `data/<timestamp>_<experiment>_<name>/`:
 | `data_legacy.h5` | legacy FlyProjection layout (`data`, `metadata`) for existing notebooks |
 | `session.json`, `summary.json`, `logs/` | full config and provenance, latency/drop summary, per-process logs |
 | `calibration.h5` | copy of the calibration the run used (its store id is in `session.json`) |
+
+When a run is finished its files become read-only except `metadata.json` (review and corrections still work);
+`python scripts/datasets.py unlock SESSION_DIR` / `lock SESSION_DIR` for a deliberate re-processing. The data
+folder and the calibration store (`/mnt/sda1/FlyCLOPS-rig/`) are on the same disk: back up both.
 
 Calibrations are rig state, not code: they live in the calibration store `<rig.state_dir>/calibrations/`
 (`/mnt/sda1/FlyCLOPS-rig/calibrations/`), one folder per calibration, exactly one active

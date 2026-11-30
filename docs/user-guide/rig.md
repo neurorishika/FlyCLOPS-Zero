@@ -198,8 +198,9 @@ the most common thing to forget.
     runs: other heavy programs can make the projector miss frames.
 
 - Ubuntu 22.04, NVIDIA RTX 6000 Ada.
-- Repository: `/mnt/sda1/Rishika/FlyCLOPS-Zero`. Data: `data/` inside it, unless you choose
-  another **data folder** in the run console.
+- Repository: `/mnt/sda1/Rishika/FlyCLOPS-Zero`. Data: `/mnt/sda1/FlyCLOPS-data` (`data_dir`),
+  unless you choose another **data folder** in the run console. Calibrations:
+  `/mnt/sda1/FlyCLOPS-rig/calibrations/`. Both are outside the repository, on the same disk.
 
 ??? tech "Under the hood"
     Each run uses 7 processes (camera, tracker, experiment, renderer, two recorders, logger) and

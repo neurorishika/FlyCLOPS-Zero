@@ -29,7 +29,7 @@ FlyCLOPS-Zero/
 ├── scripts/                 command-line tools (see Reference → Command line)
 ├── calibrations/            README only (calibrations live in <rig.state_dir>/calibrations/, the calibration store)
 ├── assets/                  apriltag.png, fly_models/*.json
-├── data/                    default data folder (git-ignored)
+├── data/                    README only (run data: config.yaml data_dir = /mnt/sda1/FlyCLOPS-data)
 ├── tests/                   hardware-free pytest suite
 ├── docs/  mkdocs.yml        this documentation
 └── CLAUDE.md                dense, up-to-date engineering notes
@@ -177,7 +177,8 @@ Step by step, with a template: [Writing a new experiment](../experiments/writing
     - Every run copies the calibration into its session folder (sha1 checked) and every stage loads that copy; a
       Basler run refuses a camera ROI that does not match the calibration.
     - Simulated calibrations (`--simulate`, `--autotest`) are never activated and never enter the store (they go to
-      `/tmp/flyclops-calibrations-sim/` or `--out`). Tests use temporary stores.
+      `/tmp/flyclops-calibrations-sim/` or `--out`; their logs to `/tmp/flyclops-calibration-logs/`). Tests use
+      temporary stores, and `test_gui_autotest` checks that nothing new appears in the repository's `calibrations/`.
     - The migration of 2026-11-30 left simulated files and test leftovers in the store's `_attic/`, to be deleted by
       hand. See [Managing calibrations](../user-guide/calibrations.md).
 

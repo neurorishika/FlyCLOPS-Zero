@@ -81,12 +81,13 @@ project.
 
 ## Folder layout
 
-All datasets live in the **data folder** (`data_dir` in `config.yaml`, default `data/` in
-the repository; the run console can use another one, see
-[Run console → Data folder](run-console.md#dataset-box)).
+All datasets live in the **data folder**: `data_dir` in `config.yaml`, on this rig
+`/mnt/sda1/FlyCLOPS-data/`, outside the code folder (since 2026-11-30; the repository's `data/` only
+holds a README pointing there). The run console can use another one, see
+[Run console → Data folder](run-console.md#dataset-box).
 
 ```text
-data/
+/mnt/sda1/FlyCLOPS-data/
 ├── OrcoCsChr_gradient/                       ← a dataset
 │   ├── dataset.yaml                          ← name, experiment, groups, description, defaults, status
 │   ├── runs.csv                              ← one row per run (rebuilt automatically)
@@ -98,8 +99,9 @@ data/
 │   │   └── 20261130_RU12_bh_ol_r02_fcz1_0m_4f/
 │   └── OrcoCsChr__ATR/                       ← group "OrcoCsChr [ATR]"
 │       └── 20261201_RU12_bh_ol_r01_fcz1_0m_4f/
-└── _unassigned/                              ← test runs, outside any dataset
-    └── 20261130_114809_strip-gradient_motion/
+├── _unassigned/                              ← test runs, outside any dataset
+│   └── 20261130_114809_strip-gradient_motion/
+└── _attic/                                   ← set aside by the 2026-11-30 move (check, then delete by hand)
 ```
 
 The files in a session folder are explained in [Your data files](data-outputs.md).
@@ -113,7 +115,7 @@ The files in a session folder are explained in [Your data files](data-outputs.md
 
 A real one, as created by the `create` command below:
 
-```yaml title="data/OrcoCsChr_gradient/dataset.yaml"
+```yaml title="/mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/dataset.yaml"
 name: OrcoCsChr_gradient
 experiment: strip/gradient_motion
 groups: []
@@ -195,7 +197,7 @@ from `config.yaml` (not the folder remembered by the console).
 ```console
 $ python scripts/datasets.py create OrcoCsChr_gradient --experiment strip/gradient_motion \
       --description "Orco>CsChrimson, gradient vs grating, starved females" --experimenter RU12 --room B214
-created /mnt/sda1/Rishika/FlyCLOPS-Zero/data/OrcoCsChr_gradient
+created /mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient
 ```
 
 `--experiment` takes the experiment id (`strip/gradient_motion`) or its legacy name
@@ -220,7 +222,7 @@ no datasets it prints `no datasets in <folder>`.
 $ python scripts/datasets.py show OrcoCsChr_gradient
 OrcoCsChr_gradient: strip/gradient_motion
 Orco>CsChrimson: gradient vs grating, starved females
-/mnt/sda1/Rishika/FlyCLOPS-Zero/data/OrcoCsChr_gradient
+/mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient
 groups: OrcoCsChr
 
   20261130_RU12_bh_ol_r01_fcz1_0m_4f   strip/gradient_motion   OrcoCsChr   female completed included  [burn_in gradient grating]
@@ -264,7 +266,7 @@ ticked there) and from `list` (unless `--all`). **Nothing is deleted or moved.**
 
 ```console
 $ python scripts/datasets.py reindex OrcoCsChr_gradient
-/mnt/sda1/Rishika/FlyCLOPS-Zero/data/OrcoCsChr_gradient/runs.csv
+/mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/runs.csv
 ```
 
 It rebuilds `runs.csv` from the sessions' `metadata.json`. You rarely need it; the console
@@ -294,7 +296,8 @@ segment order counterbalanced`. The order chosen for a run is in its `metadata.j
 Review page (`order: burn_in → gradient → grating`).
 
 !!! note "Legacy order files"
-    The old `data/order_history/` CSVs from FlyProjection are **no longer read**.
+    The old `data/order_history/` CSVs from FlyProjection are **no longer read** (they were moved to
+    `/mnt/sda1/FlyCLOPS-data/_attic/order_history/` on 2026-11-30).
 
 ??? tech "Under the hood: counterbalancing"
     `schema.balance_cell(pre, experiment)` = `{"experiment", "genotype": group_label(pre), "sex"}`.
@@ -310,7 +313,7 @@ Review page (`order: burn_in → gradient → grating`).
 
 ---
 
-## Test runs: `data/_unassigned/`
+## Test runs: `_unassigned/` { #test-runs-data_unassigned }
 
 Runs that are only for testing never go into a dataset and have no forms or review:
 
@@ -318,7 +321,9 @@ Runs that are only for testing never go into a dataset and have no forms or revi
 - `--headless` or `--fit-duration N` (schedule squeezed into N seconds, for hardware checks);
 - `--no-metadata`.
 
-They are saved to `<data folder>/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`,
+They are saved to `<data folder>/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`
+(`/mnt/sda1/FlyCLOPS-data/_unassigned/` on the rig; the 15 older test runs from the repository's
+`data/_unassigned/` were moved there on 2026-11-30),
 e.g. `_unassigned/20261130_114809_strip-gradient_motion/`. Only for these runs you can set
 `--n-targets N` (number of flies) and `--name TEXT` (folder suffix). With a dataset, the
 flies come from the form; using those flags there is an error:

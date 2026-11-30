@@ -178,7 +178,7 @@ cp /tmp/shots/*.png docs/assets/screenshots/console_real/
 
 # 2. calibration / data figures
 python docs/tools/real_figures.py "$(python scripts/calibrations.py path)" \
-    data/_unassigned/<a real run with the same ROI>/camera.mp4 \
+    /mnt/sda1/FlyCLOPS-data/_unassigned/<a real run with the same ROI>/camera.mp4 \
     /home/rutalab/chidera/20260212/Orco_Gal4_CsChr_s28_trail_2026-02-12_15-45/camera.mp4 \
     /tmp/fcz_docs/OrcoCsChr_trail/OrcoCsChr/<run tag>
 
@@ -198,7 +198,7 @@ python docs/tools/real_experiment_frames.py /home/rutalab/chidera
       so. Do not quote those numbers as rig performance.
     - `calib_real_screens.py` wraps `SimulatedRig` so its IR view is the real frame; only steps 1–3 are kept (later steps need
       projector light, which has no offline equivalent). It deletes nothing itself: remove the `_sim` session log it leaves in
-      `calibrations/logs/` (simulated wizard sessions log to the repository folder, never to the calibration store).
+      `/tmp/flyclops-calibration-logs/` (simulated wizard sessions never log into the repository or the calibration store).
     - **The projector steps of the wizard cannot be captured with real images offscreen.** To replace the rehearsal-mode
       screenshots in `assets/screenshots/calib/`, take screenshots of each page during a real calibration and save them under
       the same file names.

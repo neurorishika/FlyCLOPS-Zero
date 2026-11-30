@@ -7,8 +7,8 @@ Usage (repo root):
   QT_QPA_PLATFORM=offscreen python docs/tools/console_real_screens.py OUTDIR N_FLIES T1,T2,... -- \
       trail/closed_loop_trail/blueback --autotest OUTDIR --dataset OrcoCsChr_trail --data-dir <scratch dir> \
       --replay <real camera.mp4> --headless --fit-duration 60 --set camera.fps=20 \
-      --set rig.calibration=calibrations/legacy_20260204.h5 --set camera.offset_x=268 --set camera.offset_y=12
-Use the calibration/ROI the recording was made with. Always pass a scratch --data-dir (never the real data folder).
+      --set rig.calibration=20260204-000000-imported   (store id; the ROI comes from the calibration)
+Use the calibration the recording was made with (store id or file). Always pass a scratch --data-dir (never the real data folder).
 """
 import os, sys, time
 if __name__ == '__main__':

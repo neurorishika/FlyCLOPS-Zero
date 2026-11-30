@@ -251,7 +251,7 @@ FlyCLOPS-Zero/
 │                               # simulate_experiment.py, fault_matrix.py, tracker_parity.py, check_arena.py, ...
 ├── calibrations/               # README only: calibrations live in the calibration store (<rig.state_dir>/calibrations/)
 ├── assets/                     # apriltag.png, fly_models/
-├── data/                       # datasets: data/<dataset>/<group>/<run_tag>/ ; test runs: data/_unassigned/
+├── data/                       # README only: run data lives in data_dir (/mnt/sda1/FlyCLOPS-data)
 ├── tests/                      # hardware-free pytest suite
 └── docs/                       # this site (mkdocs.yml at the repo root)
 ```
@@ -266,8 +266,10 @@ FlyCLOPS-Zero/
   (`/mnt/sda1/FlyCLOPS-rig/calibrations/`, `calibration/store.py`), with a registry and exactly one active entry;
   `rig.calibration: active` in `config.yaml` selects it, and every run copies it into its session folder. Never
   delete one (mark it `rejected`). See [Managing calibrations](../user-guide/calibrations.md).
-- **Data** lives under `data_dir` (default `data`), or wherever the run console's *Data folder* selector or
-  `--data-dir` points.
+- **Data** lives under `data_dir` (`/mnt/sda1/FlyCLOPS-data` on the rig, outside the repository; code default
+  `data`), or wherever the run console's *Data folder* selector or `--data-dir` points: datasets in
+  `<data_dir>/<dataset>/<group>/<run_tag>/`, test runs in `<data_dir>/_unassigned/`. Finished sessions are locked
+  (read-only except `metadata.json`).
 
 ## See also
 

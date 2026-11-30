@@ -297,9 +297,10 @@ It asks you to switch the camera IR filter **off** first and refuses to continue
 the projector. Options: `--detail` (6), `--squares` (20), `--exposure-us` (legacy 40000; config key
 `calibration.exposure_us`), `--interpolation cubic|linear`, `--ransac`, `--method auto|distortion|homography`,
 `--reuse-from F`, `--activate`, `--out F`. The result goes into the [calibration store](calibrations.md) as a
-`full` entry: `candidate`, or `active` with `--activate`. Without `--out` the file is staged as
-`calibrations/calibration_<stamp>.h5` and **moved** into the store; with `--out` the file stays there and a
-copy is stored. It does not edit `config.yaml` and makes no history copy.
+`full` entry: `candidate`, or `active` with `--activate`. Without `--out` the file is staged in the store's
+`.incoming/` and **moved** into the store (simulated: `/tmp/flyclops-calibrations-sim/`, never stored); with
+`--out` the file stays there and a copy is stored. Nothing is written into the repository's `calibrations/`
+(only on a machine without a store, as a fallback). It does not edit `config.yaml`.
 
 ## Importing a legacy calibration
 

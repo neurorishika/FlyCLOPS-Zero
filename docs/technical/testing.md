@@ -85,7 +85,7 @@ $ python -m pytest -q tests -m "not slow" --collect-only | tail -1
     | real flies | the synthetic camera, or model flies (`sim/`) |
 
     Recorded legacy data (`/home/rutalab/chidera/...`) is optional: those tests `pytest.skip` when it
-    is absent. Test runs write to `tmp_path`, never to `data/`.
+    is absent. Test runs write to `tmp_path`, never to the data folder (`data_dir`).
 
 ---
 
@@ -117,7 +117,7 @@ Total: 132 tests (parametrised cases counted individually).
 
     | test | command it runs |
     |---|---|
-    | `test_calibration.py::test_gui_autotest` | `scripts/calibrate.py --autotest DIR --out cal.h5` (every wizard page on `SimulatedRig`), then `scripts/calibrate.py --verify --calibration cal.h5 --autotest DIR` |
+    | `test_calibration.py::test_gui_autotest` | `scripts/calibrate.py --autotest DIR --out cal.h5` (every wizard page on `SimulatedRig`), then `scripts/calibrate.py --verify --calibration cal.h5 --autotest DIR`; asserts that nothing new appears in the repository's `calibrations/` (simulated sessions log to `/tmp/flyclops-calibration-logs/`) |
     | `test_datasets.py::test_run_console_autotest` | `scripts/run_experiment.py --autotest DIR` on the synthetic camera: setup → live run → review → next run, into a dataset |
     | `test_simulator.py::test_simulator_window_autotest` | `scripts/simulate_experiment.py strip/gradient_motion --autotest sim.png --autotest-s 3` (plays at max, screenshot, exit code 1 if the experiment raised) |
 

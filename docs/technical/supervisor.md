@@ -27,8 +27,14 @@ run = prepare_run(exp_id, overrides, root, pre=pre)   # session folder + metadat
 run.start()                                           # rings, hardware, stage processes
 while run.poll(): ...                                 # supervision; False once stopping
 run.finish()                                          # ordered shutdown, summary, run status
-run.postprocess()                                     # legacy export, overlay video
+run.postprocess()                                     # legacy export, overlay video, then lock the session
 ```
+
+`postprocess()` ends with `datasets.store.lock_session(session_dir)`: every file in the session folder becomes
+read-only (write bits removed) except the top-level `metadata.json`, and it reports
+`session locked (N files read-only; metadata.json stays writable)` (or `(session lock skipped: …)`). This happens for
+every run: after the console review, after `auto_review` for `--metadata` runs, and for test runs.
+`python scripts/datasets.py unlock|lock SESSION_DIR` reverses or repeats it.
 
 The terminal path (`run_cli` in `scripts/run_experiment.py`) polls every 0.2 s and prints a status line every 2 s;
 the run console (`run/console.py`) calls the same methods from a Qt timer and runs `finish()` / `postprocess()` in
@@ -69,9 +75,10 @@ sequenceDiagram
   calibration file's SHA-1 in `cfg["_calibration_sha1"]`.
 - **Dataset run** (`pre` given): checks the dataset's experiment, assigns date/time/run number and the run tag, checks
   that the group is part of the dataset, loads the counterbalancing history for the balance cell, creates
-  `data/<dataset>/<group>/<run_tag>/logs/` and writes `metadata.json` (with `code_hash`). See
+  `<data_dir>/<dataset>/<group>/<run_tag>/logs/` and writes `metadata.json` (with `code_hash`). See
   [Datasets internals](datasets.md).
-- **Test run** (`pre=None`): creates `data/_unassigned/<YYYYmmdd_HHMMSS>_<experiment>[_<name>]/logs/`.
+- **Test run** (`pre=None`): creates `<data_dir>/_unassigned/<YYYYmmdd_HHMMSS>_<experiment>[_<name>]/logs/`
+  (`data_dir` = `/mnt/sda1/FlyCLOPS-data` on the rig).
 - Snapshots the experiment source into `experiment_source/` with `MANIFEST.json`.
 - Copies the calibration into the session folder as `calibration.h5` and checks its SHA-1
   (`calibration copy in … differs from …` otherwise); `rig.calibration_original` keeps the store path and

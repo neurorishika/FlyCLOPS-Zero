@@ -17,11 +17,15 @@
 
 ## Examples
 
+Finished sessions are **locked** (read-only files except `metadata.json`), and both functions below rewrite
+files in the session (`summary.json`, `data_legacy.h5`), so unlock it first for a deliberate re-processing:
+`python scripts/datasets.py unlock <session>` (and `lock` afterwards). Otherwise they fail with `PermissionError`.
+
 ```python title="Re-make the summary and the legacy file of a session"
 from flyclopszero.analysis.summary import summarize_session
 from flyclopszero.analysis.export_legacy import export_legacy
 
-session = "data/_unassigned/20261130_120735_strip-gradient_motion"   # any session folder
+session = "/mnt/sda1/FlyCLOPS-data/_unassigned/20261130_120735_strip-gradient_motion"   # any session folder (unlocked)
 s = summarize_session(session)
 print(sorted(s))
 print(s["text"])                     # the report printed at the end of a run
@@ -34,7 +38,7 @@ print(export_legacy(session))        # -> path of data_legacy.h5
 `{"p50", "p95", "p99", "max"}` in ms.
 
 ```bash title="Overlay video for a session (uses NVENC)"
-python -m flyclopszero.analysis.overlay data/OrcoCsChr_trail/OrcoCsChr/<run_tag> --speedup 20 --size 1024
+python -m flyclopszero.analysis.overlay /mnt/sda1/FlyCLOPS-data/OrcoCsChr_trail/OrcoCsChr/<run_tag> --speedup 20 --size 1024
 ```
 
 ```text title="python -m flyclopszero.analysis.overlay --help (description trimmed)"

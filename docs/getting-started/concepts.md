@@ -206,9 +206,10 @@ flowchart LR
   named with a run tag such as `20261130_RU0_bh_co_r01_fcz1_0m_5f`.
 
 ??? tech "Under the hood"
-    Layout: `data/<dataset>/<group>/<run_tag>/`, tag
+    Layout: `<data_dir>/<dataset>/<group>/<run_tag>/` (`data_dir` = `/mnt/sda1/FlyCLOPS-data` on the rig), tag
     `{YYYYMMDD}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig.id}_{M}m_{F}f`. Folder names are not
-    metadata; `metadata.json` is. Test runs go to `data/_unassigned/`. See
+    metadata; `metadata.json` is. Test runs go to `<data_dir>/_unassigned/`. Finished sessions are
+    read-only except `metadata.json`. See
     [Datasets & groups](../user-guide/datasets.md) and
     [Datasets internals](../technical/datasets.md).
 

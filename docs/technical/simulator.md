@@ -289,7 +289,7 @@ python scripts/simulate_experiment.py trail/closed_loop_trail/blueback --set exp
 
 ```bash
 python scripts/bake_fly_model.py                                     # default: legacy darkness sessions
-python scripts/bake_fly_model.py data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" \
+python scripts/bake_fly_model.py /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" \
     --out assets/fly_models/orco.json [--iters 15]
 python scripts/simulate_experiment.py <exp> --model assets/fly_models/orco.json
 ```

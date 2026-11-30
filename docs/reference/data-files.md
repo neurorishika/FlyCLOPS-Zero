@@ -4,7 +4,9 @@
     Every run makes one **session folder**. It holds the videos, one big data file
     (`data.h5`) with every measurement, and a few small text files that say what was run,
     with which flies, and how it went. Runs that belong to a **dataset** sit in
-    `data/<dataset>/<group>/<run_tag>/`; test runs sit in `data/_unassigned/`.
+    `<data folder>/<dataset>/<group>/<run_tag>/`; test runs sit in `<data folder>/_unassigned/`. The data folder
+    is `config.yaml: data_dir`, `/mnt/sda1/FlyCLOPS-data` on the rig (outside the repository).
+    When a run is finished, its files are made read-only except `metadata.json` ([locked sessions](#locked-sessions)).
     This page lists every file and every column. For a gentler tour, read
     [Your data files](../user-guide/data-outputs.md) first.
 
@@ -22,15 +24,16 @@ not copied from the code.
 ## Where things are
 
 ```text
-data/                                    data root (config data_dir, console "Data folder", or --data-dir)
+/mnt/sda1/FlyCLOPS-data/                 data root (config data_dir, console "Data folder", or --data-dir)
 ├── OrcoCsChr_trail/                     a dataset = ONE experiment
 │   ├── dataset.yaml                     experiment, groups, description, status, defaults
 │   ├── runs.csv                         one row per run (rebuilt from the metadata.json files)
 │   ├── OrcoCsChr/                       a group folder (genotype × manipulation)
 │   │   └── 20261130_RU1_bh_co_r01_fcz1_0m_3f/   one session (run tag)
 │   └── OrcoCsChr__ATR/                  group "OrcoCsChr [ATR]"
-└── _unassigned/                         test runs, no metadata.json
-    └── 20261130_115612_trail-closed_loop_trail-blueback_trail/
+├── _unassigned/                         test runs, no metadata.json
+│   └── 20261130_115612_trail-closed_loop_trail-blueback_trail/
+└── _attic/                              (this rig) set aside by the 2026-11-30 move from <repo>/data
 ```
 
 ### Session folder contents
@@ -61,6 +64,17 @@ data/                                    data root (config data_dir, console "Da
     - A session folder is complete only when the console says post-processing finished
       (or the terminal printed `session saved to ...`). Do not copy or move it before that.
 
+### Locked sessions
+
+At the end of post-processing (`RunSession.postprocess()`: after the console review, after `auto_review`
+for `--metadata` runs, and for test runs) every file of the session becomes read-only
+(`datasets.store.lock_session`: owner/group/other write bits removed), **except `metadata.json`**, so review
+and corrections keep working. Folders stay writable: analysis outputs can be added next to the raw files.
+The log shows `session locked (N files read-only; metadata.json stays writable)`. Re-processing that rewrites a
+file (legacy export, summary, overlay) needs `python scripts/datasets.py unlock SESSION_DIR` first
+(`lock SESSION_DIR` afterwards); otherwise it fails with `PermissionError`. Sessions recorded before
+2026-11-30 are not locked.
+
 ??? tech "Under the hood"
     Folder creation and `metadata.json`: `prepare_run()` in `src/flyclopszero/run/session.py`.
     Layout constants: `src/flyclopszero/datasets/store.py` (`DATASET_FILE`, `INDEX_FILE`,
@@ -83,7 +97,7 @@ data/                                    data root (config data_dir, console "Da
 
 Real example (written by the test suite):
 
-```yaml title="data/ds/dataset.yaml"
+```yaml title="<data_dir>/ds/dataset.yaml"
 name: ds
 experiment: strip/gradient_motion
 groups:
@@ -788,7 +802,7 @@ import h5py
 import numpy as np
 import pandas as pd
 
-session = "data/_unassigned/20261130_115612_trail-closed_loop_trail-blueback_trail"
+session = "/mnt/sda1/FlyCLOPS-data/_unassigned/20261130_115612_trail-closed_loop_trail-blueback_trail"
 
 def load_table(session, name):
     """One data.h5 table as a DataFrame (strings decoded; array columns kept as arrays)."""

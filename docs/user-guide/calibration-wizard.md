@@ -116,8 +116,9 @@ Rig filters are turned **by hand**. The wizard tells you on each page, but here 
 6. **Log**: everything the wizard does, with times. The same text is written to
    `calibration_<YYYYMMDD_HHMMSS>.log` in the calibration store's `logs/`
    (`/mnt/sda1/FlyCLOPS-rig/calibrations/logs/`; the first log line names the file), and a saved
-   calibration keeps a copy as `<id>/wizard.log`. (A simulated session logs to the repository's
-   `calibrations/logs/` instead.) Send this file along when you report a problem.
+   calibration keeps a copy as `<id>/wizard.log`. (A simulated session, i.e. `--simulate` or `--autotest`,
+   also for `--verify`, `--edges` and `--uniformity` rehearsals, logs to `/tmp/flyclops-calibration-logs/`
+   instead; nothing is written into the repository.) Send this file along when you report a problem.
 7. **Back / Next.**
 
 While something runs, a **busy dialog** dims the whole window: the task name, its live status,
@@ -719,7 +720,7 @@ grating experiments rely on it.
 
 <figure markdown="span">
   ![Save page](../assets/screenshots/calib/10_save_ann.png){ loading=lazy width="900" }
-  <figcaption>① notes ② Activate (now labelled <i>Activate (experiments use it)</i>) ③ activate anyway (verification suite did not pass) ④ Save ⑤ result. (Simulated rig: Activate is unticked and has no effect.)</figcaption>
+  <figcaption>① notes ② Activate (now labelled <i>Activate (experiments use it)</i>) ③ activate anyway (verification suite did not pass) ④ Save ⑤ result. (Simulated rig: Activate is unticked and disabled.)</figcaption>
 </figure>
 
 **What to do**
@@ -864,8 +865,11 @@ The simulated rig has the real sensor size, an off-centre arena, defocus you can
 distortion, off-axis fall-off, the real projector's response curve and polariser-dependent glare. There is
 no heat, so no cooling wait. Physical actions are not simulated: **Set ROI** alone centres the arena, the camera image starts slightly
 out of focus and stays so (you cannot turn a simulated focus ring), and filter changes are not needed. A simulated calibration is saved with `_sim` in its name, is **never
-activated** (even if *Activate* is ticked) and **never enters the calibration store**: without `--out` it
-goes to a temp folder, `/tmp/flyclops-calibrations-sim/`.
+activated** (the *Activate* boxes on the Save, Save arena edges and Save flat-field pages are disabled) and
+**never enters the calibration store**: without `--out` it goes to a temp folder,
+`/tmp/flyclops-calibrations-sim/`. The same holds for `--edges` and `--uniformity` rehearsals (log
+`simulated rig: saved, never activated` if activation was requested). The session log goes to
+`/tmp/flyclops-calibration-logs/`.
 
 `--autotest DIR` drives every page automatically on the simulated rig and saves screenshots to `DIR` (it
 is part of the test suite); most screenshots on this page come from it.

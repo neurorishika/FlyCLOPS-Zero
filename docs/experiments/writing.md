@@ -402,7 +402,7 @@ Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the
 
     If your code raises, the simulator stops and prints the time, the segment and the traceback (exit code 1).
 
-3. **Synthetic test run** (all stages, real renderer offscreen, data written to `data/_unassigned/`):
+3. **Synthetic test run** (all stages, real renderer offscreen, data written to `<data folder>/_unassigned/`, i.e. `/mnt/sda1/FlyCLOPS-data/_unassigned/` on the rig):
 
     ```bash
     python scripts/run_experiment.py tutorial/ring_choice --camera synthetic --headless --fit-duration 20

@@ -60,7 +60,7 @@ created /home/rutalab/fcz_practice/practice
 | `--console` | open the run console even though the camera is simulated |
 | `--camera synthetic` | use the made-up camera with 4 moving flies (no hardware) |
 | `--headless` | draw the stimulus off-screen (the projector stays untouched) |
-| `--data-dir ~/fcz_practice` | write runs into your practice folder, not `data/` |
+| `--data-dir ~/fcz_practice` | write runs into your practice folder, not the lab data folder (`/mnt/sda1/FlyCLOPS-data`) |
 | `--dataset practice` | preselect your practice dataset |
 | `--fit-duration 60` | squeeze the experiment's whole 21-minute schedule into 60 seconds |
 
@@ -339,10 +339,11 @@ Try:
 ## Clean up
 
 The practice folder is yours; delete it when you no longer need it (a 30 s synthetic run is about 70 MB,
-mostly video):
+mostly video). Finished sessions are locked (read-only files), so plain `rm -r` asks about every file;
+`-f` skips the questions. Only ever do this for your practice folder:
 
 ```bash
-rm -r ~/fcz_practice
+rm -rf ~/fcz_practice
 ```
 
 ## See also

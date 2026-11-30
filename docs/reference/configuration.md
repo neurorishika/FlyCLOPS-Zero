@@ -149,7 +149,7 @@ default is given as *(code: …)*. "Read in" names the file that uses the key.
 
 | key | default | type / unit | plain meaning | technical detail |
 |---|---|---|---|---|
-| `data_dir` | `data` | path (relative to repo root) | Where datasets and test runs are saved. | Read in `scripts/run_experiment.py`. Precedence: `--data-dir` > the run console's remembered folder (QSettings `FlyCLOPS-Zero/run-console`, key `data_dir`; ignored for `--metadata` and `--autotest`) > `data_dir`. Test runs go to `<data_dir>/_unassigned/`. |
+| `data_dir` | `/mnt/sda1/FlyCLOPS-data` (code default `data`) | path (absolute, or relative to the repo root) | Where datasets and test runs are saved: outside the repository since 2026-11-30 (the repo's `data/` only holds a README), and separate from the calibration store (`rig.state_dir`). | Read in `scripts/run_experiment.py`, `scripts/datasets.py`, `scripts/view_live.py`, `scripts/simulate_experiment.py`. Precedence: `--data-dir` > the run console's remembered folder (QSettings `FlyCLOPS-Zero/run-console`, key `data_dir`; ignored for `--metadata` and `--autotest`) > `data_dir`. Test runs go to `<data_dir>/_unassigned/`. |
 | `metadata` | see below | open mapping | Lab-wide defaults and word lists for the run form. | `OPEN` node: any keys. |
 | `experiment` | `{}` | open mapping | The experiment's own numbers. | Filled from the experiment YAML; see [experiment](#experiment). |
 | `logging.level` | `INFO` | `DEBUG`/`INFO`/`WARNING`/`ERROR` | How much each stage writes to `logs/<stage>.log`. | `init_stage()` in `src/flyclopszero/core/runtime.py`; unknown names fall back to INFO. |
@@ -212,6 +212,7 @@ They are not set in `config.yaml`; the first and last appear in `session.json`.
 | `camera.loop` | *(code: `true`)* | bool | Restart the replay video at its end. | `camera/replay.py`. |
 | `camera.start_frame` | *(code: `0`)* | frame index | Start the replay at this frame. | `camera/replay.py`. |
 | `camera.n_flies` | *(code: `4`)* | count | Number of made-up flies. | Synthetic camera (`camera/synthetic.py`). |
+| `camera.realtime` | *(code: `true`)* | bool | Replay / synthetic camera: deliver frames at the camera rate (`true`) or as fast as possible (`false`). | `camera/replay.py`, `camera/synthetic.py`; ignored for `basler`. |
 | `camera.noise` | *(code: `4`)* | grey levels | Image noise of the synthetic camera. | synthetic |
 | `camera.seed` | *(code: `0`)* | int | Random seed of the synthetic flies. | synthetic |
 | `camera.speed_px_s` | *(code: `150`)* | px/s | Synthetic fly speed. | synthetic |
