@@ -170,11 +170,21 @@ def init_stage(ctx: ProcessContext, name: str) -> logging.Logger:
         logger.warning("SCHED_FIFO not applied: %s is pinned to a single CPU %s (priority inversion with its helper threads)", name, cpus)
         prio = None
     if prio:
-        # Main thread only: SCHED_RESET_ON_FORK keeps threads started later (OpenCV / numba
-        # pools, ZMQ I/O) on the normal policy. Needs RLIMIT_RTPRIO >= prio (ulimit -r).
+        # Threads started later (ZMQ I/O, GL driver) inherit FIFO: with only the main thread FIFO,
+        # the ZMQ I/O thread queued behind desktop load on the stage's CPUs and the tracker ->
+        # experiment hop reached p95 86-121 ms (replay A/B 2026-11-30). OpenCV runs single-threaded
+        # here (no RT worker pool; measured: no speed difference, 5.3 ms either way). The stage
+        # has >= 2 CPUs (checked above), so its own threads cannot starve each other on one CPU.
+        # Needs RLIMIT_RTPRIO >= prio (ulimit -r).
         try:
-            os.sched_setscheduler(0, os.SCHED_FIFO | os.SCHED_RESET_ON_FORK, os.sched_param(int(prio)))
-            logger.info("SCHED_FIFO priority %d (main thread)", int(prio))
+            try:
+                import cv2
+
+                cv2.setNumThreads(1)
+            except ImportError:
+                pass
+            os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(int(prio)))
+            logger.info("SCHED_FIFO priority %d (stage threads; OpenCV single-threaded)", int(prio))
         except Exception as e:  # pragma: no cover - platform / limits dependent
             logger.warning("SCHED_FIFO %s not applied: %s", prio, e)
     _start_parent_watch(ctx, name, logger)

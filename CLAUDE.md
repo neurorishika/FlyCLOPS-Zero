@@ -371,6 +371,8 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
   - every log row carries `frame_id` and monotonic ns timestamps;
   - wall clock = `session.json:wall_ns_at_monotonic0` + monotonic.
 - Parameters go in YAML. Experiment configs are deep-merged over `config.yaml`, and `--set key.path[i]=value` overrides either.
+  - Keys are validated (`utils/config_schema.py`): an unknown key in `config.yaml` or `--set` is an error with the nearest valid name. Experiment YAML may only hold `experiment:` (and `legacy:`), so it cannot change the rig. `--set` cannot create keys.
+  - A new config option is added to `config_schema.py`; `tests/test_config.py` fails if code reads a key the schema doesn't list, or an experiment YAML has a key no code reads.
 - Keep `tests/` hardware-free. The synthetic camera and simulated calibration rig exist for that. Run `pytest` before finishing.
 - Commit only when asked. Work happens on branch `flyclops-v1`.
 
@@ -385,7 +387,11 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
   - Done: physical arena edge detection, ROI selection, focus metrics, and the projector circle derived from the camera circle (`projector_circle_from_camera`).
   - Done since: automatic projector arena, dense dot registration, the measured radial-grid check, and frame-locked exposures. **Not yet run on the real rig.**
   - Possible next: structured light (Gray code + phase shift) for per-pixel correspondences, if the real-rig radial check shows residual structure.
-- **SCHED_FIFO / pinning** (`realtime.sched_fifo`, `cpu_affinity`): off. On the replay A/B, pinning each stage to one CPU with a FIFO main thread starved that stage's own ZMQ thread (track→logic p99 1.2 s). FIFO is refused for single-CPU stages. Under heavy load on CPUs 0–15, pinned+FIFO kept tracking at 15 ms where the default reached 49 ms, but that layout's tail needs work first.
+- **CPU layout (on since 2026-11-30)** (`realtime.cpu_affinity`, `sched_fifo`). The host is an i9-14900K: CPUs 0–15 are 8 P-cores, 16–31 are 16 E-cores, and the desktop (gnome-shell and every app it starts) is restricted to 0–15. Tracker (12–13) and renderer (14–15) each get a whole P-core under SCHED_FIFO; their later threads (ZMQ I/O, GL driver) inherit it and OpenCV runs single-threaded there. The other stages use the E-cores. Nothing is reserved outside a run, so other users keep the machine.
+  - Replay A/B, frame → flip p50/p95, with 14 CPU+memory hogs on 0–15: default 139/301 ms (102 missed vblanks); main-thread-only FIFO 29–34/86–121 ms (the ZMQ thread queued behind the load); this layout 24/36 ms (0–1 missed). Idle: 13.9/23.9 ms. All E-cores: 23/32 loaded but 18/26 idle (E-core tracker 8.1 vs 5.0 ms). Reserving 12–15 from the desktop (needs an OS change): 16/24 loaded, 11.5/16 idle.
+  - Under load the tracker's work still rises 5.3 → 9.2 ms (shared L3/memory bandwidth and the HT sibling); scheduling cannot remove that.
+  - FIFO is refused for a stage pinned to one CPU (2026-11-28: it starved the stage's own ZMQ thread, p99 1.2 s). Needs `ulimit -r` ≥ 50.
+  - Real camera on the E-cores (camera 20–23), empty arena, 3 × 60 s (2026-11-30): 109.3 fps, 0 upstream gaps, 0 lost, exposure → host 17.7 ms; frame → flip p50 15.4–15.5 ms vs 15.2 with the layout off (same within noise). Missed vblanks varied with background load (RustDesk session active): on 17 and 1, off 9.
 - **Background CPU load:** the VS Code unittest-discovery processes (about 60 % CPU each since October) are the likely cause of the residual missed vblanks; kill them on the rig PC.
 - **Photodiode latency test.** Measure true capture→photon latency.
 - **Hardware camera trigger.** Not implemented in either system.
@@ -394,5 +400,3 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
   - `tests/tracking_tests/full_tracker*.py`: experimental trackers.
   - The Flask/redis web viewer, which was unused; it is replaced by `view_live.py`.
   - `rdp_client.py`: data transfer, not part of the runtime.
-  - Keys are validated (`utils/config_schema.py`): an unknown key in `config.yaml` or `--set` is an error with the nearest valid name. Experiment YAML may only hold `experiment:` (and `legacy:`), so it cannot change the rig. `--set` cannot create keys.
-  - A new config option is added to `config_schema.py`; `tests/test_config.py` fails if code reads a key the schema doesn't list, or an experiment YAML has a key no code reads.
