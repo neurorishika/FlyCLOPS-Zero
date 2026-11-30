@@ -116,8 +116,14 @@ def test_engine_simulated_end_to_end(tmp_path):
     assert np.array_equal(cal2.proj_to_cam, cal.proj_to_cam) and abs(cal2.mask_radius_px - cal.mask_radius_px) < 1e-6
 
 
+def _repo_calibration_files():
+    d = os.path.join(ROOT, "calibrations")
+    return {os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs}
+
+
 def test_gui_autotest(tmp_path):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    before = _repo_calibration_files()
     out = str(tmp_path / "gui.h5")
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "calibrate.py"), "--autotest", str(tmp_path / "shots"), "--out", out], capture_output=True, text=True, timeout=600, env=env)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
@@ -134,6 +140,8 @@ def test_gui_autotest(tmp_path):
     rv = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "calibrate.py"), "--verify", "--calibration", out, "--autotest", str(tmp_path / "vshots")], capture_output=True, text=True, timeout=600, env=env)
     assert rv.returncode == 0, rv.stdout[-2000:] + rv.stderr[-2000:]
     assert "overall_pass: True" in rv.stdout, rv.stdout[-2000:]
+    # simulated sessions leave nothing in the repo (logs, reports, calibrations go to temp folders)
+    assert _repo_calibration_files() == before, _repo_calibration_files() - before
 
 
 def test_camera_position_and_roi():

@@ -589,7 +589,8 @@ class RunSession:
         self.ds.write_index()
 
     def postprocess(self) -> List[str]:
-        """Legacy-format export and overlay video (slow; after the review in the console)."""
+        """Legacy-format export and overlay video (slow; after the review in the console), then
+        lock the session (recorded files read-only)."""
         out = []
         post = self.cfg.get("postprocess", {})
         if post.get("legacy_export", True):
@@ -606,6 +607,12 @@ class RunSession:
                 out.append(f"overlay video: {make_overlay(self.session_dir, speedup=int(post['overlay_speedup']), size=int(post.get('overlay_size', 1024)))}")
             except Exception as e:
                 out.append(f"(overlay skipped: {e})")
+        try:  # finished: the recorded files become read-only (metadata.json stays writable for review)
+            from ..datasets.store import lock_session
+
+            out.append(f"session locked ({lock_session(self.session_dir)} files read-only; metadata.json stays writable)")
+        except Exception as e:
+            out.append(f"(session lock skipped: {e})")
         for line in out:
             self.say(line)
         self.say(f"session saved to {self.session_dir}")

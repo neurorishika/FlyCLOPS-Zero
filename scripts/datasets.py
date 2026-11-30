@@ -6,10 +6,13 @@
     python scripts/datasets.py review NAME [SESSION]  # post-run form for runs awaiting review (or one run)
     python scripts/datasets.py archive NAME | unarchive NAME
     python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
+    python scripts/datasets.py unlock SESSION_DIR     # make a finished session writable (deliberate re-processing)
+    python scripts/datasets.py lock SESSION_DIR       # make it read-only again (done automatically after a run)
 
 A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
 ``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
-from the run console but kept on disk.
+from the run console but kept on disk. The data root is ``config.yaml: data_dir`` (outside the repo;
+this rig: /mnt/sda1/FlyCLOPS-data), or ``--data-dir``.
 """
 
 from __future__ import annotations
@@ -42,16 +45,26 @@ def main() -> int:
     p.add_argument("--room", default="")
     for c in ("show", "archive", "unarchive", "reindex"):
         sub.add_parser(c).add_argument("name")
+    for c in ("lock", "unlock"):
+        sub.add_parser(c).add_argument("session_dir")
     p = sub.add_parser("review")
     p.add_argument("name")
     p.add_argument("session", nargs="?", help="run tag (folder name); default: all runs awaiting review")
     p.add_argument("--all", action="store_true", help="review every run, not only those awaiting review")
     args = ap.parse_args()
+    if getattr(args, "session_dir", None):
+        args.session_dir = os.path.abspath(args.session_dir)  # before the chdir below
 
     os.chdir(PROJECT_ROOT)
     rig = load_rig_config()
     root = DataRoot(args.data_dir or rig.get("data_dir", "data"))
 
+    if args.cmd in ("lock", "unlock"):
+        from flyclopszero.datasets.store import lock_session, unlock_session
+
+        n = (lock_session if args.cmd == "lock" else unlock_session)(args.session_dir)
+        print(f"{args.cmd}ed {n} files in {args.session_dir}" + (" (metadata.json stays writable)" if args.cmd == "lock" else ""))
+        return 0
     if args.cmd == "list":
         dss = root.datasets(include_archived=args.all)
         if not dss:

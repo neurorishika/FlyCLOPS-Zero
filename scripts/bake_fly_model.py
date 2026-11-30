@@ -1,7 +1,7 @@
 """Bake a fly-behaviour model for the experiment simulator from recorded tracking.
 
     python scripts/bake_fly_model.py                                   # default: legacy darkness sessions
-    python scripts/bake_fly_model.py data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" --out assets/fly_models/orco.json
+    python scripts/bake_fly_model.py /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" --out assets/fly_models/orco.json
 
 Inputs are session folders (or data.h5 files): FlyCLOPS-Zero sessions or legacy
 FlyProjection sessions. Prefer stimulus-free recordings (darkness) for a baseline: the

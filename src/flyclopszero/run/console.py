@@ -334,7 +334,8 @@ class Console(QtWidgets.QMainWindow):
         self.root, self.overrides = root, overrides
         self.run: Optional[RunSession] = None
         self.busy = ""  # finalising / postprocessing text; blocks a new run and closing
-        self.setup = F.SetupPanel(root, experiments, rig_id, arena_mm, n_targets_for, lab, dataset, banner)
+        cal_ref = next((kv.split("=", 1)[1] for kv in (overrides.get("set") or []) if kv.split("=", 1)[0].strip() == "rig.calibration"), None)
+        self.setup = F.SetupPanel(root, experiments, rig_id, arena_mm, n_targets_for, lab, dataset, banner, calibration_ref=cal_ref)
         self.runp = RunPanel()
         self.review = F.ReviewPanel(root, arena_mm, lab)
         self.stack = QtWidgets.QStackedWidget()

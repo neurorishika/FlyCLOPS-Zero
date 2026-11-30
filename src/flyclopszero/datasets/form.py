@@ -571,8 +571,9 @@ class SetupPanel(QtWidgets.QWidget):
 
     def __init__(self, root: DataRoot, experiments: List[Dict[str, Any]], rig_id: str, arena_mm: float,
                  n_targets_for: Callable[[str], int], lab: Optional[Dict[str, Any]] = None, dataset: Optional[str] = None,
-                 banner: str = "", parent=None):
+                 banner: str = "", parent=None, calibration_ref: Optional[str] = None):
         super().__init__(parent)
+        self.calibration_ref = calibration_ref  # --set rig.calibration=... of this console session (None: config.yaml)
         self.root, self.rig_id, self.arena_mm, self.lab = root, rig_id, arena_mm, lab or {}
         self.experiments = {e["id"]: e for e in experiments}
         self.n_targets_for = n_targets_for
@@ -676,7 +677,7 @@ class SetupPanel(QtWidgets.QWidget):
         try:
             from ..calibration.store import calibration_status
 
-            st = calibration_status()
+            st = calibration_status(ref=self.calibration_ref)
         except Exception as e:  # noqa: BLE001 - informative only, never blocks the form
             st = {"level": "bad", "text": f"unavailable: {e}"}
         col = {"good": GOOD, "warn": WARN, "bad": BAD}.get(st.get("level"), DIM)

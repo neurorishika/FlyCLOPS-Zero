@@ -21,7 +21,7 @@ Steps (as in legacy scripts/rig_configuration.py; see docs/legacy-flyprojection.
      candidate calibration and detected by the camera; the error is reported in px and mm.
      The method with the lower error is selected (override with --method).
 
-Output: calibrations/calibration_<timestamp>.h5 (or --out), then stored in the calibration store.
+Output: a new entry in the calibration store (or --out; simulated: a temp folder).
 ``--activate`` makes it the active calibration in the store (config.yaml is not edited). Previous values (arena circles, markers)
 can be reused with --reuse-from <calibration.h5> (asked interactively otherwise).
 """
@@ -439,7 +439,18 @@ def main() -> int:
 
         # ---------------- save
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        out = args.out or os.path.join("calibrations", f"calibration_{stamp}{'_sim' if sim else ''}.h5")
+        if args.out:
+            out = args.out
+        else:  # staged: moved into the calibration store below; simulated ones to a temp folder
+            import tempfile
+
+            from flyclopszero.calibration.store import store_from_config as _sfc
+
+            _st = _sfc(cfg)
+            stage = (os.path.join(tempfile.gettempdir(), "flyclops-calibrations-sim") if sim else
+                     os.path.join(_st.root, ".incoming") if _st is not None and _st.exists() else "calibrations")
+            os.makedirs(stage, exist_ok=True)
+            out = os.path.join(stage, f"calibration_{stamp}{'_sim' if sim else ''}.h5")
         cal = Calibration(camera_size=cam_size, projector_size=P, arena_center_px=np.asarray(cc), arena_radius_px=float(cr), arena_radius_mm=arena_mm, proj_to_cam=maps[method], method=method)
         attrs = {
             "camera_offset_x": int(cfg["camera"].get("offset_x", 0)),

@@ -319,15 +319,19 @@ def apply_to_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 VERIFY_MAX_AGE_DAYS = 14  # an older passing verification is shown as due
 
 
-def calibration_status(repo_root: str = REPO_ROOT) -> Dict[str, Any]:
+def calibration_status(repo_root: str = REPO_ROOT, ref: Optional[str] = None) -> Dict[str, Any]:
     """What the run console shows: the calibration runs will use (``rig.calibration``), its age
     and its last verification (``calibrate.py --verify``). ``level``: ``good`` (verified, passed,
     within VERIFY_MAX_AGE_DAYS), ``warn`` (never verified / verification due / not in the store),
-    ``bad`` (last verification failed, rejected, or no calibration)."""
+    ``bad`` (last verification failed, rejected, or no calibration). ``ref``: a
+    ``--set rig.calibration=<id|file>`` override (the run will use that one)."""
     from ..utils.config_loader import load_rig_config
 
     try:
         cfg = load_rig_config(repo_root)
+        if ref:
+            cfg["rig"]["calibration"] = ref
+            apply_to_config(cfg)
     except Exception as e:  # noqa: BLE001
         return {"level": "bad", "text": f"config: {e}"}
     rig = cfg.get("rig", {})
@@ -357,7 +361,8 @@ def calibration_status(repo_root: str = REPO_ROOT) -> Dict[str, Any]:
     if e["status"] == "rejected":
         level = "bad"
     out["level"] = level
-    out["text"] = f"{cid} · {'today' if age == 0 else f'{age} d old'} · {vt}"
+    note = "" if not ref or e["status"] == "active" else f" · --set override ({e['status']}, not the active one)"
+    out["text"] = f"{cid} · {'today' if age == 0 else f'{age} d old'} · {vt}{note}"
     return out
 
 

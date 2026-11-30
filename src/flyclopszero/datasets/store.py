@@ -13,6 +13,10 @@
 A dataset's experiment is fixed when it is created: another experiment means another
 dataset. Its groups (genotype x manipulation) grow only by explicit confirmation (``add_group``).
 
+Finished sessions are locked: their recorded files are read-only (``lock_session``, at the end
+of ``RunSession.postprocess``); only ``metadata.json`` stays writable (review, corrections).
+``scripts/datasets.py unlock SESSION`` for a deliberate re-processing.
+
 Each session's ``metadata.json`` is the source of truth; ``runs.csv`` is regenerated
 from them after every change, so it can always be rebuilt (``scripts/datasets.py
 reindex``). Counterbalancing history comes only from the dataset's own runs: a new
@@ -300,3 +304,42 @@ def save_meta(session_dir: str, meta: Dict[str, Any]) -> None:
 def new_meta(dataset: str, experiment: str, pre: Dict[str, Any]) -> Dict[str, Any]:
     return {"schema": S.SCHEMA, "schema_version": S.SCHEMA_VERSION, "dataset": dataset, "experiment": experiment, "pre": pre,
             "balance": {}, "run": {"status": "running"}, "post": {}}
+
+
+# ---------------------------------------------------------------------- finished sessions
+_WRITE = 0o222
+
+
+def lock_session(session_dir: str) -> int:
+    """Make a finished session's recorded files read-only (videos, data.h5, calibration.h5,
+    session.json, logs, ...), so analysis code cannot overwrite them. ``metadata.json`` stays
+    writable (review, corrections) and folders stay writable (new analysis outputs can be
+    added next to the raw files). Returns the number of files locked."""
+    n = 0
+    for d, _dirs, files in os.walk(session_dir):
+        for f in files:
+            p = os.path.join(d, f)
+            if f == META_FILE and d == session_dir or os.path.islink(p):
+                continue
+            mode = os.stat(p).st_mode
+            if mode & _WRITE:
+                os.chmod(p, mode & ~_WRITE)
+                n += 1
+    return n
+
+
+def unlock_session(session_dir: str) -> int:
+    """Undo :func:`lock_session` (owner write) for a deliberate re-processing."""
+    n = 0
+    for d, _dirs, files in os.walk(session_dir):
+        for f in files:
+            p = os.path.join(d, f)
+            if not os.path.islink(p):
+                os.chmod(p, os.stat(p).st_mode | 0o200)
+                n += 1
+    return n
+
+
+def session_locked(session_dir: str) -> bool:
+    p = os.path.join(session_dir, "data.h5")
+    return os.path.exists(p) and not os.stat(p).st_mode & _WRITE

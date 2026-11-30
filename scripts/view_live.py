@@ -4,7 +4,7 @@ The run console (scripts/run_experiment.py) shows this view built in; this scrip
 attaching from another screen or to a --metadata / test run.
 
     python scripts/view_live.py              # attach to the newest running session
-    python scripts/view_live.py --session data/<session_dir>
+    python scripts/view_live.py --session <data_dir>/<dataset>/<group>/<run_tag>
 
 Shows the tracker debug image (foreground mask in red, fly ids and headings) published
 every ``tracker.debug_every`` frames. Read-only: it never slows the pipeline down.
@@ -28,9 +28,15 @@ from flyclopszero.core.bus import LatestSubscriber  # noqa: E402
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--session", default=None)
-    ap.add_argument("--data-dir", default=os.path.join(ROOT, "data"))
+    ap.add_argument("--data-dir", default=None, help="default: config.yaml data_dir")
     ap.add_argument("--size", type=int, default=900)
     args = ap.parse_args()
+    if args.data_dir is None:
+        sys.path.insert(0, os.path.join(ROOT, "src"))
+        from flyclopszero.utils.config_loader import load_rig_config
+
+        dd = load_rig_config(ROOT).get("data_dir", "data")
+        args.data_dir = dd if os.path.isabs(dd) else os.path.join(ROOT, dd)
     session = args.session or max([p for depth in (1, 2, 3) for p in glob.glob(os.path.join(args.data_dir, *["*"] * depth, "logs", "addresses.json"))], key=os.path.getmtime, default=None)
     if session is None:
         print("no session found")

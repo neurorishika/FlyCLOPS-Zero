@@ -133,5 +133,9 @@ def test_console_calibration_status(tmp_path):
     st.add_verification(cid, str(rep2))
     s = calibration_status(str(tmp_path))
     assert s["level"] == "bad" and "FAILED (uniformity)" in s["text"]
+    # a --set rig.calibration=<id> override: the line shows that one
+    cid2 = st.add(_cal_file(tmp_path / "b.h5", tag=9.0), "ff", parent=cid)
+    s = calibration_status(str(tmp_path), ref=cid2)
+    assert s["id"] == cid2 and s["status"] == "candidate" and s["level"] == "warn" and "--set override (candidate" in s["text"]
     (tmp_path / "config.yaml").write_text(f"rig:\n  state_dir: {tmp_path / 'none'}\n  calibration: active\n")
     assert calibration_status(str(tmp_path))["level"] == "bad"

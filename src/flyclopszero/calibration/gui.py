@@ -1219,6 +1219,7 @@ class SavePage(Page):
         self.body.addWidget(self.notes)
         self.activate = QtWidgets.QCheckBox("Activate (experiments use it)")
         self.activate.setChecked(not win.simulated)
+        self.activate.setEnabled(not win.simulated)  # a simulated rig's calibration is never activated
         self.body.addWidget(self.activate)
         self.force = QtWidgets.QCheckBox("activate anyway (verification suite did not pass)")
         self.body.addWidget(self.force)
@@ -1450,6 +1451,7 @@ class EdgeSavePage(Page):
         super().__init__(win)
         self.activate = QtWidgets.QCheckBox("Activate (experiments use it)")
         self.activate.setChecked(not win.simulated)
+        self.activate.setEnabled(not win.simulated)  # a simulated rig's calibration is never activated
         self.body.addWidget(self.activate)
         self.force = QtWidgets.QCheckBox("activate anyway (ROI differs or the coating edge moved > 1 mm)")
         self.body.addWidget(self.force)
@@ -1462,8 +1464,8 @@ class EdgeSavePage(Page):
 
     def save(self):
         try:
-            out = self.E.save_edges(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked(), root=self.win.root,
-                                     force_activate=self.force.isChecked())
+            out = self.E.save_edges(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked() and not self.win.simulated,
+                                     root=self.win.root, force_activate=self.force.isChecked(), simulated=self.win.simulated)
         except Exception as e:
             self.win.log(f"save failed: {e}")
             return
@@ -1487,6 +1489,7 @@ class UniformitySavePage(Page):
         super().__init__(win)
         self.activate = QtWidgets.QCheckBox("Activate (experiments use it)")
         self.activate.setChecked(not win.simulated)
+        self.activate.setEnabled(not win.simulated)  # a simulated rig's calibration is never activated
         self.body.addWidget(self.activate)
         self.button("Save", self.save)
         self.button("Close", win.close)
@@ -1497,7 +1500,8 @@ class UniformitySavePage(Page):
 
     def save(self):
         try:
-            out = self.E.save_uniformity(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked(), root=self.win.root)
+            out = self.E.save_uniformity(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked() and not self.win.simulated,
+                                          root=self.win.root, simulated=self.win.simulated)
         except Exception as e:
             self.win.log(f"save failed: {e}")
             return
@@ -1535,7 +1539,10 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.projector_signal.connect(self._show_projector, QtCore.Qt.BlockingQueuedConnection)
         self.log_signal.connect(self._append_log)
         self.store = None if simulated else store  # calibration.store.CalibrationStore (None: files only)
-        log_dir = self.store.logs_dir() if self.store is not None else os.path.join(root, "calibrations", "logs")
+        if simulated:  # rehearsals / autotests: never into the repo or the store
+            log_dir = os.path.join(tempfile.gettempdir(), "flyclops-calibration-logs")
+        else:
+            log_dir = self.store.logs_dir() if self.store is not None else os.path.join(root, "calibrations", "logs")
         os.makedirs(log_dir, exist_ok=True)
         self.logfile_path = os.path.join(log_dir, time.strftime("calibration_%Y%m%d_%H%M%S") + ("_sim" if simulated else "") + ".log")
         self._logfile = open(self.logfile_path, "w")

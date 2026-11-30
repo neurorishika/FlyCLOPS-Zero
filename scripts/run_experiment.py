@@ -145,7 +145,7 @@ def main() -> int:
     ap.add_argument("--add-group", "--add-genotype", dest="add_group", action="store_true",
                     help="with --metadata: confirm adding a genotype x manipulation group new to the dataset")
     ap.add_argument("--console", action="store_true", help="open the run console even for a simulated camera (rehearsal)")
-    ap.add_argument("--no-metadata", action="store_true", help="test run outside any dataset (data/_unassigned)")
+    ap.add_argument("--no-metadata", action="store_true", help="test run outside any dataset (<data_dir>/_unassigned)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override config, e.g. --set experiment.stim_s=960")
     ap.add_argument("--camera", choices=["basler", "synthetic", "replay"], help="override camera.type")
     ap.add_argument("--replay", metavar="VIDEO", help="replay a recorded video as the camera")
@@ -156,7 +156,7 @@ def main() -> int:
     ap.add_argument("--fit-duration", type=float, help="testing: compress the whole schedule into this many seconds")
     ap.add_argument("--name", default="", help="test runs: suffix for the session folder in _unassigned")
     ap.add_argument("--n-targets", type=int, help="test runs: number of flies")
-    ap.add_argument("--data-dir", default=None, help="data root (default: config data_dir or ./data)")
+    ap.add_argument("--data-dir", default=None, help="data root (default: the console's data folder, else config.yaml data_dir)")
     ap.add_argument("--autotest", metavar="DIR", help="(tests) drive one console run automatically; screenshots into DIR")
     ap.add_argument("--autotest-genotype", default="AUTOTEST")
     args = ap.parse_args()

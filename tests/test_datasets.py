@@ -277,3 +277,25 @@ def test_run_console_autotest(tmp_path):
     assert sorted(os.listdir(tmp_path / "shots")) == ["1_setup.png", "2_running.png", "3_review.png", "4_next.png"]
     (m,) = DataRoot(str(tmp_path / "data")).dataset("autotest").runs()
     assert m["run"]["status"] == "completed" and m["post"]["decision"] == "include" and m["post"]["verified"]
+
+
+def test_finished_session_is_locked(tmp_path):
+    """After a run's post-processing its recorded files are read-only; metadata.json stays
+    writable (review, corrections) and new files can still be added; unlock reverses it."""
+    import stat
+
+    from flyclopszero.datasets.store import lock_session, save_meta, session_locked, unlock_session
+
+    s = tmp_path / "run"
+    (s / "logs").mkdir(parents=True)
+    for f in ("data.h5", "camera.mp4", "calibration.h5", "session.json", "logs/tracker.log"):
+        (s / f).write_text("x")
+    save_meta(str(s), {"run": {"status": "completed"}})
+    assert lock_session(str(s)) == 5 and session_locked(str(s))
+    assert not os.stat(s / "data.h5").st_mode & stat.S_IWUSR and not os.stat(s / "logs" / "tracker.log").st_mode & stat.S_IWUSR
+    with pytest.raises(PermissionError):
+        open(s / "data.h5", "w")
+    save_meta(str(s), {"run": {"status": "completed"}, "post": {"decision": "include"}})  # review still works
+    (s / "analysis.csv").write_text("new output")  # new files can be added
+    assert unlock_session(str(s)) >= 5 and not session_locked(str(s))
+    (s / "data.h5").write_text("y")

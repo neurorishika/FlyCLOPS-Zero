@@ -1801,6 +1801,8 @@ class CalibrationEngine:
                       simulated: bool = False) -> str:
         """Put a just-written calibration into the store as a new entry (``active`` or
         ``candidate``) with this session's log. Returns the stored file's path."""
+        if simulated and activate:
+            self.log("simulated rig: saved, never activated")
         if simulated or self.store is None:
             if activate and not simulated:
                 self.log("WARNING: no calibration store (rig.state_dir): saved, NOT activated")
@@ -1902,7 +1904,7 @@ class CalibrationEngine:
         return self._store_result(out, "full", activate, notes=notes, simulated=simulated)
 
     def save_edges(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".", note: str = "",
-                   force_activate: bool = False) -> str:
+                   force_activate: bool = False, simulated: bool = False) -> str:
         """Edges-only update of an existing calibration: copy ``src`` and replace its arena
         circle by the measured machined rim and its mask/arena-check circle by the coating
         edge. The maps are untouched (they do not depend on either circle)."""
@@ -1920,7 +1922,7 @@ class CalibrationEngine:
                                f"coating edge moved {moved:.2f} mm vs the calibration (> 1 mm: re-run the full calibration)")
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         base = os.path.splitext(os.path.basename(src))[0]
-        out = self._out_path(out, f"{base}_edges_{stamp}.h5", root, False)
+        out = self._out_path(out, f"{base}_edges_{stamp}.h5", root, simulated)
         shutil.copyfile(src, out)  # not copy(): a stored source is read-only
         with h5py.File(out, "a") as f:
             old = (np.asarray(f.attrs["arena_center_px"]).round(1).tolist(), round(float(f.attrs["arena_radius_px"]), 1))
@@ -1944,9 +1946,9 @@ class CalibrationEngine:
             f.attrs["edges_update"] = (f"{stamp}: arena {old} -> machined {np.round(self.cc, 1).tolist()}, r {self.cr:.1f}; coating "
                                        f"{np.round(self.coating[0], 1).tolist()}, r {self.coating[1]:.1f}. {self.report.get('machined_edge', '')} {note}")
             f.attrs["source_file"] = src
-        return self._store_result(out, "edges", activate, notes=note, parent_src=src)
+        return self._store_result(out, "edges", activate, notes=note, parent_src=src, simulated=simulated)
 
-    def save_uniformity(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".") -> str:
+    def save_uniformity(self, src: str, out: Optional[str] = None, activate: bool = False, root: str = ".", simulated: bool = False) -> str:
         """Uniformity-only update of an existing calibration: copy ``src`` with the newly measured
         flat-field (correction, gamma, profile, glare mask). Maps and edges are unchanged."""
         u = self.uniformity
@@ -1956,7 +1958,7 @@ class CalibrationEngine:
             raise RuntimeError("verify the correction first")
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         base = os.path.splitext(os.path.basename(src))[0]
-        out = self._out_path(out, f"{base}_ff_{stamp}.h5", root, False)
+        out = self._out_path(out, f"{base}_ff_{stamp}.h5", root, simulated)
         shutil.copyfile(src, out)  # not copy(): a stored source is read-only
         with h5py.File(out, "a") as f:
             for k in ("flatfield", "flatfield_gain", "flatfield_response", "uniformity_profile", "uniformity_glare_mask"):
@@ -1981,7 +1983,7 @@ class CalibrationEngine:
             f.attrs["uniformity_refine"] = str(self.report.get("uniformity_refine", ""))
             f.attrs["flatfield_note"] = f"{stamp}: flat-field re-measured (uniformity-only update)"
             f.attrs["source_file"] = src
-        return self._store_result(out, "ff", activate, notes="flat-field re-measured (uniformity-only update)", parent_src=src)
+        return self._store_result(out, "ff", activate, notes="flat-field re-measured (uniformity-only update)", parent_src=src, simulated=simulated)
 
     # ------------------------------------------------------------------ reuse
     def load_previous(self, path: str) -> dict:

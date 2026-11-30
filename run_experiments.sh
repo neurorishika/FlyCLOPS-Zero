@@ -34,7 +34,9 @@ if [ -n "$busy" ]; then
 fi
 
 cd "$REPO" || exit 1
-echo "FlyCLOPS-Zero experiments ($(date '+%Y-%m-%d %H:%M')); data: $REPO/data/<dataset>/<group>/<run>/"
+DATA="$(sed -n 's/^data_dir:[[:space:]]*\([^#[:space:]]*\).*/\1/p' "$REPO/config.yaml")"
+case "$DATA" in /*) ;; *) DATA="$REPO/$DATA" ;; esac
+echo "FlyCLOPS-Zero experiments ($(date '+%Y-%m-%d %H:%M')); data: ${DATA}/<dataset>/<group>/<run>/ (or the console's Data folder)"
 echo "Keep this terminal open: it shows the run log. Close the console window to finish."
 "$PY" scripts/run_experiment.py "$@"
 status=$?

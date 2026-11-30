@@ -21,7 +21,7 @@ python scripts/run_experiment.py --metadata pre.json [--add-group]   # one datas
 python scripts/run_experiment.py <exp> --console --camera synthetic --headless   # rehearse the console without hardware
 python scripts/simulate_experiment.py <exp|--dataset NAME> [--n-flies N] [--no-ui]   # design check with model flies, sped up
 python scripts/bake_fly_model.py [sessions...]                     # re-fit the simulator's fly model (default: legacy darkness)
-python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware (test run -> data/_unassigned)
+python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware (test run -> <data_dir>/_unassigned)
 python scripts/run_experiment.py <exp> --replay path/to/camera.mp4 --preview         # replay recorded video
 python scripts/run_experiment.py <exp> --set experiment.stim_s=960    # any config override
 python scripts/datasets.py list | create NAME --experiment EXP | show NAME | review NAME | archive NAME
@@ -45,8 +45,10 @@ python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips th
 - **A group is genotype × manipulation**, one item (`schema.group_label`: `OrcoCsChr`, `OrcoCsChr [ATR]`, `M:<g> | F:<g>` when the sexes differ).
   - Groups are explicit (`dataset.yaml: groups`). A run with a group new to the dataset must be confirmed: "add to this dataset, or choose another dataset". On the command line that is `--add-group` (alias `--add-genotype`).
   - Counterbalancing, session folders and the review lock all use the group.
-- **Layout:** `data/<dataset>/` holds `dataset.yaml` (experiment, groups, description, defaults, active/archived), `runs.csv` (lab template columns + ours, rebuilt from the sessions) and one folder per group: `data/<dataset>/<group>/<run_tag>/` (`OrcoCsChr [ATR]` → `OrcoCsChr__ATR/`).
+- **Location:** run data is outside the repo, in `config.yaml: data_dir` = `/mnt/sda1/FlyCLOPS-data/` (moved 2026-11-30; the repo's `data/` is a placeholder; the 2025 folders and legacy `order_history/` are in `<data_dir>/_attic/` to be deleted by hand). The console's Data folder overrides it, then `--data-dir`. Kept apart from the calibration store (`/mnt/sda1/FlyCLOPS-rig/`). Both are on one disk: back them up.
+- **Layout:** `<data_dir>/<dataset>/` holds `dataset.yaml` (experiment, groups, description, defaults, active/archived), `runs.csv` (lab template columns + ours, rebuilt from the sessions) and one folder per group: `<data_dir>/<dataset>/<group>/<run_tag>/` (`OrcoCsChr [ATR]` → `OrcoCsChr__ATR/`).
   - Run tag: `{YYYYMMDD}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig.id}_{M}m_{F}f`.
+  - **Finished sessions are locked:** at the end of `postprocess()` every file becomes read-only except `metadata.json` (review / corrections still work; folders stay writable for new analysis outputs). `scripts/datasets.py unlock SESSION_DIR` for a deliberate re-processing (`lock` to redo it).
   - Folder names are not metadata; `metadata.json` is.
   - Each run records `code_hash`, the hash of the experiment snapshot.
 - **Run console** (`run/console.py`; PySide2, dark theme, one persistent window):
@@ -83,7 +85,7 @@ python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips th
   - It models baseline behaviour, **not stimulus responses**: it checks design (timing, drawing, order, task logic), not results.
 - On this machine the window runs the trail experiments at ×40 at "max" and strips at ×90.
 - **Counterbalancing:** per dataset × group (genotype × manipulation) × sex (the experiment is the dataset's). It counts only runs that completed and were included; a new dataset starts clean. The legacy `data/order_history/` CSVs are no longer read.
-- Test runs (synthetic / replay / headless / `--fit-duration` / `--no-metadata`) go to `data/_unassigned/<stamp>_<experiment>[_<name>]/` with no forms. `--n-targets` and `--name` exist only for these.
+- Test runs (synthetic / replay / headless / `--fit-duration` / `--no-metadata`) go to `<data_dir>/_unassigned/<stamp>_<experiment>[_<name>]/` with no forms. `--n-targets` and `--name` exist only for these.
 
 Each session folder contains:
 

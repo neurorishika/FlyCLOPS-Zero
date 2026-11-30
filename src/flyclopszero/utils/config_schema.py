@@ -60,8 +60,8 @@ def schema() -> Dict[str, Any]:
         "camera": _leaves(
             "type", "index", "serial", "width", "height", "offset_x", "offset_y", "exposure_us", "ir_target_level",
             "max_exposure_us", "gain", "fps", "nominal_fps", "driver_buffers", "ring_slots", "pixel_format",
-            # replay camera
-            "path", "loop", "start_frame",
+            # replay / synthetic camera: realtime = pace frames at the camera rate (false: as fast as possible)
+            "path", "loop", "start_frame", "realtime",
             # synthetic camera
             "n_flies", "noise", "seed", "speed_px_s", "fly_length_px", "arena_center_px", "arena_radius_px",
         ),
