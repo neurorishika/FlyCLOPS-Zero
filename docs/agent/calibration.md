@@ -53,7 +53,7 @@ backlight off):
 7. registration (one button, `register()`):
    - automatic projector arena (AprilTag + coating edge);
    - 20×20 chessboard → H_refined (only used to predict dot positions);
-   - ~650 dense dots, with an edge-coverage gate (dots within 4 mm of the coating edge in every 30° sector).
+   - ~650 dense dots, with an edge-coverage gate: among the dots within 4 mm of the coating edge, no angular gap wider than 10° (`max_edge_gap_deg`; the GUI text still says "every 30° sector").
    - Legacy 18 markers: optional checkbox, comparison only.
 8. map & verification:
    - **dense** thin-plate-spline map (CV-chosen smoothing, sigma-clipped outliers) is the only map; legacy maps only
@@ -102,7 +102,7 @@ calibration's store folder (`<id>/verify/`, recorded in the registry). The check
   arena.
 - It measures ring radial errors along rays every 2° and spoke tangential errors, about 2000 samples. The outer ring
   gives the projected-vs-physical boundary mismatch.
-- Pass: RMS ≤ 0.3 mm and p95 ≤ 0.5 mm. It is on the maps page and in `--verify`.
+- Pass: RMS ≤ 0.15 mm and p95 ≤ 0.3 mm, and the ring 1 mm inside the coating edge within ±0.15 mm (≥ 30 samples) (`radial_grid_check` defaults). It is on the maps page and in `--verify`.
 
 ## Exposures (two, as in legacy)
 

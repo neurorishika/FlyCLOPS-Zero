@@ -10,7 +10,7 @@ levels** (legacy meaning), made spatially uniform.
 - The off-axis projector lights one side of the arena more.
 - **Model:** light `L(q, d) = s(q) · R(d)` per channel: a spatial pattern times one measured response curve `R`
   (`R(0)=0`, `R(1)=1`). The real projector is **not** a power law: red gains only +9.5 % light from 90 → 100 % drive.
-- **Measurement:** full fields per channel at 17 drive levels, 4–100 % (`SWEEP_LEVELS`), dark-subtracted, resampled
+- **Measurement:** full fields per channel at 19 drive levels, 4–100 % (`SWEEP_LEVELS`), dark-subtracted, resampled
   into projector px and low-passed (3 mm).
   - Exposure sweep (`uniformity.FieldCapture`): each field gets the longest whole-frame exposure that keeps the arena
     p99.9 ≤ 225, with a dark frame per exposure; results are normalised by exposure time. Dim levels get long
