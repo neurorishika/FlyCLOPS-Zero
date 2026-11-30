@@ -30,8 +30,8 @@ If the projector output is not found, the script stops with
 
 !!! info "Two kinds of pictures on this page"
     - **"Real rig, 2026-11-30" screenshots** (first picture of each step): the wizard running on this rig with the real
-      camera and projector, captured on 2026-11-30 (nothing was saved). Steps 3 and 9 have none: step 3 needs a fly-sized
-      object in the arena, step 9 the projector filter set to *none*.
+      camera and projector, captured on 2026-11-30 (nothing was saved). Step 3 has none (it needs a fly-sized object in the
+      arena); step 9 was captured with the wizard's uniformity-only mode (`--uniformity`), which runs the same page.
     - **Screenshots with numbered callouts** come from the wizard's rehearsal mode (`--simulate`); they are the key for
       the numbered explanations. Window, buttons and messages are identical; only the picture differs.
     - **Real-camera window screenshots** for the camera steps (2 and 3): the same wizard, fed with a real IR camera
@@ -651,6 +651,16 @@ FlyProjection maps to the comparison lines.
 **polariser**. Backlight off (wizard).
 
 <figure markdown="span">
+  ![Uniformity measurement in progress, real rig](../assets/screenshots/calib_rig/09b_uniformity_measuring.png){ loading=lazy width="900" }
+  <figcaption><b>Real rig, 2026-11-30.</b> <b>Measure</b> running: the projector steps through every colour at 19 drive levels from 4 % to 100 %; the progress bar fills over about 3 minutes (dim levels need long exposures: up to 32 projector frames).</figcaption>
+</figure>
+
+<figure markdown="span">
+  ![Uniformity page after Verify correction, real rig](../assets/screenshots/calib_rig/09_uniformity.png){ loading=lazy width="900" }
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Measure</b> and <b>Verify correction</b>. Top row: the brightness pattern <b>before</b> correction (CV red 2.4 %, green 1.9 %, blue 1.6 %; red = brighter than the median, blue = darker; the black outline is the specular glare spot, filled in). Bottom row: <b>after</b> correction, CV 0.3 % in every colour. The verdict here is red: <b>NOT uniform at every level: Refine</b>, because blue's pattern changes with drive level (1.1 %). What to do then is <b>Refine correction</b> (see below). These numbers illustrate the page; they are not the active calibration's correction (nothing was saved).</figcaption>
+</figure>
+
+<figure markdown="span">
   ![Uniformity page, verified](../assets/screenshots/calib/09_uniformity_ann.png){ loading=lazy width="900" }
   <figcaption>① frames per level / smoothing (mm) / target percentile ② Measure ③ Verify correction ④ Refine correction (closed loop, ~3 rounds) ⑤ Glare map A / Glare map B ⑥ Include correction in calibration ⑦ progress ⑧ verdict and per-colour numbers ⑨ before (relative brightness per colour, CV) ⑩ after correction ⑪ colour scale (blue darker than median, red brighter).</figcaption>
 </figure>
@@ -715,7 +725,7 @@ grating experiments rely on it.
 
 <figure markdown="span">
   ![Save page on the real rig](../assets/screenshots/calib_rig/10_save.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> On the real rig <b>Activate</b> is <b>ticked by default</b>. (For this screenshot nothing was saved. The screenshot predates the calibration store: the box now reads <b>Activate (experiments use it)</b>.)</figcaption>
+  <figcaption><b>Real rig, 2026-11-30.</b> The Save page: the calibration is stored in the calibration store (its own folder, with this session's log). <b>Activate (experiments use it)</b> is <b>ticked by default</b> on the real rig: Save then makes it the active calibration (with its camera ROI and exposure); unticked, it is kept as a <i>candidate</i> that you can activate later with <code>scripts/calibrations.py activate ID</code>. <b>activate anyway</b> is only for a calibration whose verification did not pass. (Nothing was saved for this screenshot.)</figcaption>
 </figure>
 
 <figure markdown="span">
@@ -830,8 +840,9 @@ active one; otherwise it is a `candidate`.
     `20261130-111311-full`) was made this way.
 
     <figure markdown="span">
-      ![Save flat-field page](../assets/screenshots/calib/u4_uniformity_save.png){ loading=lazy width="700" }
-      <figcaption>Save flat-field: Activate (now labelled <i>Activate (experiments use it)</i>), Save, Close.</figcaption>
+      ![Save flat-field page](../assets/screenshots/calib_rig/u4_uniformity_save.png){ loading=lazy width="900" }
+      <figcaption><b>Real rig, 2026-11-30.</b> Save flat-field: <b>Activate (experiments use it)</b> is ticked by default, then
+      <b>Save</b> stores a new <code>-ff</code> calibration (nothing was saved for this screenshot), <b>Close</b>.</figcaption>
     </figure>
 
 ## Manual projector arena (fallback): `--manual-arena`
