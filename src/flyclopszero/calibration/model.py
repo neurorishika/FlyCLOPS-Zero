@@ -26,6 +26,17 @@ INVALID = -1.0
 
 @dataclass
 class Calibration:
+    """Camera px <-> arena mm conversion and the projector warp of one calibration.
+
+    Camera px are pixels of the tracked camera frame (the sensor ROI recorded in
+    ``camera_offset``), not full-sensor px. Arena mm have their origin at
+    ``arena_center_px`` (the machined rim) with axes parallel to the camera image; the
+    scale is ``arena_radius_mm / arena_radius_px``. ``proj_to_cam`` maps each projector px
+    to the camera px it should show (-1 = invalid). Only this class converts between
+    camera px and mm. Loaded by :func:`load_calibration`, written by
+    :func:`save_calibration`.
+    """
+
     camera_size: Tuple[int, int]  # (width, height) of the tracked camera frame
     projector_size: Tuple[int, int]  # (width, height)
     arena_center_px: np.ndarray  # camera px
@@ -61,10 +72,15 @@ class Calibration:
 
     @property
     def mask_center_px(self) -> np.ndarray:
+        """Centre (camera px) of the stimulus mask: the coating edge, else the arena circle."""
         return self.arena_center_px if self.coating_center_px is None else np.asarray(self.coating_center_px, np.float64)
 
     @property
     def mask_radius_px(self) -> float:
+        """Radius (camera px) of the stimulus mask: the coating edge, else the arena circle.
+
+        The renderer clips stimuli to this circle; the arena checks compare the IR edge with it.
+        """
         return self.arena_radius_px if self.coating_radius_px is None else float(self.coating_radius_px)
 
     def check_camera_roi(self, cam_cfg: dict) -> None:
@@ -84,16 +100,20 @@ class Calibration:
     # ------------------------------------------------------------- unit helpers
     @property
     def mm_per_px(self) -> float:
+        """Arena mm per camera px (``arena_radius_mm / arena_radius_px``)."""
         return self.arena_radius_mm / self.arena_radius_px
 
     @property
     def px_per_mm(self) -> float:
+        """Camera px per arena mm (inverse of :attr:`mm_per_px`)."""
         return self.arena_radius_px / self.arena_radius_mm
 
     def px_to_mm(self, xy_px) -> np.ndarray:
+        """Camera px (ROI frame) to arena mm; ``xy_px`` is ``(..., 2)`` (x, y)."""
         return (np.asarray(xy_px, dtype=np.float64) - self.arena_center_px) * self.mm_per_px
 
     def mm_to_px(self, xy_mm) -> np.ndarray:
+        """Arena mm to camera px (ROI frame); ``xy_mm`` is ``(..., 2)`` (x, y)."""
         return np.asarray(xy_mm, dtype=np.float64) * self.px_per_mm + self.arena_center_px
 
     def scaled(self, factor: float) -> "Calibration":
@@ -113,6 +133,11 @@ class Calibration:
         )
 
     def summary(self) -> dict:
+        """JSON-ready description of the calibration (geometry, source, sha1, flat-field mode).
+
+        Stored under ``calibration`` in ``session.json``. Excludes the maps themselves;
+        ``valid_projector_fraction`` is the share of projector px with a valid ``proj_to_cam``.
+        """
         return {
             "source": self.source,
             "sha1": self.sha1,
@@ -226,6 +251,13 @@ def load_calibration(path: str, method: Optional[str] = None, camera_size=(2048,
 
 
 def save_calibration(path: str, cal: Calibration, extra_attrs: Optional[dict] = None) -> None:
+    """Write ``cal`` to ``path`` in the native HDF5 format (overwrites the file).
+
+    Writes ``proj_to_cam`` (gzip), the arena and coating circles as attributes and, if
+    present, the flat-field datasets of either model. ``camera_offset`` is not written from
+    ``cal``: callers pass it as ``camera_offset_x``/``camera_offset_y`` in ``extra_attrs``,
+    which are stored as file attributes verbatim.
+    """
     with h5py.File(path, "w") as f:
         f.create_dataset("proj_to_cam", data=cal.proj_to_cam.astype(np.float32), compression="gzip", compression_opts=4)
         f.attrs["camera_size"] = list(cal.camera_size)

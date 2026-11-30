@@ -30,6 +30,12 @@ NAME = "renderer"
 
 
 def main(ctx: ProcessContext) -> None:
+    """Run the renderer stage: draw the newest scene through the calibration once per refresh.
+
+    Logs a ``render`` row per flip and writes a thumbnail to the stimulus ring when there is
+    one. A scene older than ``display.stale_scene_ms`` raises ``scene_stale`` (and blanks
+    the projector under the ``blank`` policy); ESC on the stimulus window stops the run.
+    """
     log = init_stage(ctx, NAME)
     import zmq
 

@@ -32,6 +32,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", 
 
 
 def experiments_root(repo_root: Optional[str] = None) -> str:
+    """Path of the ``experiments/`` folder of ``repo_root`` (default: this checkout)."""
     return os.path.join(repo_root or REPO_ROOT, "experiments")
 
 
@@ -84,14 +85,19 @@ def paths(exp_id: str, repo_root: Optional[str] = None) -> Tuple[str, str]:
 
 
 def experiment_dir(exp_id: str, repo_root: Optional[str] = None) -> str:
+    """Code folder (the one with ``experiment.py``) of experiment id ``exp_id``."""
     return paths(exp_id, repo_root)[0]
 
 
 def legacy_names(exp_id: str, repo_root: Optional[str] = None) -> List[str]:
+    """Legacy FlyProjection script names listed under ``legacy:`` in the experiment's YAML (may be empty)."""
     return _scan(repo_root)[exp_id][2]
 
 
 def family(exp_id: str) -> str:
+    """Family of an experiment id: its first path component (``trail`` for
+    ``trail/closed_loop_trail/blueback``), or ``""`` for a top-level id.
+    """
     return exp_id.split("/")[0] if "/" in exp_id else ""
 
 

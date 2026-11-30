@@ -44,15 +44,20 @@ class RingSpec:
 
     @property
     def frame_nbytes(self) -> int:
+        """Bytes of one frame (``prod(shape) * itemsize``)."""
         return int(np.prod(self.shape)) * np.dtype(self.dtype).itemsize
 
     @property
     def total_nbytes(self) -> int:
+        """Size of the whole shared-memory segment: header + slot metadata + frame slots."""
         return _HEADER_BYTES + self.n_slots * SLOT_META_DTYPE.itemsize + self.n_slots * self.frame_nbytes
 
 
 @dataclass
 class FrameMeta:
+    """Metadata of one ring frame as read: ring ``index`` (write count), producer ``frame_id``,
+    device and host timestamps (ns, -1 if unknown) and the producer's ``aux`` scalar."""
+
     index: int
     frame_id: int
     t_cam_ns: int
@@ -61,6 +66,12 @@ class FrameMeta:
 
 
 class FrameRing:
+    """Shared-memory ring of ``spec.n_slots`` frames: one writer, any number of readers.
+
+    ``create=True`` (the supervisor) allocates the segment, removing a stale one of the same
+    name, and unlinks it on :meth:`close`; other processes attach with ``create=False``.
+    """
+
     def __init__(self, spec: RingSpec, create: bool = False):
         self.spec = spec
         if create:
@@ -90,6 +101,11 @@ class FrameRing:
 
     # ------------------------------------------------------------------ writer
     def write(self, frame: np.ndarray, frame_id: int, t_cam_ns: int = -1, t_host_ns: int = 0, aux: float = 0.0) -> int:
+        """Copy ``frame`` into the next slot under the seqlock and return its ring index.
+
+        Never blocks: the oldest slot is overwritten. Timestamps are in ns (``t_cam_ns`` -1
+        if unknown). Single writer only.
+        """
         i = int(self._header[0])
         slot = i % self.spec.n_slots
         m = self._meta[slot : slot + 1]
@@ -110,14 +126,20 @@ class FrameRing:
     # ------------------------------------------------------------------ readers
     @property
     def write_count(self) -> int:
+        """Number of frames written so far (the next frame's ring index)."""
         return int(self._header[0])
 
     @property
     def stream_closed(self) -> bool:
+        """True once the producer has called :meth:`close_stream`."""
         return bool(self._header[1])
 
     def read(self, index: int, out: Optional[np.ndarray] = None) -> Tuple[Optional[np.ndarray], Optional[FrameMeta]]:
-        """Copy frame ``index`` out. Returns (None, None) if it was overwritten or not yet written."""
+        """Copy frame ``index`` out (into ``out`` if given) and return ``(frame, meta)``.
+
+        Returns ``(None, None)`` if the frame was overwritten (before or during the copy) or
+        not yet written.
+        """
         slot = index % self.spec.n_slots
         m = self._meta[slot]
         if int(m["seq"]) != index:
@@ -140,10 +162,15 @@ class FrameRing:
         return self._data[slot], meta
 
     def still_valid(self, index: int) -> bool:
+        """True if frame ``index`` is still in its slot (not overwritten by the writer)."""
         return int(self._meta[index % self.spec.n_slots]["seq"]) == index
 
     def wait_for(self, index: int, timeout: float, poll_s: float = 0.0005) -> bool:
-        """Block until frame ``index`` has been written (or timeout / stream closed)."""
+        """Block until frame ``index`` has been written, polling every ``poll_s`` seconds.
+
+        :returns: True when it has been written; False on ``timeout`` (s) or if the stream was
+            closed first.
+        """
         deadline = time.monotonic() + timeout
         while self.write_count <= index:
             if self.stream_closed or time.monotonic() > deadline:
@@ -153,6 +180,7 @@ class FrameRing:
 
     # ------------------------------------------------------------------ lifecycle
     def close(self) -> None:
+        """Detach from the segment; the creator also unlinks it (removes it from ``/dev/shm``)."""
         # Drop numpy views before closing the mapping.
         self._header = self._meta = self._data = None  # type: ignore[assignment]
         try:
@@ -180,6 +208,11 @@ class LatestReader:
         self._buf = np.empty(ring.spec.shape, dtype=ring.spec.dtype)
 
     def next(self, timeout: float = 1.0) -> Tuple[Optional[np.ndarray], Optional[FrameMeta]]:
+        """Wait for a frame newer than the last one and return a copy of the newest.
+
+        Frames passed over are added to ``skipped``. The returned array is an internal buffer
+        reused by the next call. Returns ``(None, None)`` on timeout, closed stream or a torn read.
+        """
         if not self.ring.wait_for(self.last_index + 1, timeout, poll_s=self.POLL_S):
             return None, None
         newest = self.ring.write_count - 1
@@ -201,9 +234,15 @@ class SequentialReader:
         self.lost = 0
 
     def backlog(self) -> int:
+        """Frames written but not yet consumed by this reader."""
         return self.ring.write_count - self.next_index
 
     def next_view(self, timeout: float = 1.0) -> Tuple[Optional[np.ndarray], Optional[FrameMeta]]:
+        """Return a zero-copy view of the next unread frame, or ``(None, None)`` on timeout.
+
+        Frames already overwritten are skipped and added to ``lost``. The view is only valid
+        until the writer laps it: copy it, then call :meth:`commit` to check and advance.
+        """
         if not self.ring.wait_for(self.next_index, timeout):
             return None, None
         newest = self.ring.write_count - 1

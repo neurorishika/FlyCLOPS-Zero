@@ -35,14 +35,21 @@ def _default(obj: Any) -> Any:
 
 
 def pack(obj: Any) -> bytes:
+    """Serialise ``obj`` with msgpack; numpy scalars and arrays become plain Python values."""
     return msgpack.packb(obj, default=_default, use_bin_type=True)
 
 
 def unpack(data: bytes) -> Any:
+    """Deserialise a message made by :func:`pack` (strings decoded as str)."""
     return msgpack.unpackb(data, raw=False)
 
 
 class LatestPublisher:
+    """Publishing end of a *latest* channel: binds a PUB socket at ``address``.
+
+    Sends never block; a message that cannot be queued is silently replaced by the next.
+    """
+
     def __init__(self, ctx: zmq.Context, address: str):
         self.sock = ctx.socket(zmq.PUB)
         self.sock.setsockopt(zmq.SNDHWM, 2)
@@ -50,16 +57,23 @@ class LatestPublisher:
         self.sock.bind(address)
 
     def send(self, obj: Any) -> None:
+        """Publish ``obj`` as one single-part message; dropped (not counted) if the queue is full."""
         try:
             self.sock.send(pack(obj), zmq.NOBLOCK)
         except zmq.Again:
             pass
 
     def close(self) -> None:
+        """Close the socket immediately (``LINGER`` 0)."""
         self.sock.close(0)
 
 
 class LatestSubscriber:
+    """Subscribing end of a *latest* channel: connects a CONFLATE SUB socket to ``address``.
+
+    Holds at most the newest message, so a slow consumer never builds a backlog.
+    """
+
     def __init__(self, ctx: zmq.Context, address: str):
         self.sock = ctx.socket(zmq.SUB)
         self.sock.setsockopt(zmq.CONFLATE, 1)
@@ -75,10 +89,17 @@ class LatestSubscriber:
         return None
 
     def close(self) -> None:
+        """Close the socket immediately (``LINGER`` 0)."""
         self.sock.close(0)
 
 
 class StreamSender:
+    """Sending end of a *stream* channel (PUSH) for log rows, connected to ``address``.
+
+    Never blocks: rows that do not fit the ``hwm``-row queue are counted in ``dropped`` and
+    ``dropped_by_topic`` and reported in the stage log at :meth:`close`.
+    """
+
     def __init__(self, ctx: zmq.Context, address: str, hwm: int = 200_000):
         self.sock = ctx.socket(zmq.PUSH)
         self.sock.setsockopt(zmq.SNDHWM, hwm)
@@ -88,6 +109,7 @@ class StreamSender:
         self.dropped_by_topic: dict = {}
 
     def send(self, topic: str, obj: Any) -> None:
+        """Queue one row for table ``topic``; counts it as dropped if the queue is full."""
         try:
             self.sock.send(pack((topic, obj)), zmq.NOBLOCK)
         except zmq.Again:  # never block the hot path; count it (reported at close, in summary.json)
@@ -95,6 +117,7 @@ class StreamSender:
             self.dropped_by_topic[topic] = self.dropped_by_topic.get(topic, 0) + 1
 
     def close(self) -> None:
+        """Log the drop count (if any) and close, waiting up to 5 s for queued rows to flush."""
         if self.dropped:
             # One fixed-format line per stage log; analysis.summary collects these.
             logging.getLogger("bus").warning("log rows dropped: %d %s", self.dropped, self.dropped_by_topic)
@@ -102,6 +125,8 @@ class StreamSender:
 
 
 class StreamReceiver:
+    """Receiving end of a *stream* channel: binds a PULL socket at ``address`` (the logger)."""
+
     def __init__(self, ctx: zmq.Context, address: str, hwm: int = 200_000):
         self.sock = ctx.socket(zmq.PULL)
         self.sock.setsockopt(zmq.RCVHWM, hwm)
@@ -109,7 +134,11 @@ class StreamReceiver:
         self.sock.bind(address)
 
     def recv_all(self, timeout_ms: int = 100, max_msgs: int = 100_000):
-        """Yield (topic, obj) for everything currently queued (waits up to timeout for the first)."""
+        """Yield ``(topic, obj)`` for everything currently queued.
+
+        Waits up to ``timeout_ms`` for the first message, then yields without blocking until
+        the queue is empty or ``max_msgs`` have been read; yields nothing on timeout.
+        """
         if not self.sock.poll(timeout_ms, zmq.POLLIN):
             return
         for _ in range(max_msgs):
@@ -121,4 +150,5 @@ class StreamReceiver:
             yield topic, obj
 
     def close(self) -> None:
+        """Close the socket immediately (``LINGER`` 0)."""
         self.sock.close(0)

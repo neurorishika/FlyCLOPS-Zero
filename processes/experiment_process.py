@@ -34,6 +34,16 @@ _FIELD_MAP = {
 
 
 def main(ctx: ProcessContext) -> None:
+    """Run the experiment stage: newest fly estimates -> ``Experiment.update`` -> scene.
+
+    Loads the experiment class and calibration, writes ``experiment_setup.json``, and
+    starts the experiment clock when tracking initialises (or at once with
+    ``start_on: immediate``). Updates on every tracking result and at least every
+    ``1 / min_update_hz`` s; publishes the packed scene and logs ``experiment_frames`` and
+    ``experiment`` rows. Ends the run (sets ``ctx.stop``) when the schedule completes,
+    ``max_duration_s`` passes, tracking misses ``init_timeout_s`` or the experiment raises;
+    ``experiment_result.json`` is always written.
+    """
     log = init_stage(ctx, NAME)
     import zmq
 

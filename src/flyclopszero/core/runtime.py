@@ -28,6 +28,13 @@ now_ns = time.monotonic_ns  # CLOCK_MONOTONIC: shared by all processes on this m
 
 @dataclass
 class ProcessContext:
+    """Everything a stage process gets from the supervisor (picklable; passed to each child).
+
+    Holds the session folder, merged config, ZMQ addresses, ring specs and the shared
+    multiprocessing primitives (stop / ready / logger_stop events, heartbeat, status and
+    progress arrays) described in the module docstring.
+    """
+
     session_dir: str
     config: Dict[str, Any]
     stage_names: List[str]
@@ -44,11 +51,19 @@ class ProcessContext:
 
     # ---------------------------------------------------------------- helpers
     def beat(self, name: str) -> None:
+        """Record a heartbeat for stage ``name`` (monotonic seconds); call it every loop iteration.
+
+        Also the trigger point for ``FCZ_FAULT`` fault injection in tests.
+        """
         self.heartbeat[self.stage_names.index(name)] = time.monotonic()
         if _FAULT is not None and _FAULT[0] == name and time.monotonic() >= _FAULT[1]:
             _inject_fault(name)
 
     def set_status(self, name: str, text: str) -> None:
+        """Publish a one-line status for stage ``name`` (shown by the supervisor and run console).
+
+        The text is truncated to fit the shared buffer; a no-op if the stage has none.
+        """
         arr = self.status.get(name)
         if arr is None:
             return
@@ -56,10 +71,12 @@ class ProcessContext:
         arr.value = b
 
     def get_status(self, name: str) -> str:
+        """Return stage ``name``'s latest status line ("" if it has no status buffer)."""
         arr = self.status.get(name)
         return arr.value.decode(errors="replace") if arr is not None else ""
 
     def set_ready(self, name: str) -> None:
+        """Mark stage ``name`` initialised (beats first, then sets its ready event)."""
         self.beat(name)
         self.ready[name].set()
 
@@ -77,6 +94,7 @@ class ProcessContext:
 
     @property
     def log_dir(self) -> str:
+        """The session's ``logs/`` folder (per-stage logs, crash dumps, camera info)."""
         return os.path.join(self.session_dir, "logs")
 
 
@@ -218,6 +236,7 @@ class RateLimiter:
         self._last = 0.0
 
     def ok(self) -> bool:
+        """True (and restart the interval) if ``interval`` seconds have passed since the last True."""
         t = time.monotonic()
         if t - self._last >= self.interval:
             self._last = t
@@ -235,6 +254,7 @@ class StageStats:
         self.reset()
 
     def reset(self) -> None:
+        """Start a new measurement window (count, sum and max cleared)."""
         self.n = 0
         self.sum_ms = 0.0
         self.max_ms = 0.0
@@ -242,11 +262,17 @@ class StageStats:
         self.extra: Dict[str, Any] = {}
 
     def add(self, dt_ms: float) -> None:
+        """Add one work duration in milliseconds."""
         self.n += 1
         self.sum_ms += dt_ms
         self.max_ms = max(self.max_ms, dt_ms)
 
     def maybe_log(self, force: bool = False, **extra: Any) -> None:
+        """Log rate (Hz), mean and max work time since the last log, then reset.
+
+        Logs only when the limiter allows it, unless ``force``; ``extra`` items are appended
+        as ``key=value``.
+        """
         if not force and not self.limiter.ok():
             return
         el = time.monotonic() - self.t0

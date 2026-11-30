@@ -55,6 +55,10 @@ def _atomic_write(path: str, text: str) -> None:
 
 
 def write_json(path: str, obj: Any) -> None:
+    """Write ``obj`` as indented JSON to ``path`` atomically (temporary file + ``os.replace``).
+
+    Values JSON cannot encode are written as ``str(value)``.
+    """
     _atomic_write(path, json.dumps(obj, indent=2, default=str) + "\n")
 
 
@@ -64,6 +68,15 @@ def counts_for_balancing(meta: Dict[str, Any]) -> bool:
 
 
 class Dataset:
+    """One dataset folder: ``dataset.yaml`` plus one sub-folder per group holding the sessions.
+
+    ``info`` is the parsed ``dataset.yaml`` (read once, in the constructor); the setters below
+    change it and rewrite the file. Run metadata is re-read from the sessions' ``metadata.json``
+    on every call to :meth:`runs`; the ``runs`` arguments of the counting methods let a caller pass
+    an already-loaded list instead.
+
+    :param path: the dataset folder; it must contain ``dataset.yaml``.
+    """
     def __init__(self, path: str):
         self.path = os.path.abspath(path)
         self.name = os.path.basename(self.path)
@@ -73,14 +86,17 @@ class Dataset:
     # ------------------------------------------------------------------ info
     @property
     def description(self) -> str:
+        """Free-text description from ``dataset.yaml`` (empty if none)."""
         return self.info.get("description", "")
 
     @property
     def archived(self) -> bool:
+        """True if ``dataset.yaml: status`` is ``archived`` (default ``active``)."""
         return self.info.get("status", "active") == "archived"
 
     @property
     def experiment(self) -> str:
+        """The dataset's experiment id, fixed at creation (empty if missing)."""
         return self.info.get("experiment", "")
 
     @property
@@ -89,21 +105,29 @@ class Dataset:
         return list(self.info.get("groups") or [])
 
     def add_group(self, label: str) -> None:
+        """Add a group (``schema.group_label``) to ``dataset.yaml: groups`` and save the file.
+
+        Does nothing if ``label`` is empty or already listed. The group's folder is not created here.
+        """
         if label and label not in self.groups:
             self.info["groups"] = self.groups + [label]
             self.save_info()
 
     def group_dir(self, label: str) -> str:
+        """Path of a group's folder (``schema.group_folder(label)`` inside the dataset); it may not exist yet."""
         return os.path.join(self.path, S.group_folder(label))
 
     @property
     def defaults(self) -> Dict[str, Any]:
+        """A copy of the dataset's pre-run form defaults (``dataset.yaml: defaults``)."""
         return dict(self.info.get("defaults") or {})
 
     def save_info(self) -> None:
+        """Write :attr:`info` back to ``dataset.yaml`` atomically, keeping key order."""
         _atomic_write(os.path.join(self.path, DATASET_FILE), yaml.safe_dump(self.info, sort_keys=False))
 
     def set_archived(self, archived: bool) -> None:
+        """Set ``status`` to ``archived`` or ``active`` and save ``dataset.yaml``."""
         self.info["status"] = "archived" if archived else "active"
         self.save_info()
 
@@ -148,6 +172,12 @@ class Dataset:
         return out
 
     def cell_counts(self, cell: Dict[str, str], runs: Optional[List[Dict]] = None) -> Dict[str, int]:
+        """Count the runs of one counterbalancing cell by state (:func:`run_state`).
+
+        :param cell: a ``schema.balance_cell`` dict (experiment, group, sex).
+        :param runs: run metadata as from :meth:`runs`; read from disk if omitted.
+        :returns: ``{"included", "rejected", "incomplete", "awaiting_review"}`` counts.
+        """
         c = {"included": 0, "rejected": 0, "incomplete": 0, "awaiting_review": 0}
         for m in runs if runs is not None else self.runs():
             if S.balance_cell(m["pre"], m["experiment"]) != cell:
@@ -156,9 +186,14 @@ class Dataset:
         return c
 
     def awaiting_review(self, runs: Optional[List[Dict]] = None) -> List[Dict]:
+        """Runs with no review decision yet (:func:`run_state` ``awaiting_review``), oldest first."""
         return [m for m in (runs if runs is not None else self.runs()) if run_state(m) == "awaiting_review"]
 
     def summary(self, runs: Optional[List[Dict]] = None) -> Dict[str, int]:
+        """Count all runs of the dataset, in total and by :func:`run_state`.
+
+        :returns: ``{"runs", "included", "rejected", "incomplete", "awaiting_review"}``.
+        """
         c = {"runs": 0, "included": 0, "rejected": 0, "incomplete": 0, "awaiting_review": 0}
         for m in runs if runs is not None else self.runs():
             c["runs"] += 1
@@ -166,6 +201,11 @@ class Dataset:
         return c
 
     def last_activity(self) -> str:
+        """Sort key for recency: ``date + time`` of the newest run (``YYYYMMDDHH:MM:SS``).
+
+        A dataset without runs uses its ``created`` timestamp with separators removed
+        (``YYYYMMDDHHMMSS``). Only meant for ordering, not for display.
+        """
         runs = self.runs()
         if runs:
             p = runs[-1]["pre"]
@@ -173,6 +213,14 @@ class Dataset:
         return str(self.info.get("created", "")).replace("-", "").replace("T", "").replace(":", "")
 
     def write_index(self) -> str:
+        """Rebuild ``runs.csv`` from every session's ``metadata.json`` and write it atomically.
+
+        Columns: the lab template columns (``schema.TEMPLATE_COLUMNS``) then ``EXTRA_COLUMNS``
+        (dataset, experiment, code hash, group, run status, review decision, segment order, session path
+        relative to the dataset, ...). One row per run, oldest first.
+
+        :returns: the path of ``runs.csv``.
+        """
         cols = S.TEMPLATE_COLUMNS + EXTRA_COLUMNS
         path = os.path.join(self.path, INDEX_FILE)
         rows = []
@@ -209,10 +257,18 @@ def run_state(m: Dict[str, Any]) -> str:
 
 
 class DataRoot:
+    """The data folder: one sub-folder per dataset, plus ``_unassigned/`` for test runs.
+
+    :param path: the data folder; it need not exist yet (then there are no datasets).
+    """
     def __init__(self, path: str):
         self.path = os.path.abspath(path)
 
     def datasets(self, include_archived: bool = False) -> List[Dataset]:
+        """All datasets (folders with a ``dataset.yaml``), most recently active first (:meth:`Dataset.last_activity`).
+
+        :param include_archived: also return archived datasets.
+        """
         out = []
         if not os.path.isdir(self.path):
             return out
@@ -225,12 +281,24 @@ class DataRoot:
         return out
 
     def dataset(self, name: str) -> Dataset:
+        """Open the dataset called ``name``.
+
+        :raises KeyError: if ``<data_dir>/<name>/dataset.yaml`` does not exist.
+        """
         p = os.path.join(self.path, name)
         if not os.path.isfile(os.path.join(p, DATASET_FILE)):
             raise KeyError(f"no dataset {name!r} in {self.path}")
         return Dataset(p)
 
     def create(self, name: str, experiment: str, description: str = "", defaults: Optional[Dict[str, Any]] = None, created_by: str = "") -> Dataset:
+        """Create a new dataset folder with its ``dataset.yaml`` (no groups, status ``active``) and an empty ``runs.csv``.
+
+        :param name: folder name: letters, digits, ``_``, ``-``, ``.``; not starting with ``_`` or ``.``.
+        :param experiment: the experiment id; fixed for the life of the dataset.
+        :param defaults: pre-run form defaults; empty and ``None`` values are dropped.
+        :raises ValueError: for an invalid name or an empty experiment.
+        :raises FileExistsError: if the folder already exists.
+        """
         if not NAME_RE.match(name or "") or name.startswith("_"):
             raise ValueError("dataset name: letters, digits, '_', '-', '.'; must not start with '_' or '.'")
         if not experiment:
@@ -257,9 +325,15 @@ class DataRoot:
 
     @property
     def unassigned_dir(self) -> str:
+        """``<data_dir>/_unassigned``: where test runs (synthetic, replay, hardware checks) are written."""
         return os.path.join(self.path, UNASSIGNED)
 
     def all_runs(self) -> List[Dict[str, Any]]:
+        """Run metadata of every dataset, archived ones included, sorted by date and time.
+
+        Each dict also gets ``_dataset`` (dataset name) and ``_session_dir``. Test runs in
+        ``_unassigned`` are not included.
+        """
         out = []
         for ds in self.datasets(include_archived=True):
             for m in ds.runs():
@@ -293,15 +367,23 @@ class DataRoot:
 
 
 def load_meta(session_dir: str) -> Dict[str, Any]:
+    """Read a session's ``metadata.json``."""
     with open(os.path.join(session_dir, META_FILE)) as f:
         return json.load(f)
 
 
 def save_meta(session_dir: str, meta: Dict[str, Any]) -> None:
+    """Write a session's ``metadata.json`` atomically.
+
+    Top-level keys starting with ``_`` (``_session_dir``, ``_dataset``, ...) are not written.
+    """
     write_json(os.path.join(session_dir, META_FILE), {k: v for k, v in meta.items() if not k.startswith("_")})
 
 
 def new_meta(dataset: str, experiment: str, pre: Dict[str, Any]) -> Dict[str, Any]:
+    """A fresh run metadata dict: schema tags, ``pre`` as given, empty ``balance`` and ``post``,
+    and run status ``running``. Nothing is written.
+    """
     return {"schema": S.SCHEMA, "schema_version": S.SCHEMA_VERSION, "dataset": dataset, "experiment": experiment, "pre": pre,
             "balance": {}, "run": {"status": "running"}, "post": {}}
 
@@ -341,6 +423,7 @@ def unlock_session(session_dir: str) -> int:
 
 
 def session_locked(session_dir: str) -> bool:
+    """True if the session's ``data.h5`` exists and has no write permission bit (see :func:`lock_session`)."""
     p = os.path.join(session_dir, "data.h5")
     return os.path.exists(p) and not os.stat(p).st_mode & _WRITE
 

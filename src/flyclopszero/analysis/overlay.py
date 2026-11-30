@@ -20,6 +20,19 @@ import numpy as np
 
 
 def make_overlay(session_dir: str, speedup: int = 1, size: int = 1024, alpha: float = 0.45, out: str = None, codec: str = "h264_nvenc") -> str:
+    """Render ``camera.mp4`` with ``stimulus.mp4`` blended on top into a new video (see the module docstring).
+
+    Every ``speedup``-th camera frame is kept and written at the camera frame rate (from the
+    ``video_camera`` timestamps), so the video plays ``speedup`` times faster. Frames are resized to
+    ``size`` x ``size``; stimulus pixels brighter than 8 (any channel) are blended with weight
+    ``alpha``; each frame is labelled with its time and camera ``frame_id``. Without a
+    ``video_stimulus`` table the camera frames are written alone. Encoded by piping raw frames to
+    ``ffmpeg`` with ``codec``; blocks until ffmpeg exits (its exit code is not checked).
+
+    :param out: output path; default ``overlay.mp4`` (``speedup`` 1) or ``overlay_x<speedup>.mp4``
+        in the session folder.
+    :returns: the output path.
+    """
     with h5py.File(os.path.join(session_dir, "data.h5"), "r") as f:
         vc = f["video_camera"][()]
         vs = f["video_stimulus"][()] if "video_stimulus" in f else None

@@ -27,6 +27,19 @@ PX_FIELDS = {"distance_from_trail", "distance_from_centerline", "distance_from_c
 
 
 def export_legacy(session_dir: str, out_path: Optional[str] = None, legacy_color_bug: bool = False) -> str:
+    """Write the session's tracking and experiment rows in the legacy ``data.h5`` layout (module docstring).
+
+    Reads ``session.json`` (calibration scale and arena centre, ``n_targets``, wall-clock anchor)
+    and the ``tracking``, ``experiment`` and ``experiment_frames`` tables of ``data.h5``. One row per
+    experiment frame marked ``fresh``, ``n_targets`` columns; flies without a row at that frame keep
+    zeros. Distances and ``engagement_path`` are converted from mm to camera px, colour fractions to
+    0-255, and ``engaged`` / ``in_task`` renamed to ``engagement`` / ``intask``.
+
+    :param out_path: output file; default ``<session_dir>/data_legacy.h5`` (overwritten).
+    :param legacy_color_bug: swap the blue and green columns, as legacy stored them.
+    :returns: the path written.
+    :raises ValueError: if ``data.h5`` has no ``tracking`` or ``experiment`` table.
+    """
     sess = json.load(open(os.path.join(session_dir, "session.json")))
     cal = sess["calibration"]
     px_per_mm = 1.0 / cal["mm_per_px"]

@@ -44,6 +44,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.p
 
 
 def sha1_of(path: str) -> str:
+    """SHA-1 hex digest of a file's bytes (read in 1 MiB chunks)."""
     h = hashlib.sha1()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -87,15 +88,23 @@ def summarize(path: str) -> Dict[str, Any]:
 
 
 class CalibrationStore:
+    """The calibration store rooted at ``root`` (``<rig.state_dir>/calibrations``).
+
+    Every write rewrites ``registry.json`` atomically. Methods that take a ``cid`` accept a
+    full id, a unique id prefix, or ``"active"`` (see :meth:`get`).
+    """
+
     def __init__(self, root: str):
         self.root = os.path.abspath(root)
         self.registry_path = os.path.join(self.root, "registry.json")
 
     # ------------------------------------------------------------------ registry
     def exists(self) -> bool:
+        """True if ``registry.json`` exists under the root."""
         return os.path.exists(self.registry_path)
 
     def load(self) -> Dict[str, Any]:
+        """The registry as a dict (``active``, ``entries``); empty if there is no registry yet."""
         if not self.exists():
             return {"active": None, "entries": {}}
         with open(self.registry_path) as f:
@@ -109,9 +118,14 @@ class CalibrationStore:
         os.replace(tmp, self.registry_path)  # atomic: a crash never leaves a half-written registry
 
     def entries(self) -> List[Dict[str, Any]]:
+        """All registry entries, oldest ``created`` first."""
         return sorted(self.load()["entries"].values(), key=lambda e: e["created"])
 
     def get(self, cid: str) -> Dict[str, Any]:
+        """Registry entry for ``cid``: an exact id, ``"active"``, or a prefix matching one id.
+
+        :raises KeyError: no active calibration, or no / several entries match.
+        """
         reg = self.load()
         if cid == "active":
             cid = reg.get("active")
@@ -125,12 +139,15 @@ class CalibrationStore:
         return reg["entries"][cid]
 
     def path(self, cid: str = "active") -> str:
+        """Path of the entry's ``calibration.h5`` (``cid`` as in :meth:`get`)."""
         return os.path.join(self.root, self.get(cid)["id"], "calibration.h5")
 
     def active_id(self) -> Optional[str]:
+        """Id of the active calibration, or None."""
         return self.load().get("active")
 
     def find_sha1(self, sha1: str) -> Optional[Dict[str, Any]]:
+        """Entry whose stored file has this SHA-1, or None."""
         return next((e for e in self.load()["entries"].values() if e.get("sha1") == sha1), None)
 
     def find_source(self, name: str) -> Optional[Dict[str, Any]]:
@@ -213,6 +230,13 @@ class CalibrationStore:
         reg["entries"][cid]["history"].append({"time": _now(), "event": "activated"})
 
     def activate(self, cid: str) -> str:
+        """Make ``cid`` the active calibration and return its full id.
+
+        The previous active entry becomes ``superseded``; both get a history event.
+        ``config.yaml`` is not edited.
+
+        :raises ValueError: the entry is ``rejected``.
+        """
         reg = self.load()
         e = self.get(cid)
         if e["status"] == "rejected":
@@ -222,6 +246,10 @@ class CalibrationStore:
         return e["id"]
 
     def set_status(self, cid: str, status: str, reason: str = "") -> None:
+        """Set a non-active status (``candidate``, ``superseded``, ``rejected``) with a reason in the history.
+
+        :raises ValueError: ``status`` is ``active`` or unknown, or the entry is the active one.
+        """
         if status not in STATUSES or status == "active":
             raise ValueError(f"status must be one of {[s for s in STATUSES if s != 'active']} (use activate)")
         reg = self.load()
@@ -233,6 +261,7 @@ class CalibrationStore:
         self._save(reg)
 
     def note(self, cid: str, text: str) -> None:
+        """Append a line of text to the entry's ``notes``."""
         reg = self.load()
         e = reg["entries"][self.get(cid)["id"]]
         e["notes"] = (e["notes"] + "\n" if e["notes"] else "") + text
@@ -261,6 +290,7 @@ class CalibrationStore:
         return dst
 
     def logs_dir(self) -> str:
+        """The store's ``logs/`` folder (created if missing)."""
         d = os.path.join(self.root, "logs")
         os.makedirs(d, exist_ok=True)
         return d
@@ -268,6 +298,10 @@ class CalibrationStore:
 
 # ---------------------------------------------------------------------- config glue
 def store_from_config(cfg: Dict[str, Any]) -> Optional[CalibrationStore]:
+    """Store at ``<rig.state_dir>/calibrations``, or None if ``rig.state_dir`` is not set.
+
+    The registry need not exist yet; check :meth:`CalibrationStore.exists`.
+    """
     sd = (cfg.get("rig") or {}).get("state_dir")
     return CalibrationStore(os.path.join(os.path.expanduser(sd), "calibrations")) if sd else None
 

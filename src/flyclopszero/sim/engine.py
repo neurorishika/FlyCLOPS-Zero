@@ -31,6 +31,24 @@ DEFAULT_MODEL = os.path.join(REPO_ROOT, "assets", "fly_models", "darkness_baseli
 
 
 class SimRun:
+    """One simulated run of experiment ``exp_id`` with model flies (see the module docstring).
+
+    The constructor loads the experiment's config (``config.yaml`` merged with the experiment YAML,
+    then ``overrides``), builds the ``ExperimentContext`` with a temporary session folder
+    (``fcz_sim_*`` in the system temp dir, not removed) and calls the experiment's ``setup()``. A
+    failing setup is not raised: it sets ``error`` and ``finished``. ``experiment.fit_duration_s``
+    compresses the schedule as in a real run; the run ends when the experiment says it is finished,
+    at the end of the schedule, or at ``experiment.max_duration_s`` (600 s if there is neither).
+
+    :param model: fitted fly behaviour (:class:`FlyModel`).
+    :param n_flies: number of model flies; default ``experiment.n_targets``.
+    :param seed: seeds both the fly simulation and the experiment context.
+    :param dt: simulation step in experiment seconds.
+    :param arena_radius_mm: arena radius in mm.
+    :param metadata: run metadata passed to the experiment (``ExperimentContext.metadata``).
+    :param order_history: earlier segment orders, for counterbalancing.
+    :param overrides: ``key.path=value`` strings, as ``--set``.
+    """
     def __init__(self, exp_id: str, model: FlyModel, n_flies: Optional[int] = None, seed: int = 0, dt: float = 0.02,
                  arena_radius_mm: float = 75.0, metadata: Optional[Dict[str, Any]] = None,
                  order_history: Optional[List[List[str]]] = None, overrides: Optional[List[str]] = None):
@@ -81,6 +99,10 @@ class SimRun:
         self.events.append((self.t, event, data))
 
     def segment_name(self, t: Optional[float] = None) -> str:
+        """Name of the schedule segment containing time ``t`` (s; default the current clock).
+
+        After the end of the schedule, the last segment; ``"run"`` for an experiment without a schedule.
+        """
         t = self.t if t is None else t
         for s in self.schedule:
             if s["start"] <= t < s["start"] + s["duration"]:
@@ -88,6 +110,13 @@ class SimRun:
         return self.schedule[-1]["name"] if self.schedule else "run"
 
     def step(self) -> None:
+        """Advance by one ``dt``: move the flies, call ``experiment.update(t, flies)`` and tally each
+        fly's ``fly_record`` into the current segment's statistics.
+
+        Non-finite numbers and non-scalar values are not tallied. An exception in the experiment code
+        is caught: ``error`` gets the time, segment and traceback and the run is finished. Does nothing
+        once ``finished``.
+        """
         if self.finished:
             return
         try:
@@ -128,6 +157,9 @@ class SimRun:
 
     # ------------------------------------------------------------------ views
     def fly_rows(self) -> List[Dict[str, Any]]:
+        """One row per model fly for display: ``id``, ``speed`` (mm/s) and the scalar fields of the
+        experiment's ``fly_record`` (empty if it raises). Empty if setup failed.
+        """
         if self.exp is None:
             return []
         rows = []
@@ -140,6 +172,9 @@ class SimRun:
         return rows
 
     def frame_info(self) -> Dict[str, Any]:
+        """Scalar fields of the experiment's ``frame_record`` at the current time; empty if setup failed
+        or the call raises.
+        """
         if self.exp is None:
             return {}
         try:
@@ -148,6 +183,11 @@ class SimRun:
             return {}
 
     def summary(self) -> Dict[str, Any]:
+        """Per-segment results so far, in schedule order (segments not reached yet are left out).
+
+        :returns: ``{segment: {"time_s": simulated seconds, field: mean, ...}}``; boolean ``fly_record``
+            fields are the fraction of fly-steps they were true, numeric fields the mean over fly-steps.
+        """
         out = {}
         for seg in [s["name"] for s in self.schedule] or list(self.stats):
             if seg in out or seg not in self.stats:
@@ -156,6 +196,7 @@ class SimRun:
         return out
 
     def summary_text(self) -> str:
+        """Plain-text report: progress, the error if any, one line per segment (:meth:`summary`) and event counts."""
         lines = [f"{self.exp_id}: simulated {self.t:.0f} / {self.total:.0f} s with {self.n} model flies ({self.model.name})"]
         if self.error:
             lines.append("ERROR " + self.error)

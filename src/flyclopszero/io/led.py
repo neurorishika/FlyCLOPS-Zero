@@ -36,7 +36,10 @@ def remote_start_command(host: str, user: str, client_dir: str) -> list:
 
 
 def start_remote_client(host: str, user: str, client_dir: str, timeout: float = 15.0) -> str:
-    """Start LEDClient.py on the server; returns '' on success, else the error."""
+    """Start LEDClient.py on the server over SSH (see :func:`remote_start_command`).
+
+    :returns: ``''`` on success, else a short error message; never raises.
+    """
     try:
         r = subprocess.run(remote_start_command(host, user, client_dir), capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -47,11 +50,17 @@ def start_remote_client(host: str, user: str, client_dir: str, timeout: float = 
 
 
 class LEDPanel:
+    """TCP client for the LED panel server (``rows`` x ``cols`` RGB pixels) at ``host:port``.
+
+    Send methods return False (rather than raise) when not connected.
+    """
+
     def __init__(self, host: str = "flyprojection-server", port: int = 65432, rows: int = 64, cols: int = 8, timeout: float = 3.0):
         self.host, self.port, self.rows, self.cols, self.timeout = host, port, rows, cols, timeout
         self.sock: Optional[socket.socket] = None
 
     def connect(self, quiet: bool = False) -> bool:
+        """Connect and send the setup message; False (warning logged unless ``quiet``) on failure."""
         try:
             s = socket.create_connection((self.host, self.port), timeout=self.timeout)
             s.sendall(struct.pack("!III", 0, self.rows, self.cols))
@@ -84,6 +93,11 @@ class LEDPanel:
         return f"unavailable: client started but not listening after {wait_s:.0f} s (see ~/LEDClient.log on {self.host})"
 
     def send_image(self, image: np.ndarray) -> bool:
+        """Show a ``(rows, cols, 3)`` RGB image (clipped to 0-255).
+
+        :returns: True if sent; False if not connected or the send failed (logged).
+        :raises ValueError: if the shape is wrong.
+        """
         if self.sock is None:
             return False
         img = np.asarray(image)
@@ -98,9 +112,14 @@ class LEDPanel:
             return False
 
     def fill(self, color: Sequence[int]) -> bool:
+        """Set every LED to one RGB ``color``; same result as :meth:`send_image`."""
         return self.send_image(np.broadcast_to(np.asarray(color, dtype=np.uint8), (self.rows, self.cols, 3)).copy())
 
     def test_pattern(self, name: str) -> bool:
+        """Ask the server to run a built-in pattern (``rgb_sweep`` or ``rainbow_sweep``; other names send code 0).
+
+        False if not connected; a socket error is not caught.
+        """
         if self.sock is None:
             return False
         code = {"rgb_sweep": 1, "rainbow_sweep": 2}.get(name, 0)
@@ -108,18 +127,23 @@ class LEDPanel:
         return True
 
     def close(self) -> None:
+        """Close the connection (the server then blanks the panel)."""
         if self.sock is not None:
             self.sock.close()
             self.sock = None
 
     # ---- vectorised pattern generators (legacy equivalents) ----
     def radial(self, center, ring_width: int, color1, color2) -> np.ndarray:
+        """Concentric rings around ``center`` (row, col), ``ring_width`` LEDs wide, alternating
+        ``color1`` / ``color2``; returns the image for :meth:`send_image`."""
         r, c = np.mgrid[0 : self.rows, 0 : self.cols]
         d = np.hypot(r - center[0], c - center[1]).astype(int)
         mask = (d // ring_width) % 2 == 0
         return np.where(mask[..., None], np.asarray(color1), np.asarray(color2)).astype(np.uint8)
 
     def stripes(self, width: int, color1, color2, orientation: str = "vertical") -> np.ndarray:
+        """Stripes ``width`` LEDs wide alternating ``color1`` / ``color2`` (vertical: across
+        columns, otherwise across rows); returns the image for :meth:`send_image`."""
         r, c = np.mgrid[0 : self.rows, 0 : self.cols]
         idx = c if orientation == "vertical" else r
         mask = (idx // width) % 2 == 0

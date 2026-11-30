@@ -51,6 +51,13 @@ def _ffmpeg_cmd(out_path: str, w: int, h: int, pix_fmt: str, fps: float, rcfg: d
 
 
 def run(ctx: ProcessContext, name: str) -> None:
+    """Record every frame of ring ``name`` to ``<session>/<name>.mp4`` via ffmpeg.
+
+    ffmpeg starts on the first frame. Each verified frame copy is piped to it and logged as a
+    ``video_<name>`` row; frames overwritten before or during the copy are counted in
+    ``lost``, never written. After ``ctx.stop`` the backlog is drained until the producer
+    closes its stream or is idle for ``DRAIN_IDLE_S``; ffmpeg then gets up to 120 s to finish.
+    """
     log = init_stage(ctx, f"recorder_{name}")
     import zmq
 
@@ -169,8 +176,10 @@ def run(ctx: ProcessContext, name: str) -> None:
 
 
 def main_camera(ctx: ProcessContext) -> None:
+    """Stage entry point: record the camera ring to ``camera.mp4``."""
     run(ctx, "camera")
 
 
 def main_stimulus(ctx: ProcessContext) -> None:
+    """Stage entry point: record the renderer's stimulus thumbnails to ``stimulus.mp4``."""
     run(ctx, "stimulus")

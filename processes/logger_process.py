@@ -19,6 +19,11 @@ NAME = "logger"
 
 
 def main(ctx: ProcessContext) -> None:
+    """Run the logger stage: write every streamed row to ``data.h5`` until ``ctx.logger_stop``.
+
+    Stops only after ``logger_stop`` is set and nothing has arrived for 0.5 s; the file
+    is closed in all cases. An exception sets ``ctx.stop`` and is re-raised.
+    """
     log = init_stage(ctx, NAME)
     import zmq
 

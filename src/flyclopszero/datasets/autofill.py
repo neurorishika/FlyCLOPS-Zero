@@ -43,6 +43,22 @@ def suggest_pre(
     lab_defaults: Optional[Dict[str, Any]] = None,
     date: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Prefilled ``pre`` fields for the next run (see the module docstring for the sources).
+
+    Reads every dataset's runs (``metadata.json``) to number the run and find today's last run on
+    this rig; writes nothing. Sex, fly counts, cohort and starvation come from the dataset's last
+    run (of ``exp_info["id"]`` if any); with no previous run the default is ``n_targets`` males,
+    no genotype or DOB, and starvation left empty. If temperature and humidity were taken from
+    today's last run on this rig, ``_env_from`` says which run. The result is not normalised
+    (``schema.normalise_pre``) or validated.
+
+    :param dataset: the dataset of the run, or ``None`` (dataset left empty).
+    :param exp_info: the experiment's ``id``, ``loop`` and ``assay``.
+    :param arena_mm: arena diameter in mm (rounded to 0.1).
+    :param n_targets: default number of flies.
+    :param lab_defaults: ``config.yaml: metadata.defaults``; the dataset's defaults override them.
+    :param date: ``YYYYMMDD``; default today.
+    """
     date = date or S.today()
     all_runs = root.all_runs()
     ds_runs = dataset.runs() if dataset is not None else []

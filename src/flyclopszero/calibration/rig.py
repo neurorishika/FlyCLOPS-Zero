@@ -20,14 +20,23 @@ import numpy as np
 
 
 class BaseRig:
+    """Interface the calibration engine drives: a projector plus a free-running camera.
+
+    Camera images are in camera px of the current sensor ROI (``camera_size``), projector
+    images in projector px (``projector_size``). Implemented by :class:`RealRig` and
+    :class:`SimulatedRig`.
+    """
+
     projector_size: Tuple[int, int]  # (w, h)
     camera_size: Tuple[int, int]  # (w, h)
     exposure_us: float
 
     def show(self, img: np.ndarray) -> None:  # (h, w, 3) uint8 RGB in projector pixels
+        """Put ``img`` (projector px, uint8 RGB) on the projector."""
         raise NotImplementedError
 
     def latest(self) -> Optional[np.ndarray]:
+        """Newest camera frame for live preview (no freshness guarantee; None before the first)."""
         raise NotImplementedError
 
     def capture(self, settle: float = 0.3, n: int = 1) -> np.ndarray:
@@ -35,16 +44,28 @@ class BaseRig:
         raise NotImplementedError
 
     def set_exposure(self, us: float) -> None:
+        """Set the camera exposure time in µs."""
         raise NotImplementedError
 
     def set_backlight(self, on: bool) -> bool:
+        """Switch the IR backlight; returns True if the state was set (False: no backlight)."""
         return False
 
     def close(self) -> None:
+        """Release the hardware (no-op by default)."""
         pass
 
 
 class RealRig(BaseRig):
+    """The physical rig: a Basler camera grabbed continuously in a background thread.
+
+    The camera is opened from ``cam_cfg`` (its ROI) at ``exposure_us`` with ``fps`` 0; the
+    last 64 frames are kept with their host arrival time so :meth:`capture` can pick frames
+    exposed after the last projector-image or exposure change. ``display`` is called with
+    each projector image; ``backlight`` is an optional switch with ``set(on) -> bool`` (the
+    IR backlight Kasa plug in ``scripts/calibrate.py``).
+    """
+
     def __init__(self, cam_cfg: dict, projector_size, display: Callable[[np.ndarray], None], backlight=None, exposure_us: float = 40000):
         from ..camera.basler import BaslerCamera
 
@@ -71,15 +92,23 @@ class RealRig(BaseRig):
 
     # ------------------------------------------------------------ ROI
     def sensor_size(self):
+        """Full sensor ``(width, height)`` in sensor px."""
         return self.cam.sensor_size()
 
     def roi(self):
+        """Current ROI ``(width, height, offset_x, offset_y)`` in sensor px."""
         return self.cam.roi()
 
     def roi_increments(self):
+        """Allowed ROI steps ``(offset_x_inc, offset_y_inc, width_inc, height_inc)``."""
         return self.cam.roi_increments()
 
     def set_roi(self, width, height, offset_x, offset_y):
+        """Change the camera sensor ROI (sensor px); drives the camera.
+
+        Pauses the grab thread (waits up to 3 s), restarts acquisition with the new ROI,
+        updates ``camera_size`` and discards buffered frames.
+        """
         self._pause.set()
         self._paused.wait(3.0)
         try:
@@ -116,6 +145,7 @@ class RealRig(BaseRig):
                 self._cv.notify_all()
 
     def show(self, img):
+        """Display ``img`` on the projector and mark an image change for :meth:`capture`."""
         self.current = img
         self._display(img)
         self._changed(self.exposure_us)
@@ -130,6 +160,7 @@ class RealRig(BaseRig):
             self._hold_us = max(float(old_us), float(self.exposure_us), in_flight)
 
     def latest(self):
+        """Newest grabbed frame (camera px, as grabbed), or None before the first."""
         with self._cv:
             return self._latest
 
@@ -154,6 +185,7 @@ class RealRig(BaseRig):
         return np.mean(np.stack(out).astype(np.float32), axis=0)
 
     def set_exposure(self, us):
+        """Set the camera exposure (µs) on the device; a change counts as a change for :meth:`capture`."""
         old = self.exposure_us
         self.exposure_us = float(us)
         self.cam.set_exposure(self.exposure_us)
@@ -161,6 +193,13 @@ class RealRig(BaseRig):
             self._changed(old)
 
     def set_backlight(self, on):
+        """Switch the IR backlight plug; drives hardware.
+
+        The last successful state is cached, so a repeated request skips the network
+        round trip. After a successful switch it sleeps 0.3 s to let the light settle.
+
+        :returns: False if there is no backlight or the switch failed, else True.
+        """
         if self.backlight is None:
             return False
         if getattr(self, "_bl", None) is bool(on):  # already in that state: skip the network round trip
@@ -172,6 +211,7 @@ class RealRig(BaseRig):
         return ok
 
     def close(self):
+        """Stop the grab thread and close the camera."""
         self._stop = True
         self._t.join(timeout=2)
         self.cam.close()
@@ -272,26 +312,32 @@ class SimulatedRig(BaseRig):
 
     # ------------------------------------------------------------ ROI API (mirrors RealRig)
     def sensor_size(self):
+        """Full simulated sensor ``(width, height)``: 2472×2064."""
         return self.SENSOR
 
     def roi(self):
+        """Current ROI ``(width, height, offset_x, offset_y)`` in sensor px."""
         return (*self.camera_size, *self.roi_offset)
 
     def roi_increments(self):
+        """ROI steps ``(offset_x_inc, offset_y_inc, width_inc, height_inc)`` = (4, 2, 4, 2)."""
         return (4, 2, 4, 2)
 
     def set_roi(self, width, height, offset_x, offset_y):
+        """Set the simulated ROI (sensor px); later images and :attr:`H_true` follow it."""
         self.camera_size = (int(width), int(height))
         self.roi_offset = (int(offset_x), int(offset_y))
         self._version = getattr(self, "_version", 0) + 1
 
     def set_backlight(self, on):
+        """Switch the simulated IR backlight (on: images show the IR scene); always returns True."""
         self.backlight = bool(on)
         self._version = getattr(self, "_version", 0) + 1
         return True
 
     # ------------------------------------------------------------ imaging
     def show(self, img):
+        """Project ``img`` (projector px; greyscale is expanded to RGB) and pass it to ``display`` if set."""
         self.current = img if img.ndim == 3 else np.repeat(img[..., None], 3, axis=2)
         self._version = getattr(self, "_version", 0) + 1
         if self.display is not None:
@@ -375,6 +421,11 @@ class SimulatedRig(BaseRig):
         return np.where(ld < lv[0], np.exp(y[0] + k0 * (ld - lv[0])), np.exp(np.interp(ld, lv, y)))
 
     def response(self, proj: np.ndarray) -> np.ndarray:
+        """Relative light per channel for drive ``proj`` (``(..., 3)`` in [0, 1]).
+
+        ``"power"``: ``proj ** gamma``; otherwise the measured real-projector shape
+        (:meth:`true_response`) looked up per 8-bit code.
+        """
         if self.response_model == "power":
             return proj**self.gamma
         lut_key = (self.response_model, np.asarray(self.gamma).tobytes())
@@ -386,6 +437,7 @@ class SimulatedRig(BaseRig):
         return np.stack([self._resp_lut[idx[..., c], c] for c in range(3)], -1)
 
     def latest(self):
+        """Noise-free uint8 image of the current state (preview), cached until the state changes."""
         key = (getattr(self, "_version", 0), self.exposure_us, self.glare_angle, self.cam_defocus, self.proj_defocus)
         if getattr(self, "_cache_key", None) != key:
             self._cache = self._render(noise=False).astype(np.uint8)
@@ -393,11 +445,17 @@ class SimulatedRig(BaseRig):
         return self._cache
 
     def capture(self, settle=0.0, n=1):
+        """Mean of ``n`` noisy renders (float32, integer grey levels per frame); ``settle`` is ignored."""
         return np.mean([self._render() for _ in range(n)], axis=0).astype(np.float32)
 
     def set_exposure(self, us):
+        """Set the simulated exposure (µs); image brightness scales with it."""
         self.exposure_us = float(us)
 
     def cam_of_projector_point(self, q):
+        """Ground truth: camera px (current ROI) where projector px ``q`` (``(N, 2)``) lands.
+
+        Applies the projector distortion, then the inverse of :attr:`H_true`.
+        """
         landed = self._distort(np.asarray(q, float))
         return cv2.perspectiveTransform(landed.reshape(-1, 1, 2), np.linalg.inv(self.H_true)).reshape(-1, 2)

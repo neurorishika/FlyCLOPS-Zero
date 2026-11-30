@@ -19,6 +19,13 @@ import numpy as np
 
 
 def williams_square(n: int) -> List[List[int]]:
+    """Williams square for ``n`` conditions: ``n`` orders (rows) of the indices ``0..n-1``.
+
+    Each index appears once in every position and each ordered pair is adjacent in
+    exactly one row.
+
+    :raises ValueError: if ``n`` is odd.
+    """
     if n % 2:
         raise ValueError("Williams square needs an even number of conditions")
     first = [0]
@@ -33,6 +40,13 @@ def williams_square(n: int) -> List[List[int]]:
 
 
 def candidate_orders(conditions: Sequence[str], scheme: str = "permutations") -> List[tuple]:
+    """Candidate orders of ``conditions``.
+
+    All permutations (``scheme="permutations"``) or the rows of a Williams square
+    (``"williams"``).
+
+    :raises ValueError: for an unknown ``scheme`` (or an odd count with ``"williams"``).
+    """
     if scheme == "williams":
         return [tuple(conditions[i] for i in row) for row in williams_square(len(conditions))]
     if scheme != "permutations":
@@ -41,6 +55,7 @@ def candidate_orders(conditions: Sequence[str], scheme: str = "permutations") ->
 
 
 def count_orders(orders: List[tuple], history: Iterable[Sequence[str]]) -> dict:
+    """Number of times each order in ``orders`` occurs in ``history`` (other orders are ignored)."""
     counts = {o: 0 for o in orders}
     for h in history:
         o = tuple(h)
@@ -50,6 +65,14 @@ def count_orders(orders: List[tuple], history: Iterable[Sequence[str]]) -> dict:
 
 
 def select_balanced_order(conditions: Sequence[str], history: Iterable[Sequence[str]], rng: np.random.Generator, scheme: str = "permutations") -> dict:
+    """Least-used candidate order of ``conditions`` in ``history``; ties are broken with ``rng``.
+
+    :returns: ``order`` (list of conditions), ``scheme``, ``n_candidates``, ``n_history``
+        (orders in the history), ``n_history_matching`` (those that are candidates),
+        ``min_count`` (uses of the chosen order) and ``pool_size`` (tied orders).
+        :meth:`~flyclopszero.experiments.base.ExperimentContext.balanced_order` stores it
+        as ``chosen_order`` and logs it as a ``segment_order`` event.
+    """
     orders = candidate_orders(conditions, scheme)
     history = [list(h) for h in history]
     counts = count_orders(orders, history)

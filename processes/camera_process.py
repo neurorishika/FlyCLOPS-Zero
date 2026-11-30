@@ -15,6 +15,14 @@ NAME = "camera"
 
 
 def main(ctx: ProcessContext) -> None:
+    """Run the camera stage: open the camera, wait for every other stage, then grab into the ring.
+
+    Each frame is written to ``ctx.rings["camera"]`` with its ``frame_id``, camera and host
+    timestamps; every BlockID gap becomes an ``upstream_gap`` event. Writes
+    ``logs/camera_info.json`` and (when the camera supports it) ``logs/camera_clock.json``
+    from clock syncs at start and end. Always closes the ring's stream on exit so readers
+    finish; an exception sets ``ctx.stop`` and is re-raised (the run fails).
+    """
     log = init_stage(ctx, NAME)
     import zmq
 

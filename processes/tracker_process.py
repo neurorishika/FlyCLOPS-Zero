@@ -44,6 +44,15 @@ def _check_arena(img, cal, log, stream, ctx) -> None:
 
 
 def main(ctx: ProcessContext) -> None:
+    """Run the tracker stage: newest camera frame -> fly estimates in px and arena mm.
+
+    Takes the latest ring frame (skipping is counted), publishes one estimates message per
+    frame on the ``estimates`` channel, logs ``tracking`` / ``tracker_frames`` rows and
+    ``track_reacquired`` / ``tracking_initialized`` events, and optionally a JPEG debug
+    image every ``debug_every`` frames. After ``arena_check_frames`` frames it compares the
+    arena edge with the calibration once (``arena_check`` event). Exits when ``ctx.stop``
+    is set or the camera closes its stream.
+    """
     log = init_stage(ctx, NAME)
     import zmq
 

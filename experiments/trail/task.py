@@ -74,6 +74,23 @@ def warm_up_lasso() -> None:
 
 @dataclass
 class LassoParams:
+    """Lasso (engagement path) parameters and gating for :func:`make_lasso`.
+
+    The path integrates, in polar coordinates about the arena centre, a damped spring in
+    ``r`` towards the ring radius ``r0`` (``r'' = -c_r r' - k_r (r - r0)``) and a relaxation
+    of the angular velocity towards ``+/-w`` (``theta'' = -c_theta (theta' - w)``, sign of the
+    fly's angular motion), starting from the fly's position and direction of motion. Euler
+    steps of ``dt`` run until ``|r - r0| < epsilon_mm`` (mm) or ``t_max``; ``dt``,
+    ``t_max`` and the gains are in the integration's own time unit, not real time. The path
+    is resampled to ``path_steps`` points.
+
+    Gating: ``min_speed_mm_s`` (raw ``Fly.speed``), ``max_angular_velocity`` (rad/s, on
+    ``|Fly.angular_velocity_smooth|``) and ``task_boundary_mm`` (the fly must be farther
+    than ``width/2 + task_boundary_mm`` from the ring). ``c_r=None`` means critical damping
+    ``2 sqrt(k_r)``. See the field comments for ``legacy_resample`` and
+    ``intersection_rule``.
+    """
+
     k_r: float = 1.0
     c_r: Optional[float] = None  # default critical damping 2*sqrt(k_r)
     w: float = 0.2
@@ -97,6 +114,9 @@ class LassoParams:
 
     @classmethod
     def from_config(cls, d: Optional[dict]) -> "LassoParams":
+        """Build from a config mapping (e.g. ``experiment.lasso_params``); unknown keys are
+        ignored, ``None`` gives the defaults.
+        """
         d = d or {}
         return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
@@ -151,6 +171,16 @@ def make_lasso(fly, radius: float, width: float, p: LassoParams, other_paths: Se
 # ============================================================================ trail task
 @dataclass
 class TrailFlyState:
+    """Per-fly state of :class:`TrailTask` (``TrailTask.states[fly.id]``).
+
+    ``in_task``: the fly is in the trail task. ``engaged``: it has an active lasso,
+    ``path`` ((path_steps, 2) mm, else None). ``time_since_last_encounter``: the task timer
+    (s, see :meth:`TrailTask.step`). ``distance_from_trail``: mm to the nearest ring (inf
+    without a valid position). ``on_stimulus``: the fly is on the lit stimulus (from
+    geometry). ``shown_color``: RGB under the fly, set by :meth:`TrailTask.draw`.
+    ``n_engagements``, ``n_task_entries``: counters.
+    """
+
     in_task: bool = False
     engaged: bool = False
     path: Optional[np.ndarray] = None
@@ -224,19 +254,24 @@ class TrailTask:
 
     # -------------------------------------------------------------- params
     def set_radii(self, radii: Sequence[float]) -> None:
+        """Replace the ring radii (mm), e.g. every update from :meth:`ExpandingRings.radii`."""
         self.radii = [float(r) for r in radii]
 
     def set_width(self, width: float) -> None:
+        """Set the ring and lasso width (mm); a fly is on the trail within ``width / 2``."""
         self.width = float(width)
 
     def set_colors(self, trail_color, background_color) -> None:
+        """Set the trail and background colours (RGB drive levels 0-1)."""
         self.trail_color, self.bg_color = tuple(trail_color), tuple(background_color)
 
     def reset(self) -> None:
+        """Forget all per-fly state (task flags, lassos, timers, counters)."""
         self.states.clear()
 
     # -------------------------------------------------------------- geometry
     def ring_distance(self, p) -> float:
+        """Distance (mm) from point ``p`` to the nearest ring; inf if there is no ring or ``p`` is not finite."""
         if not self.radii or not np.all(np.isfinite(p)):
             return np.inf
         r = float(np.hypot(p[0], p[1]))
@@ -379,6 +414,12 @@ class TrailTask:
 
     # -------------------------------------------------------------- drawing
     def draw(self, scene: Scene, flies) -> Scene:
+        """Add the task's stimulus to ``scene`` and set each fly's ``shown_color``; call after :meth:`step`.
+
+        ``"visible"``: every ring and every active lasso in the trail colour. ``"surround"``: a
+        disk of ``surround_radius`` around each valid fly, in the trail colour while it is
+        ``on_stimulus``, else the background colour. The background itself is not drawn.
+        """
         if self.mode == "visible":
             for R in self.radii:
                 scene.ring((0.0, 0.0), R, self.width, self.trail_color)
@@ -399,6 +440,11 @@ class TrailTask:
         return scene
 
     def record(self, fly, path_steps: Optional[int] = None) -> dict:
+        """Per-fly log fields (for ``fly_record``): ``in_task``, ``engaged``, ``on_stimulus``,
+        ``distance_from_trail`` (mm), ``time_since_last_encounter`` (s), the colour under the
+        fly (``red/green/blue_at_position``) and ``engagement_path`` ((n, 2) mm, NaN without a
+        lasso; ``n = path_steps``).
+        """
         st = self.states.get(fly.id, TrailFlyState())
         n = path_steps or self.lp.path_steps
         path = st.path if st.path is not None else np.full((n, 2), np.nan)
@@ -434,6 +480,9 @@ class ExpandingRings:
         self._births: List[float] = []
 
     def radii(self, t: float) -> List[float]:
+        """Ring radii (mm) at time ``t`` (s). With ``spawn_fraction`` this also advances the
+        ring births, so call it once per update with increasing ``t``.
+        """
         if self.spawn_fraction is None:
             cyc = self.expansion_s + self.hold_s
             ct = t % cyc if cyc > 0 else 0.0

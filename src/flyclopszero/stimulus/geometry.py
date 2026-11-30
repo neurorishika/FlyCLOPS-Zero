@@ -18,6 +18,7 @@ def ring_distance(p, radius: float, center=(0.0, 0.0)) -> float:
 
 
 def on_ring(p, radius: float, width: float, center=(0.0, 0.0)) -> bool:
+    """True if ``p`` is strictly within ``width / 2`` (mm) of the circle of ``radius`` about ``center``."""
     return ring_distance(p, radius, center) < width / 2
 
 
@@ -28,6 +29,9 @@ def on_strip(p, width: float, axis: str = "vertical", offset: float = 0.0) -> bo
 
 
 def strip_distance(p, axis: str = "vertical", offset: float = 0.0) -> float:
+    """Distance (mm) from ``p`` to the strip centreline: ``|x - offset|`` for
+    ``axis="vertical"``, else ``|y - offset|``.
+    """
     return float(abs(p[0] - offset) if axis == "vertical" else abs(p[1] - offset))
 
 
@@ -49,6 +53,9 @@ def point_to_polyline_distance(p, pts) -> float:
 
 
 def segments_intersect(p1, p2, q1, q2) -> bool:
+    """True if segment ``p1``-``p2`` crosses segment ``q1``-``q2`` (orientation test; collinear
+    segments count as not crossing).
+    """
     def orient(a, b, c):
         return np.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
 
@@ -84,10 +91,12 @@ def bboxes_overlap(path_a, path_b) -> bool:
 
 
 def cartesian_to_polar(p) -> np.ndarray:
+    """``[r, theta]`` of point ``p`` (``theta = atan2(y, x)``, rad)."""
     return np.array([np.hypot(p[0], p[1]), np.arctan2(p[1], p[0])])
 
 
 def polar_to_cartesian(rt) -> np.ndarray:
+    """``[x, y]`` of the polar point ``rt = (r, theta)``."""
     return np.array([rt[0] * np.cos(rt[1]), rt[0] * np.sin(rt[1])])
 
 
@@ -105,4 +114,5 @@ def resample_path(pts: Sequence, n: int) -> np.ndarray:
 
 
 def wrap_pi(a):
+    """Wrap angle(s) in rad to ``[-pi, pi)``, elementwise."""
     return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi

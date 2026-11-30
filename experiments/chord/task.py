@@ -15,6 +15,15 @@ from flyclopszero.stimulus.scene import Scene
 # ============================================================================ chord
 @dataclass
 class ChordParams:
+    """Parameters of :class:`ChordTask`.
+
+    ``half_length``: the line runs from ``-half_length`` to ``+half_length`` (mm) through the
+    centre. ``width``: its stroke (mm). ``max_engagement_angle``: rad between the direction
+    of motion and the direction to the centre. Gating: ``min_speed_mm_s`` (raw
+    ``Fly.speed``) and ``max_angular_velocity`` (rad/s, ``|Fly.angular_velocity_smooth|``).
+    ``timeout_s``: how long a line stays. ``path_steps``: points of the logged path.
+    """
+
     half_length: float = 50.0  # mm, legacy "imaginary engagement circle" radius
     width: float = 100 * LEGACY_MM_PER_PX  # legacy: 100 px line
     max_engagement_angle: float = np.deg2rad(15)
@@ -36,6 +45,13 @@ class ChordTask:
         self._last_t: Optional[float] = None
 
     def step(self, t: float, flies) -> None:
+        """Advance the task to time ``t`` (s).
+
+        A fly whose direction of motion (``Fly.direction``) points to the centre within
+        ``max_engagement_angle`` and that passes the speed and turn gates gets a line through
+        the centre parallel to that direction; the line is removed ``timeout_s`` after it
+        appeared.
+        """
         dt = 0.0 if self._last_t is None else t - self._last_t
         self._last_t = t
         p = self.p
@@ -69,12 +85,17 @@ class ChordTask:
                     st["timer"] = 0.0
 
     def draw(self, scene: Scene) -> Scene:
+        """Add every active line to ``scene``; returns ``scene``."""
         for st in self.states.values():
             if st["engaged"] and st["path"] is not None:
                 scene.polyline(st["path"], self.p.width, self.color)
         return scene
 
     def record(self, fly) -> dict:
+        """Per-fly log fields: ``in_task``, ``engaged``, ``angle_to_center`` (rad),
+        ``distance_from_center`` (mm) and ``engagement_path`` ((path_steps, 2) mm, NaN
+        without a line).
+        """
         st = self.states.get(fly.id, {})
         path = st.get("path")
         return {

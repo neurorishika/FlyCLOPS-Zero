@@ -56,6 +56,13 @@ class BlockIdUnwrapper:
 
 
 class BaslerCamera(AbstractCamera):
+    """A Basler camera through pypylon, configured from the ``camera:`` config section.
+
+    Exposure, gain, pixel format, ROI (``width``/``height``/``offset_x``/``offset_y``), optional
+    frame-rate cap and driver buffers are set in :meth:`open`. ``frame_id`` is the unwrapped
+    BlockID; ``dropped`` counts BlockID gaps (frames lost upstream).
+    """
+
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.shape = (int(cfg.get("height", 2048)), int(cfg.get("width", 2048)))
@@ -69,6 +76,11 @@ class BaslerCamera(AbstractCamera):
         self.dropped = 0
 
     def open(self) -> None:
+        """Open the camera (by ``serial``, else ``index``), apply the config and start grabbing.
+
+        ``fps`` becomes the device's resulting frame rate. Raises RuntimeError if no camera
+        (or not the requested serial) is found.
+        """
         tlf = pylon.TlFactory.GetInstance()
         devices = tlf.EnumerateDevices()
         if not devices:
@@ -124,6 +136,12 @@ class BaslerCamera(AbstractCamera):
         c.StartGrabbing(pylon.GrabStrategy_OneByOne)
 
     def grab(self, timeout_s: float = 1.0) -> Optional[Grab]:
+        """Release the previous buffer and wait for the next frame (``None`` on timeout or failed grab).
+
+        The frame is a zero-copy view of the driver buffer, valid until :meth:`release` or the
+        next grab. ``t_cam_ns`` is the device timestamp in ns. Raises RuntimeError if the
+        camera fails (e.g. unplugged).
+        """
         assert self.cam is not None
         self.release()
         try:
@@ -189,6 +207,7 @@ class BaslerCamera(AbstractCamera):
         return out
 
     def set_exposure(self, us: float) -> None:
+        """Set the exposure time in microseconds (takes effect while grabbing)."""
         assert self.cam is not None
         self.cam.ExposureTime.SetValue(float(us))
 
@@ -204,11 +223,15 @@ class BaslerCamera(AbstractCamera):
         return int(c.OffsetX.GetInc()), int(c.OffsetY.GetInc()), int(c.Width.GetInc()), int(c.Height.GetInc())
 
     def roi(self):
+        """Current ROI as ``(width, height, offset_x, offset_y)`` in sensor px."""
         c = self.cam
         return int(c.Width.GetValue()), int(c.Height.GetValue()), int(c.OffsetX.GetValue()), int(c.OffsetY.GetValue())
 
     def set_roi(self, width: int, height: int, offset_x: int, offset_y: int) -> None:
-        """Change the sensor ROI (stops and restarts acquisition)."""
+        """Change the sensor ROI (px); stops and restarts acquisition if it was grabbing.
+
+        Also updates ``shape`` and the ROI keys of ``cfg``.
+        """
         assert self.cam is not None
         c = self.cam
         self.release()
@@ -228,6 +251,7 @@ class BaslerCamera(AbstractCamera):
             c.StartGrabbing(pylon.GrabStrategy_OneByOne)
 
     def release(self) -> None:
+        """Return the last grabbed buffer to the driver; the frame view is invalid afterwards."""
         if self._zc is not None:
             self._zc.__exit__(None, None, None)
             self._zc = None
@@ -236,6 +260,7 @@ class BaslerCamera(AbstractCamera):
             self._result = None
 
     def close(self) -> None:
+        """Stop grabbing and close the device; logs the BlockID drop count."""
         self.release()
         if self.cam is not None:
             if self.cam.IsGrabbing():
@@ -246,6 +271,7 @@ class BaslerCamera(AbstractCamera):
         self.cam = None
 
     def info(self) -> dict:
+        """Base info plus model, serial, configured exposure/gain, ROI offset and ``camera_dropped``."""
         d = super().info()
         d.update(
             model=getattr(self, "model", None),

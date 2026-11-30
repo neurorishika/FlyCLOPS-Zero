@@ -51,6 +51,10 @@ EXPERIMENT_FRAMEWORK_KEYS = (
 
 
 def schema() -> Dict[str, Any]:
+    """The full config schema: a nested dict of section -> key -> ``LEAF`` / ``OPEN`` / sub-dict.
+
+    Built on each call (the tracker keys come from :class:`TrackerParams`).
+    """
     return {
         "data_dir": LEAF,
         "unassigned_keep_days": LEAF,
@@ -85,6 +89,8 @@ def schema() -> Dict[str, Any]:
 
 
 class ConfigError(ValueError):
+    """An unknown or disallowed config key (the message lists each one, with the nearest valid name)."""
+
     pass
 
 

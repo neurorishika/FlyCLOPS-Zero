@@ -16,6 +16,12 @@ from .base import AbstractCamera, Grab
 
 
 class SyntheticCamera(AbstractCamera):
+    """Renders ``n_flies`` dark ellipses random-walking in a bright circular arena (px units).
+
+    Seeded by ``seed``; paced at ``fps`` when ``realtime``. After each grab, ``truth`` holds
+    the true fly centres (N x 2, px). ``t_cam_ns`` is the host monotonic clock.
+    """
+
     def __init__(self, cfg: dict):
         h, w = int(cfg.get("height", 2048)), int(cfg.get("width", 2048))
         self.shape = (h, w)
@@ -32,6 +38,7 @@ class SyntheticCamera(AbstractCamera):
         self._bg = None
 
     def open(self) -> None:
+        """Draw the background, place the flies at random and precompute the noise frames."""
         h, w = self.shape
         yy, xx = np.mgrid[0:h, 0:w]
         inside = (xx - self.center[0]) ** 2 + (yy - self.center[1]) ** 2 < self.radius**2
@@ -54,6 +61,7 @@ class SyntheticCamera(AbstractCamera):
         self.pos = new
 
     def grab(self, timeout_s: float = 1.0) -> Optional[Grab]:
+        """Advance the flies by one frame period and render the frame; never times out."""
         dt = 1.0 / self.fps
         if self._i:
             self._step(dt)
@@ -74,4 +82,5 @@ class SyntheticCamera(AbstractCamera):
         return g
 
     def close(self) -> None:
+        """Nothing to release."""
         pass

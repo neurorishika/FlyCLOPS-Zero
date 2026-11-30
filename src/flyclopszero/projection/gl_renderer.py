@@ -146,6 +146,26 @@ def configure_nvidia_env(sync_display: Optional[str] = None) -> None:
 
 
 class GLRenderer:
+    """Draws scenes through the calibration onto the projector (passes: module docstring).
+
+    The renderer stage calls :meth:`set_vertices` when a new scene arrives, then
+    :meth:`render_canvas` and :meth:`render_projector` every display frame before the
+    swap; :meth:`read_thumbnail` feeds ``stimulus.mp4``.
+
+    :param ctx: moderngl context (window, or standalone for headless runs and tests).
+    :param cal: calibration: px/mm, arena centre, ``proj_to_cam`` map, mask circle and
+        flat-field.
+    :param canvas_scale: resolution of the camera-space canvas relative to the camera image.
+    :param msaa: canvas multisampling (capped at the GPU maximum; 0 = off).
+    :param thumb_size: thumbnail (w, h), or None for no thumbnail.
+    :param mask_arena: show ``outside_color`` outside the coating circle
+        (``Calibration.mask_*``), enlarged by ``mask_margin_mm``.
+    :param gain: per-channel factor on the canvas colour, before the flat-field.
+    :param outside_color: projector colour outside the mask and the calibrated map.
+    :param flatfield: apply the calibration's flat-field, if it has one.
+    :param dither: ordered 4x4 dither to 8 bits (response-table flat-field only).
+    """
+
     def __init__(
         self,
         ctx: moderngl.Context,
@@ -236,10 +256,14 @@ class GLRenderer:
         self.clear_color = (0.0, 0.0, 0.0)
 
     def set_gain(self, gain) -> None:
+        """Set the per-channel output gain (three factors, applied before the flat-field)."""
         self.warp_prog["gain"].value = tuple(float(g) for g in gain)
 
     # ------------------------------------------------------------ scene
     def set_vertices(self, verts: np.ndarray) -> None:
+        """Upload a (n, 6) float32 scene vertex array (:meth:`Scene.vertices`); it is drawn by
+        every following :meth:`render_canvas` until replaced.
+        """
         verts = np.ascontiguousarray(verts, dtype=np.float32)
         self.n_vertices = len(verts)
         if self.n_vertices == 0:
@@ -256,6 +280,9 @@ class GLRenderer:
         self.vbo.write(verts.tobytes())
 
     def render_canvas(self) -> None:
+        """Pass 1: clear the camera-space canvas to ``clear_color``, draw the current vertices
+        (alpha-blended, multisampled) and resolve them into the canvas texture.
+        """
         self.ms_fbo.use()
         self.ctx.viewport = (0, 0) + self.canvas_size
         self.ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
@@ -268,6 +295,9 @@ class GLRenderer:
         self.ctx.disable(moderngl.BLEND)
 
     def render_projector(self, target: Optional[moderngl.Framebuffer] = None) -> None:
+        """Pass 2: warp the canvas onto ``target`` (default: the window) through
+        ``proj_to_cam``, with mask, gain, flat-field and dither. The caller swaps buffers.
+        """
         fbo = target or self.ctx.screen
         fbo.use()
         self.ctx.viewport = (0, 0) + self.proj_size
@@ -299,6 +329,9 @@ class GLRenderer:
 
 
 def offscreen_projector(ctx: moderngl.Context, size: Tuple[int, int]) -> moderngl.Framebuffer:
+    """Offscreen RGB framebuffer of ``size`` (w, h), a :meth:`GLRenderer.render_projector`
+    target for headless runs and tests.
+    """
     return ctx.framebuffer(color_attachments=[ctx.texture(size, 3)])
 
 

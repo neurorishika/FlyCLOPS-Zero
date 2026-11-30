@@ -81,6 +81,7 @@ def infer_dtype_rows(rows: List[Dict[str, Any]]) -> np.dtype:
 
 
 def infer_dtype(row: Dict[str, Any]) -> np.dtype:
+    """Structured dtype for a single row (:func:`infer_dtype_rows` with one row)."""
     return infer_dtype_rows([row])
 
 
@@ -151,6 +152,12 @@ def _jsonable(v: Any):
 
 
 class Table:
+    """One append-only table (1-D structured dataset) in a :class:`TableFile`.
+
+    Rows are buffered and written in blocks of ``block``; the dataset and its dtype are
+    created on the first write (see the module docstring for typing and rejects).
+    """
+
     def __init__(self, tf: "TableFile", name: str, block: int):
         self.tf = tf
         self.name = name
@@ -164,6 +171,7 @@ class Table:
         self._typed: set = set()
 
     def append(self, row: Dict[str, Any]) -> None:
+        """Buffer one row (dict of field -> value); writes once ``block`` rows are buffered."""
         if self.ds is None:  # incremental bookkeeping for the untyped-field wait (no rescans)
             if not self.t_first:
                 self.t_first = time.monotonic()
@@ -174,6 +182,12 @@ class Table:
             self.write()
 
     def write(self, force: bool = False) -> None:
+        """Write the buffered rows to the dataset, creating it on the first call.
+
+        While a field has only been seen as ``None``, creation waits up to ``UNTYPED_WAIT_S``
+        unless ``force``. Values that do not fit their column are written as fill values and
+        passed to :meth:`TableFile.reject`.
+        """
         if not self.rows:
             return
         if self.ds is None:
@@ -216,6 +230,12 @@ class Table:
 
 
 class TableFile:
+    """An HDF5 file (``data.h5``) of append-only tables, written by the logger stage.
+
+    Opened for writing (truncates ``path``) in the v108 format; ``compression="gzip"`` uses
+    level 1 with shuffle. Tables are created on first :meth:`append`.
+    """
+
     def __init__(self, path: str, block: int = 512, flush_interval: float = 1.0, compression: Optional[str] = "gzip"):
         self.f = h5py.File(path, "w", libver=("earliest", "v108"))
         self.block = block
@@ -231,13 +251,18 @@ class TableFile:
         self._last_flush = time.monotonic()
 
     def append(self, table: str, row: Dict[str, Any]) -> None:
+        """Append ``row`` to ``table`` (created on first use); buffered, see :meth:`maybe_flush`."""
         t = self.tables.get(table)
         if t is None:
             t = self.tables[table] = Table(self, table, self.block)
         t.append(row)
 
     def reject(self, table: str, row: Dict[str, Any], bad: Dict[str, Tuple[Any, str]]) -> None:
-        """Keep the values that did not fit (plus the row's key fields) as JSON. Never raises."""
+        """Keep the values that did not fit (plus the row's key fields) as JSON. Never raises.
+
+        :param bad: field -> (original value, reason). Queued for the ``_rejected`` table and
+            counted in ``rejected[table]``; the first 5 per table are also logged.
+        """
         n = self.rejected.get(table, 0)
         why = "; ".join(f"{k}: {msg}" for k, (_, msg) in bad.items())
         if n < 5:
@@ -266,6 +291,10 @@ class TableFile:
         self._rej_rows = []
 
     def set_attrs(self, attrs: Dict[str, Any], group: Optional[str] = None) -> None:
+        """Set HDF5 attributes on the file root (or on ``group``, created if needed).
+
+        Dicts, lists and tuples are stored as JSON strings and ``None`` as ``"None"``.
+        """
         target = self.f if group is None else self.f.require_group(group)
         for k, v in attrs.items():
             if isinstance(v, (dict, list, tuple)):
@@ -275,6 +304,10 @@ class TableFile:
             target.attrs[k] = v
 
     def maybe_flush(self, force: bool = False) -> None:
+        """Write all tables and rejects and flush the file if ``flush_interval`` s have passed.
+
+        ``force`` flushes now and creates tables still waiting for a typed value.
+        """
         if force or time.monotonic() - self._last_flush > self.flush_interval:
             for t in self.tables.values():
                 t.write(force=force)
@@ -283,6 +316,7 @@ class TableFile:
             self._last_flush = time.monotonic()
 
     def close(self) -> None:
+        """Flush everything, record ``rows_rejected`` (if any) as a file attribute, and close."""
         try:
             self.maybe_flush(force=True)
         finally:

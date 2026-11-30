@@ -51,6 +51,10 @@ def detail_marker_polar(detail: int) -> List[Tuple[float, float]]:
 
 
 def detail_markers(center, radius: float, detail: int) -> np.ndarray:
+    """Marker positions ``(N, 2)`` of :func:`detail_marker_polar` on the circle ``center``/``radius``.
+
+    Same units as ``center`` (projector px for the drawn markers); angle 0 along +x.
+    """
     return np.array([(center[0] + r * radius * np.cos(a), center[1] + r * radius * np.sin(a)) for r, a in detail_marker_polar(detail)])
 
 
@@ -113,6 +117,13 @@ def _closest_t(params, p) -> float:
 
 
 def subdivide_on_ellipse(points, params, subdivisions: int = 10) -> np.ndarray:
+    """Points on the ellipse ``params`` (from :func:`fit_ellipse`) through ``points``, closed loop.
+
+    Each point is projected onto the ellipse (closest parameter ``t``); between consecutive
+    points (and from the last back to the first) ``subdivisions`` points are inserted at equal
+    steps of ``t``. Returns ``len(points) * (subdivisions + 1)`` points, the originals' projections
+    included.
+    """
     ts = np.array([_closest_t(params, np.asarray(p, float)) for p in points])
     ts = np.unwrap(np.concatenate([ts, [ts[0] + 2 * np.pi]]))
     out = []
@@ -151,6 +162,11 @@ def chessboard_image(proj_size, center, radius: float, n_squares: int = 20, bord
 
 
 def find_chessboard(gray: np.ndarray, n_squares: int):
+    """Inner corners ``((n_squares-1)**2, 2)`` of a chessboard in a uint8 image, or None.
+
+    ``cv2.findChessboardCorners`` then ``cornerSubPix`` (11×11 window). The corner order may be
+    rotated/flipped relative to another detection; see :func:`align_corner_order`.
+    """
     ok, corners = cv2.findChessboardCorners(gray, (n_squares - 1, n_squares - 1), None)
     if not ok:
         return None
@@ -184,6 +200,10 @@ def preprocess(img: np.ndarray, clip: float = 2.0, tile: int = 8) -> np.ndarray:
 
 
 def detect_apriltag(gray: np.ndarray):
+    """Corners ``(4, 2)`` of the single AprilTag in ``gray`` (``apriltag`` package), or None.
+
+    Returns None unless exactly one tag is detected.
+    """
     import apriltag
 
     dets = apriltag.Detector().detect(gray)
@@ -194,6 +214,12 @@ def detect_apriltag(gray: np.ndarray):
 
 # --------------------------------------------------------------------------- homographies & maps
 def homography(src, dst, ransac: bool = False):
+    """Homography ``src -> dst`` and its RMS reprojection error over all points (same units as ``dst``).
+
+    Least squares by default (legacy); ``ransac`` uses RANSAC with a 2 px threshold.
+
+    :returns: ``(H, rms)``.
+    """
     H, mask = cv2.findHomography(np.asarray(src, np.float64), np.asarray(dst, np.float64), cv2.RANSAC if ransac else 0, 2.0)
     pred = cv2.perspectiveTransform(np.asarray(src, np.float64).reshape(-1, 1, 2), H).reshape(-1, 2)
     rms = float(np.sqrt(np.mean(np.sum((pred - np.asarray(dst)) ** 2, axis=1))))
@@ -201,6 +227,7 @@ def homography(src, dst, ransac: bool = False):
 
 
 def apply_h(H, pts) -> np.ndarray:
+    """Apply homography ``H`` to points ``(N, 2)``; returns ``(N, 2)`` float64."""
     return cv2.perspectiveTransform(np.asarray(pts, np.float64).reshape(-1, 1, 2), H).reshape(-1, 2)
 
 
@@ -238,6 +265,10 @@ def build_proj_to_cam(
 
 
 def warp_to_projector(cam_img: np.ndarray, proj_to_cam: np.ndarray) -> np.ndarray:
+    """Resample a camera-px image into projector px through the backward map ``proj_to_cam``.
+
+    Bilinear; invalid (-1) and out-of-image samples become 0. Computes only (no display).
+    """
     return cv2.remap(cam_img, proj_to_cam[..., 0], proj_to_cam[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
 

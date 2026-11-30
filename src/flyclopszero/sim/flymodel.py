@@ -55,29 +55,42 @@ def _quantile_fn(q: Sequence[float]):
 
 @dataclass
 class FlyModel:
+    """A baked fly-behaviour model: the parameter dict as stored in its JSON file.
+
+    Keys used by :class:`FlySim`: bout-duration, speed, angular-velocity and radial-position
+    quantiles (``walk_bout_q``, ``stop_bout_q``, ``speed_q``, ``omega_q``, ``radius_frac_q``),
+    OU correlation times (``speed_tau_s``, ``omega_tau_s``), ``walk_fraction``, optional
+    ``walk_bout_scale``, and ``social`` (``bin_edges_mm``, ``heading_gain``, ``stop_hazard``).
+    ``name`` and ``source`` are descriptive.
+    """
     params: Dict[str, Any]
 
     # ------------------------------------------------------------------ io
     @classmethod
     def load(cls, path: str) -> "FlyModel":
+        """Read a model from its JSON file."""
         with open(path) as f:
             return cls(json.load(f))
 
     def save(self, path: str) -> None:
+        """Write :attr:`params` to ``path`` as JSON."""
         with open(path, "w") as f:
             json.dump(self.params, f, indent=1)
 
     @property
     def name(self) -> str:
+        """The model's ``name`` (default ``"fly model"``)."""
         return self.params.get("name", "fly model")
 
     def describe(self) -> str:
+        """One line: name, source sessions and fly-hours, walking fraction and median walking speed (mm/s)."""
         p = self.params
         src = p.get("source", {})
         return (f"{self.name}: {src.get('n_sessions', '?')} sessions, {src.get('fly_hours', 0):.1f} fly-hours; "
                 f"walking {100 * p['walk_fraction']:.0f} % of the time, median speed {np.median(p['speed_q']):.1f} mm/s")
 
     def social_bins(self) -> np.ndarray:
+        """Edges (mm) of the neighbour-distance bins of the social terms."""
         return np.asarray(self.params["social"]["bin_edges_mm"], float)
 
 
@@ -136,6 +149,13 @@ class FlySim:
         self.nn_bearing = np.arctan2(v[:, 1], v[:, 0])
 
     def step(self, dt: float) -> None:
+        """Advance all flies by ``dt`` seconds and update :attr:`flies`.
+
+        Order: nearest neighbours, bout switches (durations plus the social stop hazard), the OU
+        processes mapped to speed and angular velocity (plus the social heading bias), the move, and
+        wall following at ``R - wall_margin``. ``speed_smooth`` and ``angular_velocity_smooth`` are
+        exponentially smoothed (0.15 s), like the tracker's.
+        """
         n, rng = self.n, self.rng
         self._neighbours()
         k = np.clip(np.searchsorted(self.edges, self.nn_dist, side="right") - 1, 0, len(self.gain) - 1)
@@ -223,6 +243,9 @@ def measure(sim_or_tracks, edges: np.ndarray) -> Dict[str, np.ndarray]:
 
 
 def simulate_frames(model: FlyModel, n: int, R: float, duration_s: float, dt: float = 0.05, seed: int = 0) -> List[tuple]:
+    """Simulate ``n`` flies for ``duration_s`` seconds and return the frames ``(pos[n, 2] mm,
+    heading[n] rad, walking[n] bool)``, one per ``dt``, in the format :func:`measure` takes.
+    """
     sim = FlySim(model, n, R, seed=seed)
     out = []
     for _ in range(int(duration_s / dt)):

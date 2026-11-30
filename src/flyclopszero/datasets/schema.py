@@ -64,14 +64,17 @@ REJECTION_CATEGORIES = [
 
 
 def today() -> str:
+    """Today's local date as ``YYYYMMDD``."""
     return _dt.date.today().strftime("%Y%m%d")
 
 
 def now_time() -> str:
+    """The current local time as ``HH:MM:SS``."""
     return _dt.datetime.now().strftime("%H:%M:%S")
 
 
 def parse_date(s: str) -> Optional[_dt.date]:
+    """Parse a ``YYYYMMDD`` date; ``None`` if ``s`` is empty or not a valid date."""
     try:
         return _dt.datetime.strptime(str(s), "%Y%m%d").date()
     except (TypeError, ValueError):
@@ -79,6 +82,7 @@ def parse_date(s: str) -> Optional[_dt.date]:
 
 
 def age_days(dob: str, on: str) -> Optional[int]:
+    """Age in whole days on date ``on`` of flies born on ``dob`` (both ``YYYYMMDD``); ``None`` if either is invalid."""
     a, b = parse_date(dob), parse_date(on)
     return (b - a).days if a and b else None
 
@@ -97,6 +101,10 @@ def run_tag(pre: Dict[str, Any]) -> str:
 
 
 def sexes_present(pre: Dict[str, Any]) -> list:
+    """The sexes in the run: ``["male"]``, ``["female"]`` or ``["male", "female"]`` (``pre["sex"] == "mixed"``).
+
+    :raises KeyError: if ``pre["sex"]`` is missing or not one of ``SEXES``.
+    """
     return {"male": ["male"], "female": ["female"], "mixed": ["male", "female"]}[pre["sex"]]
 
 
@@ -218,6 +226,14 @@ def cohort_of(pre: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def cohort_label(c: Dict[str, Any], on: Optional[str] = None) -> str:
+    """One-line description of a cohort (fly batch) for the form, e.g. ``OrcoCsChr [ATR], DOB 20261120 (10 d)``.
+
+    Strain and a manipulation other than ``none`` go in brackets. Mixed runs whose females differ
+    show ``M ... / F ...``; otherwise only one sex is described.
+
+    :param c: a cohort dict (:func:`cohort_of`).
+    :param on: date (``YYYYMMDD``) for the age; default today.
+    """
     def one(sx):
         g = c.get(f"genotype_{sx}") or "?"
         d = c.get(f"dob_{sx}") or ""

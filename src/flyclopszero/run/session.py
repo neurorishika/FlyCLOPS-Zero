@@ -135,6 +135,9 @@ def setup_hardware(cfg: dict, session: dict, say: Callable[[str], None] = print)
 
 
 def teardown_hardware(hw: dict, say: Callable[[str], None] = print) -> None:
+    """Undo :func:`setup_hardware`: close the LED panel connection and switch the IR backlight off
+    (only if ``hardware.ir_backlight.off_at_end``). Errors are reported through ``say``, never raised.
+    """
     if hw.get("led") is not None:
         try:
             hw["led"].close()
@@ -150,6 +153,12 @@ def teardown_hardware(hw: dict, say: Callable[[str], None] = print) -> None:
 
 
 def build_stages(cfg: dict) -> Dict[str, Callable]:
+    """The stage entry points to spawn, by name: logger, camera, tracker, experiment, renderer, then
+    ``recorder_camera`` / ``recorder_stimulus`` unless disabled in ``recording``.
+
+    Imports the ``processes`` package from the repo root (added to ``sys.path`` if needed). The
+    dict order is the start order (logger first).
+    """
     if REPO_ROOT not in sys.path:
         sys.path.insert(0, REPO_ROOT)
     from processes import camera_process, experiment_process, logger_process, recorder_process, renderer_process, tracker_process
@@ -263,6 +272,9 @@ def prepare_run(exp_id: str, overrides: Dict[str, Any], root: DataRoot, pre: Opt
 
 
 def manifest_hash(manifest: dict) -> str:
+    """``code_hash`` of a run: the first 12 hex digits of the SHA-256 of the experiment snapshot's
+    per-file hashes (``manifest["files"]`` from ``registry.snapshot``).
+    """
     import hashlib
 
     h = hashlib.sha256(json.dumps(manifest["files"], sort_keys=True).encode()).hexdigest()
@@ -270,6 +282,16 @@ def manifest_hash(manifest: dict) -> str:
 
 
 class RunSession:
+    """One prepared run (made by :func:`prepare_run`): starts, supervises and shuts down the stages.
+
+    ``status`` goes ``prepared`` -> ``running`` (:meth:`start`) -> ``stopping`` (:meth:`poll` saw
+    stop set) -> ``finished`` (:meth:`finish`, or a failed hardware setup in :meth:`start`).
+    ``exit_code`` is 1 as soon as a stage fails, and ``failure`` describes the first failure.
+    After :meth:`finish`, ``summary`` holds ``summary.json``'s content, ``run_record`` the
+    ``metadata.json: run`` entry and ``order`` the segment order chosen by the experiment.
+
+    ``ds`` and ``pre`` are ``None`` for test runs (``_unassigned``): no ``metadata.json`` is written.
+    """
     def __init__(self, cfg, exp_id, session_dir, cal, ds: Optional[Dataset], pre, say):
         self.cfg, self.exp_id, self.session_dir, self.cal, self.ds, self.pre, self.say = cfg, exp_id, session_dir, cal, ds, pre, say
         self.procs: Dict[str, Any] = {}
@@ -286,6 +308,20 @@ class RunSession:
 
     # ------------------------------------------------------------------ start
     def start(self) -> None:
+        """Create the shared-memory rings, write ``session.json``, switch the hardware on and spawn the stages.
+
+        Rings: the camera ring (``camera.ring_slots`` frames) and, if the stimulus recorder is
+        enabled, a 120-slot stimulus thumbnail ring. ``session.json`` holds the config, git state
+        (see :func:`git_info`), calibration summary and the wall-clock anchor
+        ``wall_ns_at_monotonic0``; it is rewritten after :func:`setup_hardware` with the hardware state.
+        ``logs/addresses.json`` gets the ZMQ addresses. Stages are spawned (``spawn`` context) in
+        :func:`build_stages` order; this blocks up to 10 s for the logger to be ready, but not for the
+        other stages. Sets ``status`` to ``running``.
+
+        :raises RuntimeError: if a required IR backlight cannot be switched on. Any exception from
+            :func:`setup_hardware` closes the rings, sets ``status`` ``finished`` and ``exit_code`` 1,
+            and propagates before any stage is started.
+        """
         cfg = self.cfg
         cam_cfg = cfg["camera"]
         cam_shape = (int(cam_cfg.get("height", 2048)), int(cam_cfg.get("width", 2048)))
@@ -394,11 +430,19 @@ class RunSession:
             self.ctx.stop.set()
 
     def kill(self) -> None:
+        """SIGKILL every stage process still alive (second Ctrl+C in the terminal).
+
+        Returns at once: nothing is joined or finalised, so ``data.h5`` and the videos may be
+        incomplete.
+        """
         for p in self.procs.values():
             if p.is_alive():
                 p.kill()
 
     def stage_status(self) -> Dict[str, str]:
+        """The latest one-line status each stage published (``ProcessContext.set_status``), by stage
+        name; empty before :meth:`start`.
+        """
         if self.ctx is None:
             return {}
         return {n: self.ctx.get_status(n) for n in self.ctx.stage_names}

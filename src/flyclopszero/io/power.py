@@ -29,11 +29,15 @@ async def _set(host: str, on: Optional[bool], timeout: float) -> bool:
 
 
 class KasaPlug:
+    """A Kasa smart plug at ``host``; each call connects, acts, reads the state back and
+    disconnects, each step with ``timeout`` seconds."""
+
     def __init__(self, host: str, timeout: float = 5.0):
         self.host = host
         self.timeout = timeout
 
     def state(self) -> bool:
+        """Read whether the plug is on; connection errors and timeouts propagate."""
         return asyncio.run(_set(self.host, None, self.timeout))
 
     def set(self, on: bool) -> bool:

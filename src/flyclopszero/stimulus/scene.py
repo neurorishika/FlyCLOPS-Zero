@@ -49,12 +49,27 @@ def _rot(points: np.ndarray, angle: float, about) -> np.ndarray:
 
 
 class Scene:
+    """One update's stimulus: primitives in arena mm, tessellated to triangles.
+
+    Every primitive appends triangles in painter's order (later on top) and returns the
+    scene, so calls chain: ``Scene().background(bg).ring((0, 0), 50.0, 5.0, red)``. Colours
+    are RGB or RGBA sequences in 0..1: RGB are projector drive levels (the flat-field
+    correction makes each level spatially uniform), alpha blends over what is already drawn
+    (default 1). Angles are rad, 0 = +x, positive towards +y. The renderer clips the result
+    to the calibrated arena surface (``display.mask_arena``).
+    """
+
     def __init__(self) -> None:
         self._tris: list = []  # list of (k*3, 2) float arrays
         self._cols: list = []  # matching (k*3, 4) colour arrays
 
     # ------------------------------------------------------------ low level
     def triangles(self, xy: np.ndarray, color, per_vertex: bool = False) -> "Scene":
+        """Append raw triangles: ``xy`` reshapes to (3k, 2) mm, every three vertices one triangle.
+
+        ``color`` is one RGB(A) for all, or with ``per_vertex=True`` a (3k, 3 or 4) array,
+        interpolated across each triangle.
+        """
         xy = np.asarray(xy, dtype=np.float32).reshape(-1, 2)
         if len(xy) == 0:
             return self
@@ -76,6 +91,7 @@ class Scene:
 
     # ------------------------------------------------------------ primitives
     def disk(self, center, radius: float, color: Color) -> "Scene":
+        """Filled disk of ``radius`` (mm) at ``center``."""
         return self.sector(center, radius, 0.0, 2 * np.pi, color)
 
     def ring(self, center, radius: float, width: float, color: Color) -> "Scene":
@@ -89,6 +105,7 @@ class Scene:
         return self.ring(center, radius, line_width, color)
 
     def sector(self, center, radius: float, start: float, end: float, color: Color) -> "Scene":
+        """Filled pie slice of ``radius`` (mm) from angle ``start`` to ``end`` (rad)."""
         n = _n_segments(radius, end - start)
         t = np.linspace(start, end, n + 1)
         cx, cy = center
@@ -98,6 +115,9 @@ class Scene:
         return self.triangles(tris, color)
 
     def arc(self, center, radius: float, start: float, end: float, width: float, color: Color) -> "Scene":
+        """Arc stroke: the annulus section ``radius +/- width/2`` (mm) from angle ``start`` to
+        ``end`` (rad); nothing for ``width <= 0``.
+        """
         if width <= 0:
             return self
         r_in, r_out = max(0.0, radius - width / 2), radius + width / 2
@@ -110,6 +130,9 @@ class Scene:
         return self.triangles(self._strip_to_tris(outer, inner), color)
 
     def ellipse(self, center, rx: float, ry: float, color: Color, rotation: float = 0.0) -> "Scene":
+        """Filled ellipse with semi-axes ``rx`` (along x) and ``ry`` (along y), rotated by
+        ``rotation`` (rad) about ``center``.
+        """
         n = _n_segments(max(rx, ry))
         t = np.linspace(0, 2 * np.pi, n + 1)
         rim = np.c_[center[0] + rx * np.cos(t), center[1] + ry * np.sin(t)]
@@ -118,6 +141,11 @@ class Scene:
         return self.triangles(np.stack([ctr, rim[:-1], rim[1:]], axis=1).reshape(-1, 2), color)
 
     def rect(self, top_left, width: float, height: float, color: Color, rotation: float = 0.0, fill: bool = True, line_width: float = 0.0) -> "Scene":
+        """Rectangle with corner ``top_left`` (smallest x and y) and size ``width`` x ``height`` (mm).
+
+        It is rotated by ``rotation`` (rad) about its centre. Filled, or with ``fill=False`` its
+        outline stroked with ``line_width`` (mm, round joins).
+        """
         x, y = top_left
         corners = np.array([[x, y], [x + width, y], [x + width, y + height], [x, y + height]], dtype=np.float64)
         center = corners.mean(axis=0)
@@ -127,6 +155,9 @@ class Scene:
         return self.polyline(np.vstack([corners, corners[:1]]), line_width, color, closed=True)
 
     def centered_rect(self, center, width: float, height: float, color: Color, rotation: float = 0.0) -> "Scene":
+        """Filled ``width`` x ``height`` rectangle (mm) centred on ``center``, rotated by
+        ``rotation`` (rad) about it.
+        """
         return self.rect((center[0] - width / 2, center[1] - height / 2), width, height, color, rotation)
 
     def gradient_rect(self, top_left, width: float, height: float, color_a: Color, color_b: Color, axis: str = "x") -> "Scene":
@@ -177,6 +208,7 @@ class Scene:
         return self
 
     def line(self, start, end, width: float, color: Color) -> "Scene":
+        """Straight stroke of ``width`` (mm) from ``start`` to ``end``, with round caps."""
         return self.polyline([start, end], width, color)
 
     def background(self, color: Color, radius: float = 1000.0) -> "Scene":
@@ -184,12 +216,14 @@ class Scene:
         return self.centered_rect((0.0, 0.0), 2 * radius, 2 * radius, color)
 
     def extend(self, other: "Scene") -> "Scene":
+        """Append all primitives of ``other`` on top of this scene."""
         self._tris.extend(other._tris)
         self._cols.extend(other._cols)
         return self
 
     # ------------------------------------------------------------ output
     def vertices(self) -> np.ndarray:
+        """All vertices as a (3n, 6) float32 array ``[x_mm, y_mm, r, g, b, a]`` (alpha 1 where only RGB was given)."""
         if not self._tris:
             return np.zeros((0, 6), np.float32)
         xy = np.concatenate(self._tris).astype(np.float32)
@@ -197,10 +231,12 @@ class Scene:
         return np.ascontiguousarray(np.c_[xy, col])
 
     def pack(self) -> bytes:
+        """``vertices()`` as bytes: what the experiment stage sends to the renderer."""
         return self.vertices().tobytes()
 
     @staticmethod
     def unpack(data: bytes) -> np.ndarray:
+        """Inverse of :meth:`pack`: a read-only (3n, 6) float32 view of ``data``."""
         return np.frombuffer(data, dtype=np.float32).reshape(-1, 6)
 
     def __len__(self) -> int:

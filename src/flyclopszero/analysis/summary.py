@@ -60,6 +60,18 @@ def _camera_clock(session_dir: str):
 
 
 def summarize_session(session_dir: str) -> Dict[str, Any]:
+    """Compute a finished session's latency, drop and recording statistics and write ``summary.json``.
+
+    Reads ``data.h5`` (repairing a stale write flag first, :func:`repair_h5`),
+    ``logs/camera_clock.json`` and the ``log rows dropped`` lines of ``logs/*.log``. Times are in ms
+    as ``{p50, p95, p99, max}`` dicts: frame -> tracked, frame available -> flip, logic -> flip,
+    flip interval, and, with the camera clock sync, exposure start -> host and fly-state age at the
+    experiment update. Counts: rows per table, rejected rows, tracker frames and skips, missed
+    vblanks (flip interval > 1.5 x median), video frames and missing camera ids, events.
+
+    :returns: the summary dict, also written to ``summary.json`` without its ``text`` entry (the
+        printable report).
+    """
     out: Dict[str, Any] = {}
     path = os.path.join(session_dir, "data.h5")
     lines = []

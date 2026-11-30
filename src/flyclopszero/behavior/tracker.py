@@ -49,6 +49,9 @@ def axis_diff(a, b):
 
 @dataclass
 class TrackerParams:
+    """Tracker settings (the ``tracker:`` config section). Distances and areas are in
+    full-resolution camera px, times in seconds."""
+
     n_targets: int = 1
     threshold_value: int = 50
     morph_kernel_size: int = 5
@@ -81,6 +84,8 @@ class TrackerParams:
 
     @classmethod
     def from_config(cls, cfg: dict) -> "TrackerParams":
+        """Build from a config dict: unknown keys are ignored and legacy names
+        (``max_distance_threshold``, ``fallback_to_last_position``) are mapped."""
         known = {k: v for k, v in cfg.items() if k in cls.__dataclass_fields__}
         # accept legacy key names
         if "max_distance_threshold" in cfg and "max_assignment_cost" not in cfg:
@@ -93,7 +98,11 @@ class TrackerParams:
 
 
 def detect_blobs(mask: np.ndarray, min_area: float, max_area: float, max_n: int) -> np.ndarray:
-    """Return (N, 4) array of [x, y, axis_angle_rad, area] for valid contours (largest first)."""
+    """Return (N, 4) array of [x, y, axis_angle_rad, area] for valid contours (largest first).
+
+    Contours need >= 5 points and an area in [``min_area``, ``max_area``] (px² of ``mask``);
+    the angle is the ellipse's major axis in [0, pi). At most ``max_n`` rows (all if <= 0).
+    """
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     out = []
     for c in contours:
@@ -164,6 +173,14 @@ class _Track:
 
 
 class FlyTracker:
+    """Tracks ``params.n_targets`` flies across frames: legacy detection, then a Kalman filter
+    and Hungarian assignment per fly (see the module docstring).
+
+    ``arena_center_px`` / ``arena_radius_px`` (full-res px) restrict detection to the arena.
+    Feed frames in order to :meth:`process`; ``initialized``, ``n_detected`` and
+    ``reacq_events`` (drained by the caller) describe the state.
+    """
+
     def __init__(self, params: TrackerParams, frame_shape, arena_center_px=None, arena_radius_px=None):
         self.p = params
         self.full_shape = tuple(frame_shape)

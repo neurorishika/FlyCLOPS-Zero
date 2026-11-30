@@ -47,6 +47,27 @@ def _blas_limited(fn):
 
 
 class CalibrationEngine:
+    """State and steps of one calibration (or verification) session on a rig.
+
+    Frames: ``self.C`` / ``cc``, ``cr`` / ``coating`` / ``machined`` are camera px in the current
+    ROI; ``self.P`` / ``pc``, ``pr`` are projector px; ``arena_mm`` is the machined-rim radius in
+    mm (scale = ``arena_mm / cr``). ``maps`` holds candidate ``proj_to_cam`` backward maps by
+    name and ``method`` the chosen one.
+
+    Methods that capture drive the rig (projector image, IR backlight, exposure, ROI); the
+    rest only compute. The constructor wraps ``rig.show`` to record when a bright image
+    (mean drive >= ``bright_threshold``) was last shown, for the projector cool-down wait.
+
+    :param rig: :class:`~flyclopszero.calibration.rig.RealRig` or ``SimulatedRig``.
+    :param cam_cfg: camera config dict; its ``width``/``height``/``offset_*`` are updated
+        when an ROI is applied, and ``exposure_us``, ``ir_target_level`` and
+        ``max_exposure_us`` seed the experiment exposure.
+    :param arena_mm: machined-rim radius in mm.
+    :param detail: legacy marker detail (``detail//3+1`` rings of ``detail`` markers).
+    :param n_squares: squares per side of the registration chessboard.
+    :param projector_hz: projector refresh rate; sets the frame-locked exposure step.
+    """
+
     def __init__(self, rig, cam_cfg: dict, arena_mm: float = 75.0, detail: int = 6, n_squares: int = 20, log: Callable[[str], None] = print,
                  projector_hz: float = 59.81, ir_target_level: Optional[float] = None, max_experiment_exposure_us: Optional[float] = None):
         self.rig = rig
@@ -121,17 +142,25 @@ class CalibrationEngine:
 
     # ------------------------------------------------------------------ patterns
     def blank(self, value=0):
+        """Uniform projector image (h, w, 3) uint8 at ``value``; computes only (not shown)."""
         return np.full((self.P[1], self.P[0], 3), value, np.uint8)
 
     def show_white(self, level: float = 1.0):
+        """Project a uniform grey field at drive ``level`` (0-1) on all channels."""
         self.rig.show(self.blank(int(255 * level)))
 
     def show_circle(self, filled: bool = False, width: int = 2):
+        """Project the projector arena circle (``pc``, ``pr``) in white: a ring ``width`` px wide, or filled."""
         img = self.blank()
         cv2.circle(img, tuple(int(round(v)) for v in self.pc), int(round(self.pr)), (255, 255, 255), -1 if filled else width, lineType=cv2.LINE_AA)
         self.rig.show(img)
 
     def markers_image(self, numbered=True):
+        """Image of the legacy detail markers (3 px dots, optionally numbered); not shown.
+
+        Side effect: sets ``proj_markers`` (projector px) on the circle ``pc``,
+        ``marker_frac * pr``.
+        """
         self.proj_markers = L.detail_markers(self.pc, self.marker_frac * self.pr, self.detail)
         img = self.blank()
         for i, m in enumerate(self.proj_markers):
@@ -141,6 +170,7 @@ class CalibrationEngine:
         return img
 
     def tag_image(self):
+        """Greyscale projector image with ``assets/apriltag.png`` filling the square inscribed in the projector arena circle; not shown."""
         tag = cv2.imread(os.path.join(os.path.dirname(__file__), "..", "..", "..", "assets", "apriltag.png"), cv2.IMREAD_GRAYSCALE)
         half = self.pr / np.sqrt(2)
         tag = cv2.resize(tag, (int(2 * half), int(2 * half)), interpolation=cv2.INTER_NEAREST)
@@ -152,6 +182,12 @@ class CalibrationEngine:
     # ------------------------------------------------------------------ image metrics
     @staticmethod
     def glare_metrics(frame: np.ndarray) -> dict:
+        """Glare indicators of a camera frame (computes only).
+
+        :returns: ``saturated_pct`` (% of px >= 250), ``hotspot_ratio`` (max of a 15 px-sigma
+            blur over the median of the brighter half), ``p99`` and ``median_lit`` (median of
+            the px at or above the frame median).
+        """
         f = frame.astype(np.float32)
         sat = float((f >= 250).mean())
         lit = f[f >= np.percentile(f, 50)]
@@ -161,6 +197,11 @@ class CalibrationEngine:
         return {"saturated_pct": 100 * sat, "hotspot_ratio": hotspot, "p99": float(np.percentile(f, 99)), "median_lit": med}
 
     def visibility(self, settle=0.5) -> float:
+        """Projector light seen by the camera: p90 of (white field - black field) in grey levels.
+
+        Projects black then full white and captures 2 frames of each at the current exposure
+        (backlight and exposure are not changed).
+        """
         self.show_white(0)
         dark = self.rig.capture(settle, 2)
         self.show_white(1)
@@ -206,6 +247,7 @@ class CalibrationEngine:
         return locked
 
     def use_calibration_exposure(self) -> float:
+        """Set the camera to the calibration exposure (µs), running :meth:`auto_exposure` first if it is unknown."""
         if self.calibration_exposure_us is None:
             return self.auto_exposure()
         self.rig.set_exposure(self.calibration_exposure_us)
@@ -217,6 +259,7 @@ class CalibrationEngine:
         return self.use_calibration_exposure()
 
     def use_experiment_exposure(self) -> float:
+        """Set the camera to ``experiment_exposure_us`` and return it."""
         self.rig.set_exposure(self.experiment_exposure_us)
         return self.experiment_exposure_us
 
@@ -366,6 +409,7 @@ class CalibrationEngine:
         return img
 
     def projector_focus_score(self, frame: np.ndarray) -> float:
+        """:meth:`focus_score` in a box of half-size 0.6 × ``cr`` around the camera arena centre (whole frame if unknown)."""
         box = None
         if self.cc is not None:
             r = 0.6 * self.cr
@@ -374,6 +418,11 @@ class CalibrationEngine:
 
     # ------------------------------------------------------------------ verification of an existing calibration
     def load_for_verification(self, cal) -> None:
+        """Set the engine up to verify an existing :class:`Calibration` (``--verify``); no hardware.
+
+        Takes the arena and coating circles, ``arena_mm`` and the calibration exposure
+        recorded in the file (if any); ``maps`` becomes ``{"active": cal.proj_to_cam}``.
+        """
         # use the calibration's own capture settings, not a fresh estimate
         try:
             with h5py.File(cal.source, "r") as f:
@@ -392,6 +441,7 @@ class CalibrationEngine:
         self.active_cal = cal
 
     def check_roi(self, cal, cam_cfg: dict) -> dict:
+        """``{"pass", "message"}`` from :meth:`Calibration.check_camera_roi` on ``cam_cfg``; computes only."""
         ok, msg = True, "ROI matches calibration"
         try:
             cal.check_camera_roi(cam_cfg)
@@ -415,6 +465,11 @@ class CalibrationEngine:
                 "message": f"arena centre {off:.2f} mm from calibration, radius {dr:+.2f} mm"}
 
     def check_projection(self, tol_rms_mm: float = 0.15, tol_max_mm: float = 0.3) -> dict:  # exact AA board: floor ~0.02-0.06 mm
+        """Centred chessboard check of the ``active`` map (after :meth:`load_for_verification`).
+
+        Runs :meth:`verify` (projects through the map and captures) and passes if the corner
+        error RMS <= ``tol_rms_mm`` and max <= ``tol_max_mm``.
+        """
         self.verify()
         v = self.verification.get("active")
         if not v:
@@ -450,6 +505,7 @@ class CalibrationEngine:
 
     # ------------------------------------------------------------------ arena circles
     def set_projector_circle(self, center, radius):
+        """Set the projector arena circle ``pc``, ``pr`` (projector px)."""
         self.pc, self.pr = np.asarray(center, float), float(radius)
 
     def detect_camera_circle(self, settle=0.5) -> Optional[tuple]:
@@ -714,10 +770,18 @@ class CalibrationEngine:
                  + (f"; coating edge at {out['coating_radius_mm']:.2f} mm, centre offset {out['coating_offset_mm']:.2f} mm" if self.coating else ""))
         return out
     def set_camera_circle(self, center, radius):
+        """Set the camera arena circle ``cc``, ``cr`` (camera px in the ROI); ``coating``/``machined`` are untouched."""
         self.cc, self.cr = np.asarray(center, float), float(radius)
 
     # ------------------------------------------------------------------ registration
     def run_apriltag(self, attempts=10) -> np.ndarray:
+        """Coarse homography ``H0`` (camera px -> projector px) from the AprilTag corners.
+
+        Requires the calibration ROI; switches to :meth:`projector_mode` (backlight off,
+        calibration exposure), projects :meth:`tag_image` and tries up to ``attempts`` captures.
+
+        :raises RuntimeError: tag not detected.
+        """
         self.require_roi("registration")
         self.projector_mode()
         tag = self.tag_image()
@@ -733,6 +797,17 @@ class CalibrationEngine:
         raise RuntimeError("AprilTag not detected in the camera image (filters? exposure? focus?)")
 
     def detect_markers_auto(self, max_snap_px: float = 40) -> np.ndarray:
+        """Find the legacy detail markers in the camera image automatically (legacy comparison only).
+
+        Needs ``H0``. Projects black, then the unnumbered markers (:meth:`markers_image`, which
+        sets ``proj_markers``), and assigns dot blobs ring by ring (inner first) to predictions
+        of a homography refitted on what is matched so far. The match gate is the larger of
+        ``max_snap_px`` and 0.35 × the smallest predicted marker spacing (camera px); each
+        marker is then refined to the intensity-weighted centroid within 6 px. Sets and returns
+        ``cam_markers`` (camera px). Does not change the backlight or exposure.
+
+        :raises RuntimeError: too few dots visible, or a marker has no dot within the gate.
+        """
         assert self.H0 is not None
         self.rig.show(self.blank())
         dark = self.rig.capture(0.4, 2)
@@ -1069,10 +1144,20 @@ class CalibrationEngine:
         return {"H_refined_rms_proj_px": rms, **dense}
 
     def set_markers(self, cam_markers):
+        """Set clicked legacy markers ``cam_markers`` (camera px, legacy index order) and recompute ``proj_markers``."""
         self.proj_markers = L.detail_markers(self.pc, self.marker_frac * self.pr, self.detail)
         self.cam_markers = np.asarray(cam_markers, float)
 
     def run_chessboard(self, attempts=10, ransac=False):
+        """``H_refined`` (camera px -> projector px) from the legacy 20×20 chessboard.
+
+        Projects the board inscribed in the projector arena circle; corners are found in the
+        camera image warped by ``H0`` and mapped back to camera px. Least squares unless
+        ``ransac``. Sets ``chess`` and ``report["H_refined_rms_proj_px"]``.
+
+        :returns: RMS fit error in projector px.
+        :raises RuntimeError: board not detected in ``attempts`` captures.
+        """
         assert self.H0 is not None
         board, _ = L.chessboard_image(self.P, self.pc, self.pr, self.n_squares)
         self.rig.show(np.repeat(board[..., None], 3, 2))
@@ -1121,6 +1206,13 @@ class CalibrationEngine:
         self.log(f"legacy maps built (marker residual {self.report['marker_residual_rms_proj_px']:.2f} projector px before correction)")
 
     def verify(self, squares: int = 12):
+        """Centred chessboard check of every map in ``maps``; also picks ``method``.
+
+        Switches to :meth:`projector_mode`, draws an anti-aliased ``squares``² board in camera
+        space (inscribed in 0.9 × the arena circle), projects it through each map and compares
+        detected and expected corners (px and mm). ``method`` becomes ``dense`` when it exists,
+        else the map with the lowest RMS. Fills ``verification`` and ``verify_detail``.
+        """
         assert self.cc is not None
         self.projector_mode()
         board, expect = L.camera_space_chessboard(self.C, self.cc, self.cr, squares)
@@ -1630,6 +1722,10 @@ class CalibrationEngine:
         return out
 
     def multiboard_image(self, scale: float = 50.0) -> Optional[np.ndarray]:
+        """Display image of the last multi-scale chessboard check, or None if it was not run.
+
+        Error vectors magnified ``scale``×: green below 0.05 mm, red otherwise. Computes only.
+        """
         if getattr(self, "multiboard_detail", None) is None:
             return None
         found_all, lit = self.multiboard_detail
@@ -1684,6 +1780,12 @@ class CalibrationEngine:
             self.log(f"glare map (two polariser angles): {frac:.2f}% of the arena changes with the angle -> excluded from the flat-field")
 
     def measure_uniformity(self, levels=U.SWEEP_LEVELS, n_frames=10, smooth_mm=3.0, target_percentile=2.0, progress=None):
+        """Measure the flat-field (:func:`uniformity.measure`) through the chosen map; drives the projector.
+
+        In :meth:`projector_mode` with the exposure sweep of :meth:`_hdr`; the base exposure is
+        restored afterwards. Uses the two-angle ``glare_mask`` if one was captured. Sets
+        ``uniformity`` and logs per-channel CV, reliable levels and separability.
+        """
         p2c = self.maps[self.method]
         base = self.projector_mode()
         try:
@@ -1707,6 +1809,11 @@ class CalibrationEngine:
         return u
 
     def verify_uniformity(self, n_frames=10, progress=None):
+        """Project the corrected fields and gradients of ``uniformity`` and measure them (:func:`uniformity.verify`).
+
+        Same capture conditions as :meth:`measure_uniformity`. Stores the verdict in
+        ``uniformity.verdict`` and ``report["uniformity_verification"]``.
+        """
         base = self.projector_mode()
         try:
             uc, ur = self._uniformity_circle()
@@ -1822,6 +1929,20 @@ class CalibrationEngine:
 
     def save(self, out: Optional[str] = None, activate: bool = False, notes: str = "", root: str = ".", simulated: bool = False,
              force_activate: bool = False) -> str:
+        """Write the full calibration and put it in the store (kind ``full``); returns the final path.
+
+        Writes the native file (:func:`save_calibration`: chosen map, arena = ``cc``/``cr``,
+        coating circle, flat-field if ``use_flatfield``) with the camera ROI offset, both
+        exposures, homographies and reports as attributes, plus every built map
+        (``proj_to_cam_<name>``), dense dots, markers, rim points and the uniformity profile.
+        The file goes to ``out``, else into the store (``active`` if ``activate``, else
+        ``candidate``), a temp folder if ``simulated`` (never stored or activated), or
+        ``<root>/calibrations`` without a store.
+
+        :raises RuntimeError: the camera is not on the calibration ROI; ``activate`` without a
+            passed verification suite (unless ``force_activate``); or the camera arena centre
+            is more than 0.25 × the image size from the image centre.
+        """
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         out = self._out_path(out, f"calibration_{stamp}{'_sim' if simulated else ''}.h5", root, simulated)
         self.require_roi("saving")
@@ -1987,6 +2108,11 @@ class CalibrationEngine:
 
     # ------------------------------------------------------------------ reuse
     def load_previous(self, path: str) -> dict:
+        """Arena circles and legacy markers of an earlier calibration file (reads only).
+
+        :returns: any of ``projector`` and ``camera`` (``(center, radius)`` in projector / camera
+            px) and ``markers`` (camera px), as present in the file.
+        """
         got = {}
         with h5py.File(path, "r") as f:
             if "projector_arena_center" in f.attrs:

@@ -32,6 +32,10 @@ from experiments.trail.task import LassoParams, TrailFlyState, TrailTask, make_l
 
 @dataclass
 class SessionParams:
+    """Trail parameters of a legacy session (:func:`session_params`): ring radius and width
+    (mm), surround mode, lasso on/off and the ``TrailTask`` task rule.
+    """
+
     radius_mm: float
     width_mm: float
     surround: bool
@@ -40,6 +44,12 @@ class SessionParams:
 
 
 def session_params(session_dir: str) -> SessionParams:
+    """Read the trail parameters from the legacy script saved in ``session_dir`` (first ``*.py``).
+
+    Radius and width from ``actual_radius`` / ``actual_thickness`` (default 50 / 5), surround
+    from the file name, lasso from an ``attempt_engagement`` call, and the task rule from
+    the in-task leave condition.
+    """
     py = glob.glob(os.path.join(session_dir, "*.py"))
     src = open(py[0]).read() if py else ""
     name = os.path.basename(py[0]) if py else ""
@@ -54,11 +64,22 @@ def session_params(session_dir: str) -> SessionParams:
 
 
 def load_session(session_dir: str):
+    """The legacy ``data.h5`` arrays ``(data, metadata)``: frames x flies records, and per-frame metadata."""
     with h5py.File(os.path.join(session_dir, "data.h5"), "r") as f:
         return f["data"][()], f["metadata"][()]
 
 
 def run(session_dir: str, calibration: str = "legacy_20260204.h5", max_frames: int = None) -> dict:
+    """Run checks A-C (see the module docstring) on one legacy session.
+
+    :param calibration: calibration (store id, original file name or file) that converts
+        the legacy px to mm; default the imported Feb-2026 legacy calibration.
+    :param max_frames: use only the first ``max_frames`` frames.
+    :returns: session parameters, counts and agreement fractions
+        (``lasso_reproduced_within_1px``, ``onestep_intask_agree``,
+        ``onestep_engagement_agree``, ``geometry_vs_pixel_agree``) and up to 10
+        ``examples_of_mismatch``.
+    """
     from flyclopszero.calibration.store import resolve_calibration
 
     cal = load_calibration(resolve_calibration(calibration))  # store id, original file name, or a file
