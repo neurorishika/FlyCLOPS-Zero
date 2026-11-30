@@ -85,6 +85,7 @@ python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips th
   - It models baseline behaviour, **not stimulus responses**: it checks design (timing, drawing, order, task logic), not results.
 - On this machine the window runs the trail experiments at ×40 at "max" and strips at ×90.
 - **Counterbalancing:** per dataset × group (genotype × manipulation) × sex (the experiment is the dataset's). It counts only runs that completed and were included; a new dataset starts clean. The legacy `data/order_history/` CSVs are no longer read.
+- Test runs older than `unassigned_keep_days` (14; 0 = never) lose `data.h5`, videos and the calibration copy at the start of the next run; `summary.json`, `session.json`, logs and the experiment snapshot stay (`PRUNED.json`). Runs given `--name` are kept whole; dataset runs are never pruned. By hand: `scripts/datasets.py prune-unassigned [--days N] [--dry-run]`.
 - Test runs (synthetic / replay / headless / `--fit-duration` / `--no-metadata`) go to `<data_dir>/_unassigned/<stamp>_<experiment>[_<name>]/` with no forms. `--n-targets` and `--name` exist only for these.
 
 Each session folder contains:

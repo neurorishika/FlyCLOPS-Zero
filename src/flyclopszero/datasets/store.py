@@ -343,3 +343,65 @@ def unlock_session(session_dir: str) -> int:
 def session_locked(session_dir: str) -> bool:
     p = os.path.join(session_dir, "data.h5")
     return os.path.exists(p) and not os.stat(p).st_mode & _WRITE
+
+
+# ---------------------------------------------------------------------- test runs
+# Bulky files of a test run (synthetic / replay / hardware checks): worthless after a while,
+# unlike its summary (latency, drops), config and logs, which are the record behind
+# performance figures and are kept.
+PRUNE_FILES = ("data.h5", "data_legacy.h5", "calibration.h5")
+PRUNE_SUFFIXES = (".mp4",)
+PRUNED_FILE = "PRUNED.json"
+
+
+def _test_run_named(session_dir: str, sess: Dict[str, Any]) -> bool:
+    """A test run given ``--name`` (``<stamp>_<experiment>_<name>``): deliberate, kept whole."""
+    base = os.path.basename(session_dir.rstrip("/"))
+    exp = str(sess.get("experiment") or "").replace("/", "-")
+    m = re.match(r"^\d{8}_\d{6}_(.*)$", base)
+    rest = m.group(1) if m else base
+    return bool(exp) and rest.startswith(exp) and len(rest) > len(exp)
+
+
+def prune_unassigned(unassigned_dir: str, older_than_days: float = 14.0, dry_run: bool = False,
+                     now: Optional[float] = None) -> Dict[str, Any]:
+    """Delete the bulky files (``data.h5``, videos, ``calibration.h5`` copy) of finished, unnamed
+    test runs older than ``older_than_days``; keep ``summary.json``, ``session.json``, logs, the
+    experiment snapshot and result files, and write ``PRUNED.json`` (what was removed). Only
+    ``_unassigned`` runs: dataset runs are never touched. Returns a report."""
+    import time as _time
+
+    now = _time.time() if now is None else now
+    rep: Dict[str, Any] = {"pruned": [], "kept_named": 0, "kept_recent": 0, "skipped_unfinished": 0, "freed_bytes": 0}
+    if older_than_days <= 0 or not os.path.isdir(unassigned_dir):
+        return rep
+    for name in sorted(os.listdir(unassigned_dir)):
+        d = os.path.join(unassigned_dir, name)
+        sj = os.path.join(d, "session.json")
+        if not os.path.isdir(d) or os.path.exists(os.path.join(d, PRUNED_FILE)):
+            continue
+        if not (os.path.exists(sj) and os.path.exists(os.path.join(d, "summary.json"))):
+            rep["skipped_unfinished"] += 1  # running, crashed before the summary, or not a session
+            continue
+        try:
+            sess = json.load(open(sj))
+        except Exception:
+            rep["skipped_unfinished"] += 1
+            continue
+        if _test_run_named(d, sess):
+            rep["kept_named"] += 1
+            continue
+        if now - os.path.getmtime(os.path.join(d, "summary.json")) < older_than_days * 86400:
+            rep["kept_recent"] += 1
+            continue
+        files = [f for f in os.listdir(d) if f in PRUNE_FILES or f.endswith(PRUNE_SUFFIXES)]
+        size = sum(os.path.getsize(os.path.join(d, f)) for f in files)
+        if not dry_run:
+            for f in files:
+                os.remove(os.path.join(d, f))  # read-only file in a writable folder: removable
+            write_json(os.path.join(d, PRUNED_FILE), {"pruned": _dt.datetime.now().isoformat(timespec="seconds"), "files": files,
+                                                      "bytes": size, "older_than_days": older_than_days,
+                                                      "note": "test run: bulky files removed; summary, config and logs kept"})
+        rep["pruned"].append({"session": name, "files": files, "bytes": size})
+        rep["freed_bytes"] += size
+    return rep

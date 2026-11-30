@@ -299,3 +299,40 @@ def test_finished_session_is_locked(tmp_path):
     (s / "analysis.csv").write_text("new output")  # new files can be added
     assert unlock_session(str(s)) >= 5 and not session_locked(str(s))
     (s / "data.h5").write_text("y")
+
+
+def test_prune_unassigned_test_runs(tmp_path):
+    """Old, finished, unnamed test runs lose their bulky files; summaries, config and logs stay;
+    named, recent and unfinished runs are untouched."""
+    import time
+
+    from flyclopszero.datasets.store import lock_session, prune_unassigned
+
+    u = tmp_path / "_unassigned"
+
+    def mk(name, exp="strip/gradient_motion", age_days=30, finished=True):
+        d = u / name
+        (d / "logs").mkdir(parents=True)
+        (d / "session.json").write_text(json.dumps({"experiment": exp}))
+        for f in ("data.h5", "camera.mp4", "stimulus.mp4", "calibration.h5", "logs/tracker.log", "experiment_result.json"):
+            (d / f).write_text("x" * 100)
+        if finished:
+            (d / "summary.json").write_text("{}")
+            t = time.time() - age_days * 86400
+            os.utime(d / "summary.json", (t, t))
+        lock_session(str(d))
+        return d
+
+    old = mk("20261001_120000_strip-gradient_motion")
+    named = mk("20261001_120001_strip-gradient_motion_perf_ab")
+    recent = mk("20261129_120000_strip-gradient_motion", age_days=1)
+    running = mk("20261001_120002_strip-gradient_motion", finished=False)
+    rep = prune_unassigned(str(u), 14, dry_run=True)
+    assert [r["session"] for r in rep["pruned"]] == [old.name] and (old / "data.h5").exists()  # dry run: nothing removed
+    rep = prune_unassigned(str(u), 14)
+    assert rep["kept_named"] == 1 and rep["kept_recent"] == 1 and rep["skipped_unfinished"] == 1 and rep["freed_bytes"] == 400
+    assert sorted(os.listdir(old)) == ["PRUNED.json", "experiment_result.json", "logs", "session.json", "summary.json"]
+    for d in (named, recent, running):
+        assert (d / "data.h5").exists() and (d / "camera.mp4").exists()
+    assert prune_unassigned(str(u), 14)["pruned"] == []  # already pruned: left alone
+    assert prune_unassigned(str(u), 0)["pruned"] == []  # 0 = never

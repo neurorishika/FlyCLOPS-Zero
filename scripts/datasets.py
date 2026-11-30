@@ -8,6 +8,7 @@
     python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
     python scripts/datasets.py unlock SESSION_DIR     # make a finished session writable (deliberate re-processing)
     python scripts/datasets.py lock SESSION_DIR       # make it read-only again (done automatically after a run)
+    python scripts/datasets.py prune-unassigned [--days N] [--dry-run]   # old test runs: drop data.h5 / videos, keep summaries
 
 A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
 ``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
@@ -47,6 +48,9 @@ def main() -> int:
         sub.add_parser(c).add_argument("name")
     for c in ("lock", "unlock"):
         sub.add_parser(c).add_argument("session_dir")
+    p = sub.add_parser("prune-unassigned", help="test runs older than --days: remove data.h5 / videos / calibration copy")
+    p.add_argument("--days", type=float, default=None, help="default: config unassigned_keep_days (14)")
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("review")
     p.add_argument("name")
     p.add_argument("session", nargs="?", help="run tag (folder name); default: all runs awaiting review")
@@ -64,6 +68,16 @@ def main() -> int:
 
         n = (lock_session if args.cmd == "lock" else unlock_session)(args.session_dir)
         print(f"{args.cmd}ed {n} files in {args.session_dir}" + (" (metadata.json stays writable)" if args.cmd == "lock" else ""))
+        return 0
+    if args.cmd == "prune-unassigned":
+        from flyclopszero.datasets.store import prune_unassigned
+
+        days = args.days if args.days is not None else float(rig.get("unassigned_keep_days", 14) or 0)
+        rep = prune_unassigned(root.unassigned_dir, days, dry_run=args.dry_run)
+        for r in rep["pruned"]:
+            print(f"{'would prune' if args.dry_run else 'pruned'} {r['session']}: {', '.join(r['files'])} ({r['bytes'] / 1e6:.0f} MB)")
+        print(f"{len(rep['pruned'])} run(s), {rep['freed_bytes'] / 1e9:.2f} GB{' (dry run)' if args.dry_run else ''}; kept: "
+              f"{rep['kept_named']} named, {rep['kept_recent']} newer than {days:g} d, {rep['skipped_unfinished']} unfinished")
         return 0
     if args.cmd == "list":
         dss = root.datasets(include_archived=args.all)

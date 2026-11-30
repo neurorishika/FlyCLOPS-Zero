@@ -53,6 +53,7 @@ EXPERIMENT_FRAMEWORK_KEYS = (
 def schema() -> Dict[str, Any]:
     return {
         "data_dir": LEAF,
+        "unassigned_keep_days": LEAF,
         "metadata": OPEN,
         "experiment": OPEN,  # experiment-specific; see validate_override for --set
         # calibration_id / calibration_error / calibration_original: set at load / run time (calibration/store.py), not in config.yaml

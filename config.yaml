@@ -6,6 +6,10 @@
 # (sessions inside); runs outside a dataset (synthetic, replay, --fit-duration checks,
 # --no-metadata) go to <data_dir>/_unassigned/. The run console's data folder overrides it.
 data_dir: /mnt/sda1/FlyCLOPS-data
+# Test runs (_unassigned) older than this lose their data.h5 / videos / calibration copy at the
+# start of the next run (summary.json, session.json, logs kept; runs given --name kept whole).
+# 0 = never. Dataset runs are never pruned.
+unassigned_keep_days: 14
 
 # Run metadata (lab behavioural template). Lab-wide defaults and seed vocabularies;
 # each dataset.yaml can set its own defaults, and values used in earlier runs are

@@ -173,6 +173,17 @@ def main() -> int:
         except Exception:
             data_dir = None
     root = DataRoot(data_dir or rig_cfg.get("data_dir", "data"))
+    keep_days = float(rig_cfg.get("unassigned_keep_days", 14) or 0)
+    if keep_days > 0 and not args.autotest:  # old test runs: drop data.h5 / videos, keep summary + logs
+        try:
+            from flyclopszero.datasets.store import prune_unassigned
+
+            rep = prune_unassigned(root.unassigned_dir, keep_days)
+            if rep["pruned"]:
+                print(f"pruned {len(rep['pruned'])} test run(s) older than {keep_days:g} d in {root.unassigned_dir} "
+                      f"({rep['freed_bytes'] / 1e9:.1f} GB; summaries and logs kept)")
+        except Exception as e:  # never blocks a run
+            print(f"(test-run pruning skipped: {e})")
     cal = load_calibration(rig_cfg["rig"]["calibration"], method=rig_cfg["rig"].get("calibration_method"))
     arena_mm = 2.0 * float(cal.arena_radius_mm)
     overrides = {k: getattr(args, k) for k in ("camera", "replay", "preview", "headless", "no_record", "duration", "fit_duration", "set")}

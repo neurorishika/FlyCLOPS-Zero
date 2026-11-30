@@ -329,6 +329,20 @@ e.g. `_unassigned/20261130_114809_strip-gradient_motion/`. Only for these runs y
 flies come from the form; using those flags there is an error:
 `error: --n-targets / --name are for test runs; in a dataset the flies come from the metadata`.
 
+!!! info "Old test runs are trimmed automatically"
+    A test run's `data.h5`, videos and calibration copy are only useful for a while. At the start of
+    every run, test runs **older than 14 days** (`unassigned_keep_days` in `config.yaml`; 0 = never)
+    lose those files; `summary.json` (latency, drops), `session.json` (config, code version),
+    `logs/`, the experiment snapshot and result files are kept, plus a `PRUNED.json` listing what
+    was removed. **Runs given `--name` are kept whole** (use a name for a deliberate A/B or
+    hardware test you may want to look at again). Runs still running or without a summary, and all
+    dataset runs, are never touched. By hand:
+
+    ```bash
+    python scripts/datasets.py prune-unassigned --dry-run      # what would go
+    python scripts/datasets.py prune-unassigned [--days N]
+    ```
+
 ```bash
 python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --duration 30 --n-targets 3 --name practice
 ```

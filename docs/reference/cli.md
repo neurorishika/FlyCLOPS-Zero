@@ -403,6 +403,7 @@ Manage datasets (projects) and review runs.
     python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
     python scripts/datasets.py unlock SESSION_DIR     # make a finished session writable (deliberate re-processing)
     python scripts/datasets.py lock SESSION_DIR       # make it read-only again (done automatically after a run)
+    python scripts/datasets.py prune-unassigned [--days N] [--dry-run]   # old test runs: drop data.h5 / videos, keep summaries
 
 A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
 ``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
