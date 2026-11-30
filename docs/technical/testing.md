@@ -18,7 +18,7 @@ cd /mnt/sda1/Rishika/FlyCLOPS-Zero
 ~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests -m "not slow"   # quick loop, ~1.5 min
 ~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests/test_datasets.py # one file
 ~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests -k balanced      # by name
-~/mambaforge/envs/flyclops-zero/bin/python -m pytest --collect-only -q tests   # list the 138 tests
+~/mambaforge/envs/flyclops-zero/bin/python -m pytest --collect-only -q tests   # list the 146 tests
 ```
 
 Example (real output, 2026-11-30):
@@ -29,7 +29,7 @@ $ python -m pytest -q tests/test_config.py tests/test_datasets.py::test_run_tag_
 8 passed in 4.08s
 
 $ python -m pytest -q tests -m "not slow" --collect-only | tail -1
-132/138 tests collected (6 deselected) in 0.52s
+140/146 tests collected (6 deselected) in 0.22s
 ```
 
 !!! tip "Good result"
@@ -106,8 +106,15 @@ $ python -m pytest -q tests -m "not slow" --collect-only | tail -1
 | `test_simulator.py` | baked model sanity, `FlySim`, bake round trip, every experiment in `SimRun`, error capture, rasteriser, simulator window | `test_baked_model_is_sane`, `test_flysim_stays_in_arena_and_moves`, `test_bake_round_trip`, `test_every_experiment_simulates` (×28), `test_engine_reports_experiment_errors`, `test_rasterize_disk_and_gradient`, `test_simulator_window_autotest` |
 | `test_legacy_parity.py` | recorded legacy sessions replayed through the new paradigm code (see [Legacy parity](legacy-parity.md)) | `test_legacy_session_replay` (×4), `test_legacy_strip_surround_replay` |
 | `test_led.py` | LED panel client start-up over SSH, with a local fake client | `test_starts_client_when_not_running`, `test_running_client_is_not_restarted_and_failures_are_reported`, `test_remote_command_is_detached_and_non_interactive` |
+| `test_backup.py` | the nightly backup (`datasets/backup.py`) with the real `rsync` into a temporary destination (skipped if rsync is missing): layout `<dest>/data/<dataset>/` and `<dest>/calibrations/`, copies read-only with the source mtime, a second run re-sends nothing, unfinished sessions wait, `_unassigned` and `_attic` left out, nothing deleted at the destination, changed files replace their copy, `backup: false` / archived / `--dataset` rules, dry run writes nothing, a missing destination is never created, stale crashed sessions, live-run detection from `/dev/shm` rings, the systemd unit text | `test_backup_layout_and_rules`, `test_nothing_deleted_and_updates_overwrite`, `test_opt_out_archived_unassigned_and_only`, `test_dry_run_writes_nothing`, `test_missing_destination_is_never_created`, `test_stale_unfinished_session_is_copied`, `test_active_run_detection`, `test_unit_files` |
 
-Total: 138 tests (parametrised cases counted individually).
+Total: 146 tests (parametrised cases counted individually).
+
+```text title="tests/test_backup.py (real output, 2026-11-30)"
+$ python -m pytest -q tests/test_backup.py
+........                                                                 [100%]
+8 passed, 1 warning in 1.38s
+```
 
 ### GUI autotests
 

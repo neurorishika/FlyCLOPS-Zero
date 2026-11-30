@@ -29,6 +29,10 @@
       (about 5 minutes, empty arena), or tell the maintainer. It does not block Start.
 - [ ] Runs from yesterday marked "awaiting review"? Review them now:
       `python scripts/datasets.py review NAME` (see [Reviewing a run](review.md)).
+- [ ] **Last night's backup worked:** in a terminal in the repo folder,
+      `python scripts/backup_data.py status`. The `last success:` line shows last night's date
+      and `ok`. If it says `never`, shows an older date, or `last attempt:` says `FAILED`, see
+      [Troubleshooting → Backup](troubleshooting.md#backup) (runs can still go ahead).
 
 ## Before each run
 
@@ -82,7 +86,9 @@ Watch the run page for the first minute, then check back regularly.
 ## End of day
 
 - [ ] Every run reviewed (or deliberately left for "Review later", noted in the lab book).
-- [ ] Data copied off the rig, if that is your lab's routine, and free space still comfortable.
+- [ ] Free space still comfortable. You don't copy data by hand: the rig backs up finished runs
+      by itself at 02:30 ([Backing up](data-outputs.md#backing-up)). Before a long weekend you can
+      start an extra backup now, once no run is in progress: `python scripts/backup_data.py now`.
 - [ ] Close the run console (it refuses while a run is finishing; wait for it).
 - [ ] Arena cleaned. Projector off or on standby per lab practice.
 - [ ] Anything unusual (warnings, failed runs, stalled stages) written down for the maintainer,
@@ -113,6 +119,9 @@ Watch the run page for the first minute, then check back regularly.
     `scripts/check_arena.py`).
     The Calibration line is `SetupPanel.update_calibration()` → `calibration/store.py:
     calibration_status()` (green: last `--verify` passed within `VERIFY_MAX_AGE_DAYS` = 14 days).
+    The backup check reads `<rig.state_dir>/backup/last.json` and `last_ok.json`, written by
+    `scripts/backup_data.py` (`datasets/backup.py: record`); the nightly job is the systemd user
+    timer `flyclops-backup.timer` ([Backups](../technical/datasets.md#backups)).
 
 ## See also
 
@@ -122,3 +131,4 @@ Watch the run page for the first minute, then check back regularly.
 - [Troubleshooting](troubleshooting.md)
 - [FAQ](faq.md)
 - [Managing calibrations](calibrations.md)
+- [Your data files → Backing up](data-outputs.md#backing-up)

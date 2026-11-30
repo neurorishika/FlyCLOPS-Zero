@@ -348,29 +348,71 @@ red below 20 GB. **Do not start a run when it is red.**
 ## Backing up
 
 The rig disk is a working disk, not an archive. The data folder (`/mnt/sda1/FlyCLOPS-data`) and the
-calibration store (`/mnt/sda1/FlyCLOPS-rig`) are on the **same disk** (`/mnt/sda1`): a disk failure loses
-both, so back up both (the store is small). After each experiment day:
+calibration store (`/mnt/sda1/FlyCLOPS-rig`) are on the **same disk** (`/mnt/sda1`): a disk failure
+would lose both. So the rig **backs both up by itself every night at 02:30** to the lab's backup
+share, `/mnt/hermes/FlyCLOPS-Zero/`. You don't have to copy anything by hand; you only check now and
+then that it worked.
 
-1. Make sure all runs are reviewed (`python scripts/datasets.py list` shows no
-   `awaiting review`) and post-processing has finished (the console shows `ready`).
-2. Copy the **whole dataset folder** (with `dataset.yaml`, `runs.csv` and all group folders)
-   to the lab's storage, keeping the folder structure. For example:
+!!! user "In plain words"
+    - **What:** every finished run in every dataset (the whole dataset folder: `dataset.yaml`,
+      `runs.csv`, group and session folders), plus the calibration store. Test runs in
+      `_unassigned/` are **not** backed up.
+    - **Where:** `/mnt/hermes/FlyCLOPS-Zero/data/<dataset>/…` (the same folders as on the rig) and
+      `/mnt/hermes/FlyCLOPS-Zero/calibrations/…`.
+    - **One way:** nothing on the rig is changed or deleted. Nothing in the backup is ever deleted
+      either, even if it is deleted on the rig. The backed-up files are read-only.
+    - **Never during a run:** if an experiment is running at 02:30, the backup waits for it to end
+      (up to 3 hours). A run that is still being recorded is copied the next night.
+    - **Only the configured data folder:** if you chose another folder in the console's **Data
+      folder** selector, that folder is **not** backed up. Tell the maintainer.
 
-    ```bash
-    rsync -a --info=progress2 /mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/ \
-          /path/to/lab/storage/OrcoCsChr_gradient/
-    ```
+### Check that it worked
 
-    `rsync` copies only new or changed files, so running it again each day is fast. `-a` keeps the
-    read-only permissions of locked sessions in the copy.
-3. Check the copy: the number of session folders and the size should match
-   (`du -sh` on both sides).
-4. Delete from the rig only with the maintainer's agreement, and never a dataset that is
-   still being collected.
+```bash
+cd /mnt/sda1/Rishika/FlyCLOPS-Zero
+python scripts/backup_data.py status
+```
 
-!!! warning
-    Copy whole session folders. A session without its `metadata.json` is not usable
-    data, and `runs.csv` can only be rebuilt from the `metadata.json` files.
+Look at two lines:
+
+- `last success:` should show **last night's date** (usually a time just after 02:30) and `ok`. The
+  line looks like `last success: 2026-11-30T14:50:33  ok  (0 files, 0.1 s)` (that one was a
+  backup started by hand; `0 files` just means nothing had changed since the previous copy).
+- `last attempt:` should say `ok`. If it says `FAILED: …`, see [Troubleshooting → Backup](troubleshooting.md#backup).
+
+`status` also shows `destination: … (NOT AVAILABLE)` when the share is not reachable, whether the
+`timer` is installed, and one line per dataset: `backed up` (with any unfinished sessions that
+wait) or `left out` (and why).
+
+### Extra backup, one dataset, leaving a dataset out
+
+```bash
+python scripts/backup_data.py now                               # back up now, e.g. before a long weekend (not during a run)
+python scripts/backup_data.py now --dataset OrcoCsChr_gradient  # just one dataset
+python scripts/backup_data.py now --dry-run                     # only list what would be copied
+python scripts/backup_data.py exclude Practice_strip            # never back up this dataset (e.g. a practice dataset)
+python scripts/backup_data.py include Practice_strip            # back it up again
+```
+
+All options: [Command line: `backup_data.py`](../reference/cli.md#backup_datapy).
+
+!!! warning "Deleting from the rig"
+    Delete data from the rig only with the maintainer's agreement, never a dataset that is still
+    being collected, and only after `status` shows a recent `last success` (and the dataset is
+    not `left out`). Copy or move whole session folders only: a session without its
+    `metadata.json` is not usable data, and `runs.csv` can only be rebuilt from the
+    `metadata.json` files.
+
+??? tech "Under the hood"
+    `scripts/backup_data.py nightly`, started by the systemd user timer `flyclops-backup.timer`,
+    runs `flyclopszero.datasets.backup.run_backup`: one `rsync -rt --inplace` per dataset and
+    one for the calibration store, without `--delete`, at `ionice -c3` / `nice 19`. A session is
+    copied once it has `summary.json`, is locked, or has a final `run.status` (or nothing in it
+    changed for 12 h). Changed files (e.g. `metadata.json` after a late review) replace their copy.
+    The destination must already exist; an unmounted share is never written to. Every attempt is
+    logged in `/mnt/sda1/FlyCLOPS-rig/backup/history.jsonl` (`last.json`, `last_ok.json`). Settings:
+    [`config.yaml: backup`](../reference/configuration.md#backup); design and failure handling:
+    [Datasets internals → Backups](../technical/datasets.md#backups).
 
 ---
 
@@ -379,7 +421,8 @@ both, so back up both (the store is small). After each experiment day:
 - [Run console (GUI)](run-console.md) · [Reviewing a run](review.md) · [Datasets & groups](datasets.md)
 - [Troubleshooting](troubleshooting.md)
 - Reference: [Data files & tables](../reference/data-files.md) (every table and column), [Events](../reference/events.md),
-  [Configuration keys](../reference/configuration.md) (`recording`, `postprocess`)
+  [Configuration keys](../reference/configuration.md) (`recording`, `postprocess`, `backup`),
+  [Command line: `backup_data.py`](../reference/cli.md#backup_datapy)
 - Technical: [Logger & HDF5 tables](../technical/logger.md), [Recorder stage](../technical/recorder.md),
   [Datasets & metadata internals](../technical/datasets.md), [Performance & latency](../technical/performance.md)
 - Source: `src/flyclopszero/run/session.py`, `src/flyclopszero/analysis/summary.py`,

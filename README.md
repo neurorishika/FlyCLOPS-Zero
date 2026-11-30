@@ -1,93 +1,97 @@
 # FlyCLOPS-Zero
 
-Real-time closed-loop visual/optogenetic stimulation for freely walking flies.
+[![Python](https://img.shields.io/badge/python-3.9-blue.svg)](https://www.python.org/downloads/)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue)](docs/index.md)
+[![Tests](https://img.shields.io/badge/tests-hardware--free-brightgreen)](tests/)
 
-How it works:
-- A Basler camera tracks the flies.
-- Experiments describe stimuli in arena millimetres.
-- The GPU projects them through the rig calibration, once per display refresh.
+**Real-time closed-loop projection rig for freely walking *Drosophila*.**
 
-What you get:
-- Every camera frame recorded at full resolution.
-- Every stimulus frame timestamped.
-- Every decision logged.
+📚 [Documentation](#-documentation) • 🚀 [Quick start](#-quick-start) • 🔧 [Installation](#-installation) • 📊 [Data](#-data)
 
-It replaces the legacy [FlyProjection](/mnt/sda1/Rishika/FlyProjection) scripts and runs the same paradigms; see [experiments/README.md](experiments/README.md).
+---
 
-## Documentation
+## 🧪 Overview
 
-Full documentation (operator guide with screenshots, experiment catalogue, technical guide, CLI/config/data reference,
-Python API) is an MkDocs Material site in `docs/`:
+A camera tracks every fly in a 75 mm arena, an experiment decides what light to draw where, and a projector draws it
+on the arena floor about 35 ms after the camera saw the flies.
+
+- 🎯 **Closed loop at camera rate**: 108 fps tracking, frame → projector vblank 16 ms (p50)
+- 📐 **Measured calibration**: dense camera↔projector map (0.02 mm held-out error), flat-field correct at every drive level
+- 🧾 **Nothing lost silently**: every camera frame recorded, every stimulus frame and decision timestamped
+- 🧪 **28 experiments** (trail, strip, chord, static), legacy-equivalent, counterbalanced per dataset
+- 🖥️ **Operator GUIs**: run console, calibration wizard, experiment simulator
+- ✅ **Hardware-free tests**: synthetic camera, simulated rig, legacy-session replays, fault matrix
+
+```text
+camera ─► tracker ─► experiment ─► renderer ─► projector
+  │           │           │            │
+  └─ camera.mp4     data.h5 (every row, frame-id keyed)     stimulus.mp4
+```
+
+## 🚀 Quick start
 
 ```bash
+./run_experiments.sh          # run console: dataset → flies → live run → review
+./calibrate.sh                # calibration wizard (--verify: check the active calibration)
+```
+
+No hardware? Rehearse with a synthetic camera or model flies:
+
+```bash
+python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --n-targets 4 --duration 30
+python scripts/simulate_experiment.py strip/gradient_motion
+```
+
+## 🔧 Installation
+
+Requires Ubuntu 22.04, an NVIDIA GPU with an NVENC-enabled ffmpeg, and Basler pylon (pypylon ≥ 2).
+
+```bash
+conda create -n flyclops-zero python=3.9
 conda activate flyclops-zero
-mkdocs serve          # live preview at http://127.0.0.1:8000
-mkdocs build          # static site in site/
+pip install -e .                 # src/flyclopszero
+pip install pyside2 pytest       # GUIs and tests
+python -m pytest -q tests -m "not slow"   # ~1.5 min, no hardware needed
 ```
 
-Start at `docs/index.md`; technicians: `docs/user-guide/run-console.md`.
+Rig state lives outside the repository: run data in `config.yaml: data_dir`, calibrations in the calibration store
+`<rig.state_dir>/calibrations/` (`python scripts/calibrations.py list`).
 
-## Quick start
+## 📊 Data
 
-```bash
-conda activate flyclops-zero
-python scripts/run_experiment.py closed_loop_trail_blueback --name <genotype> --n-targets 5
-```
-
-Ctrl+C stops cleanly; the data stays valid. Press it twice to force.
-
-Other tools:
-
-```bash
-python scripts/view_live.py                         # live tracking view while an experiment runs
-python scripts/run_focus.py                         # focus projector (grid) and camera (sharpness score)
-./calibrate.sh                                      # calibration wizard (GUI; scripts/calibrate.py)
-./calibrate.sh --verify                             # check the active calibration against the rig
-python scripts/calibrations.py list                 # the calibration store: which one is active, older ones
-python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # dry run, no hardware
-python -m pytest -q tests                           # test suite (no hardware needed)
-```
-
-## Output
-
-Run data lives outside the repository, in `config.yaml: data_dir` (this rig: `/mnt/sda1/FlyCLOPS-data/`;
-the run console's Data folder or `--data-dir` override it). A dataset run creates
-`/mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run_tag>/` (with `metadata.json`); a test run (synthetic camera,
-replay, `--headless`, `--fit-duration`, `--no-metadata`) creates
-`/mnt/sda1/FlyCLOPS-data/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`. Each session folder holds:
+Each run is one folder, `<data_dir>/<dataset>/<group>/<run_tag>/`:
 
 | file | contents |
-|---|---|
-| `data.h5` | tracking (px and mm), experiment state per fly, render timestamps, video index tables, events |
-| `camera.mp4` | every camera frame, full resolution (NVENC) |
-| `stimulus.mp4` | the stimulus in camera coordinates (overlays directly on `camera.mp4`) |
-| `overlay_x20.mp4` | camera + stimulus at 20× speed |
-| `data_legacy.h5` | legacy FlyProjection layout (`data`, `metadata`) for existing notebooks |
-| `session.json`, `summary.json`, `logs/` | full config and provenance, latency/drop summary, per-process logs |
-| `calibration.h5` | copy of the calibration the run used (its store id is in `session.json`) |
+| --- | --- |
+| `data.h5` | tracking (px and mm), experiment state per fly, render timestamps, events |
+| `camera.mp4` / `stimulus.mp4` | every camera frame (full resolution) / the stimulus in camera space |
+| `metadata.json` | flies, conditions, review decision |
+| `session.json`, `summary.json`, `calibration.h5` | config and provenance, latency/drop summary, the calibration used |
 
-When a run is finished its files become read-only except `metadata.json` (review and corrections still work);
-`python scripts/datasets.py unlock SESSION_DIR` / `lock SESSION_DIR` for a deliberate re-processing. The data
-folder and the calibration store (`/mnt/sda1/FlyCLOPS-rig/`) are on the same disk: back up both.
+Finished runs are read-only; data and calibrations are backed up nightly
+([details](docs/user-guide/data-outputs.md)).
 
-Calibrations are rig state, not code: they live in the calibration store `<rig.state_dir>/calibrations/`
-(`/mnt/sda1/FlyCLOPS-rig/calibrations/`), one folder per calibration, exactly one active
-(`config.yaml: rig.calibration: active`). Manage them with `scripts/calibrations.py`
-(`list`, `show`, `activate`, `status`, `note`, `path`, `add`); never delete one, mark it `rejected`.
+## 📚 Documentation
 
-## Requirements
+A full MkDocs Material site with an operator guide (screenshots of every GUI page), the experiment catalogue, a
+technical guide, CLI/config/data references and the Python API:
 
-- Ubuntu 22.04
-- NVIDIA GPU, with an ffmpeg build that has NVENC
-- Basler pylon / pypylon ≥ 2
+```bash
+mkdocs serve      # http://127.0.0.1:8000
+```
 
-Python dependencies are in `pyproject.toml`:
-- `moderngl` (GPU renderer)
-- `pyzmq`
-- `h5py`
-- `opencv`
-- `numba`
-- `python-kasa` (IR backlight plug)
-- `apriltag` (calibration)
+- 👩‍🔬 [Technician guide](docs/user-guide/index.md): [run console](docs/user-guide/run-console.md),
+  [calibration wizard](docs/user-guide/calibration-wizard.md), [troubleshooting](docs/user-guide/troubleshooting.md)
+- 🧪 [Experiments](docs/experiments/index.md) and [writing a new one](docs/experiments/writing.md)
+- ⚙️ [Technical guide](docs/technical/index.md) and [reference](docs/reference/index.md)
+- 🤖 Notes for coding agents and developers: [AGENTS.md](AGENTS.md), [docs/agent/](docs/agent/README.md)
 
-Developer notes, architecture and measured performance are in [AGENTS.md](AGENTS.md) and [docs/agent/](docs/agent/README.md) (`CLAUDE.md` imports `AGENTS.md`).
+## 🤝 Contributing
+
+Work on branch `flyclops-v1`. Keep `tests/` hardware-free, run `pytest` before finishing, and report before/after
+latency numbers for hot-path changes ([development guide](docs/development/index.md)).
+
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).

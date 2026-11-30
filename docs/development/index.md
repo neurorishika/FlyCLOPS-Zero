@@ -102,6 +102,7 @@ Package-by-package description: [Python API](../reference/api/index.md). Run-tim
 | `tests/test_run_robustness.py` | init timeout, stage exception, recorder drain, SIGTERM, killed supervisor, dropped rows, table type promotion, BlockID unwrap, tracker re-acquisition, every experiment's dry setup |
 | `tests/test_simulator.py` | baked fly model, `FlySim`, bake round trip, every experiment simulates, error reporting, rasteriser, simulator window autotest |
 | `tests/test_led.py` | LED panel autostart and failure reporting against a local fake `LEDClient` (no SSH, no Pi) |
+| `tests/test_backup.py` | nightly backup with the real `rsync` into a temporary destination: layout, read-only copies, nothing re-sent or deleted, unfinished sessions wait, opt-out / archived / `_unassigned` rules, missing destination never created, live-run detection, systemd unit text; skipped when `rsync` is not installed |
 
 The `slow` marker is applied by name in `tests/conftest.py` (`SLOW`: the GUI autotest, uniformity and power-law
 conversion tests, the simulated end-to-end calibration, dense registration and the fly-model bake round trip). If one
@@ -170,7 +171,8 @@ Step by step, with a template: [Writing a new experiment](../experiments/writing
 !!! safety "Never delete calibration files"
     - Calibrations live outside the repository, in the **calibration store** `<rig.state_dir>/calibrations/`
       (`/mnt/sda1/FlyCLOPS-rig/calibrations/`; `calibration/store.py`, CLI `scripts/calibrations.py`). The store is
-      the only copy (apart from each session's own `calibration.h5`); back it up with the data.
+      the only copy on the rig (apart from each session's own `calibration.h5`). It is copied nightly to
+      `<backup.dest>/calibrations/` with the data ([Backups](../technical/datasets.md#backups)).
     - Stored files are read-only and never modified; updates are new entries with a `parent`. Never delete one:
       mark it `rejected` (`scripts/calibrations.py status ID rejected --reason …`).
     - The active one is the store's `active` entry (`config.yaml: rig.calibration: active`). Change it with the

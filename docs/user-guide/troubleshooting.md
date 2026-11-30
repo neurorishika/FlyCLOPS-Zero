@@ -139,7 +139,7 @@ The **review** page shows **missed vblanks**: projector refreshes where no new p
 
 | Symptom / message | Cause | Fix |
 |---|---|---|
-| Setup page: free space chip **amber** (< 100 GB) or **red** (< 20 GB) | The data folder's disk is filling up. Each run writes the full camera video (roughly 65–100 MB per minute of recording, measured 2026-11-28). | Move finished datasets off the rig before starting. Do not start a long run with a red chip. |
+| Setup page: free space chip **amber** (< 100 GB) or **red** (< 20 GB) | The data folder's disk is filling up. Each run writes the full camera video (roughly 65–100 MB per minute of recording, measured 2026-11-28). | Ask the maintainer to free space (only data that `python scripts/backup_data.py status` shows as backed up). Do not start a long run with a red chip. |
 | Setup page: data folder `not reachable` | External drive unplugged, or the folder was deleted/renamed. | Reconnect the drive, or choose another folder with the data-folder selector. |
 | `PermissionError: [Errno 13] Permission denied` when a script writes into a session folder (e.g. re-running the legacy export, `summarize_session`, overwriting the overlay) | The session is **locked**: after post-processing every file except `metadata.json` is read-only, so finished data cannot be overwritten by mistake. New files can still be added. | For a deliberate re-processing: `python scripts/datasets.py unlock SESSION_DIR`, re-process, then `python scripts/datasets.py lock SESSION_DIR`. See [Locked sessions](data-outputs.md#locked-sessions). |
 | `data.h5` won't open: `already open for write` | A crash left the file marked "open". | The summary step repairs this automatically with `h5clear -s`. To do it by hand: `~/mambaforge/bin/h5clear -s data.h5` (make a copy first). |
@@ -148,9 +148,41 @@ The **review** page shows **missed vblanks**: projector refreshes where no new p
 
 !!! safety "Data safety"
     Never delete a session folder to "make room" during a working day without checking it was
-    reviewed and copied. Never delete calibrations from the calibration store
+    reviewed and backed up ([Backup](#backup)). Never delete calibrations from the calibration store
     (`/mnt/sda1/FlyCLOPS-rig/calibrations/`): mark a bad one `rejected`
     ([Managing calibrations](calibrations.md)). Each session folder also keeps its own `calibration.h5`.
+
+## Backup
+
+Check with `python scripts/backup_data.py status` (in a terminal in the repo folder). It prints the
+`last attempt:` and `last success:` lines; a failure shows `FAILED:` and the reason. The same
+messages, with times, are in the job's log: `journalctl --user -u flyclops-backup`.
+
+| What you see | Cause | Fix |
+|---|---|---|
+| `destination: /mnt/hermes/FlyCLOPS-Zero  (NOT AVAILABLE)`, or `FAILED: destination … does not exist (share not mounted?)` | The backup share (hermes) is not reachable: network down, server off, or the share not mounted. The backup never writes anywhere else. | Tell the maintainer. Once the share is back, start a backup by hand: `python scripts/backup_data.py now` (not during a run). Nothing is lost meanwhile: the next backup copies everything that is missing. |
+| `FAILED: a run is in progress for over 180 min: backup skipped (--during-run to force)` | An experiment (or a left-open console run) was still running 3 hours after 02:30. | Run `python scripts/backup_data.py now` when no run is in progress, or simply wait for the next night. |
+| `now` prints `a run is in progress: backup skipped (--during-run to force)` | `now` never waits for a run. | Start it again after the run. Use `--during-run` only if the maintainer agrees. |
+| `another backup is running` | A backup (perhaps the nightly one) is already copying. | Wait for it to finish, then check `status`. |
+| `FAILED: calibrations` (or a dataset name); the log says `rsync failed (exit N): …` | Copying that part failed (often a network drop). The other parts were still copied. | Run `python scripts/backup_data.py now` once; if it fails again, give the maintainer the message from `journalctl --user -u flyclops-backup`. |
+| `… copied file(s) could not be re-stamped / made read-only` | Files were copied but could not be locked on the share. | Run `now` again; if it repeats, tell the maintainer. |
+| `last success: never`, or a date older than last night | The backup has not succeeded since then. | Look at `last attempt:` for the reason (rows above). |
+| `timer: not installed (scripts/backup_data.py install)` | The nightly timer is not set up on this PC. | Tell the maintainer; they run `python scripts/backup_data.py install`. |
+| `nightly: OFF (backup.enabled)` | The nightly backup was switched off in `config.yaml`. | Ask the maintainer whether that is intended. `now` still works. |
+| A dataset shows `left out:  NAME  (dataset.yaml: backup: false)` | Someone excluded it (e.g. a practice dataset). | If it holds real data: `python scripts/backup_data.py include NAME`. |
+| `backed up: NAME  (1 unfinished session(s) wait)` | A run that is still being written (or crashed less than 12 h ago) is left for the next night. | Nothing, unless it stays there for days: then tell the maintainer. |
+
+!!! safety "Data safety"
+    The backup never deletes anything, on the rig or on the share. Don't delete files from the
+    share by hand, and don't delete runs from the rig before `status` shows they were backed up.
+
+??? tech "Under the hood"
+    Messages come from `scripts/backup_data.py` and `src/flyclopszero/datasets/backup.py`
+    (`run_backup`, `wait_for_idle`, `BackupLock`). Exit codes: 0 ok, 1 another backup running,
+    2 failed, 3 run in progress. Every attempt is a line in
+    `/mnt/sda1/FlyCLOPS-rig/backup/history.jsonl`. See
+    [Datasets internals → Backups](../technical/datasets.md#backups) and
+    [Command line: `backup_data.py`](../reference/cli.md#backup_datapy).
 
 ## LED panel
 
@@ -181,6 +213,7 @@ The **review** page shows **missed vblanks**: projector refreshes where no new p
 
 - [FAQ](faq.md)
 - [Daily checklist](daily-checklist.md)
+- [Your data files → Backing up](data-outputs.md#backing-up)
 - [Run console](run-console.md)
 - [Events](../reference/events.md)
 - [Supervisor & shutdown](../technical/supervisor.md)

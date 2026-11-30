@@ -169,6 +169,45 @@ default is given as *(code: …)*. "Read in" names the file that uses the key.
 | `metadata.defaults.<field>` | — | string | Any other form field default (`room`, `experimenter`, `housing`, `food`). | Same merge; `experimenter` is still taken from the dataset's last run first. |
 | `metadata.vocab.<field>` | `species: [Drosophila melanogaster]` | list of strings | Seed words for a drop-down. | Fields in `schema.VOCAB_FIELDS`: `experimenter`, `room`, `assay_type`, `species`, `strain`, `genotype`, `manipulation`, `housing`, `food`. Merged with values used in earlier runs (`DataRoot.vocabulary`). See [Datasets internals](../technical/datasets.md). |
 
+### `backup`
+
+!!! user "In plain words"
+    Settings of the nightly backup (`scripts/backup_data.py`): where the copies go, at what time,
+    and what is included. A technician does not normally change them. To leave out a single dataset,
+    don't edit this section: use `python scripts/backup_data.py exclude NAME`. After changing
+    `backup.time`, run `python scripts/backup_data.py install` again, otherwise the timer keeps the old time.
+
+```yaml title="config.yaml (2026-11-30)"
+backup:
+  enabled: true            # false: the nightly job does nothing (`backup_data.py now` still works)
+  dest: /mnt/hermes/FlyCLOPS-Zero   # must already exist: an unmounted share is never written to
+  time: "02:30"            # nightly start (HH:MM)
+  calibrations: true       # also copy <rig.state_dir>/calibrations
+  include_archived: true   # archived datasets too
+  include_unassigned: false  # test runs (_unassigned) are not backed up
+  bwlimit_mbps: 0          # 0 = no limit
+  wait_for_run_min: 180    # a run in progress: wait up to this long (checks every 5 min), then skip the night
+  stale_after_h: 12        # an unfinished session (crashed run) untouched this long is copied anyway
+```
+
+| key | default | type / unit | plain meaning | technical detail |
+|---|---|---|---|---|
+| `backup.enabled` | `true` (code: `true`) | bool | Whether the nightly backup does anything. | Checked only by `backup_data.py nightly` (exits 0 with `backup.enabled is false: nothing to do`, nothing recorded). `now` ignores it. The timer stays installed either way (`uninstall` removes it). |
+| `backup.dest` | `/mnt/hermes/FlyCLOPS-Zero` (code: none) | path | The backup folder (the lab's SMB share on this rig). | Must already exist: `run_backup` refuses (`destination … does not exist (share not mounted?)`, exit 2) and never creates it; it creates only `<dest>/data/` and `<dest>/calibrations/` inside it. Unset: `no destination (config.yaml: backup.dest)`. `now --dest DIR` overrides it for one call. |
+| `backup.time` | `"02:30"` (code: `"02:30"`) | `HH:MM` string | When the nightly backup starts. | Written into the timer as `OnCalendar=*-*-* HH:MM:00` (plus `RandomizedDelaySec=5min`) by `backup_data.py install` only; `unit_files` raises `ValueError` if it is not `H:MM`/`HH:MM`. Quote it in YAML. |
+| `backup.calibrations` | `true` (code: `true`) | bool | Also copy the calibration store. | `<rig.state_dir>/calibrations/` → `<dest>/calibrations/`. Skipped if `rig.state_dir` is unset, with `now --no-calibrations`, and whenever `now --dataset` is used. |
+| `backup.include_archived` | `true` (code: `true`) | bool | Also copy archived datasets. | `false`: datasets with `status: archived` are listed as `left out … (archived)`, unless named with `now --dataset`. |
+| `backup.include_unassigned` | `false` (code: `false`) | bool | Also copy test runs (`_unassigned/`). | → `<dest>/data/_unassigned/`, finished test-run folders only (folders with `session.json` or `metadata.json` count as sessions). Also `now --include-unassigned` or `--dataset _unassigned`. |
+| `backup.bwlimit_mbps` | `0` (code: `0`) | Mbit/s, 0 = no limit | Caps the network speed of the copy. | Passed to rsync as `--bwlimit=<int(mbps × 1000 / 8)>` KB/s. |
+| `backup.wait_for_run_min` | `180` (code: `180`) | minutes | How long the nightly job waits for a running experiment to end before giving up for the night. | `wait_for_idle` polls every 300 s for a live run (`/dev/shm/fcz_<pid>_*_cam` with a living pid). After the deadline: `a run is in progress for over 180 min: backup skipped (--during-run to force)`, recorded as a failed attempt, exit 3. Not used by `now` (no waiting). |
+| `backup.stale_after_h` | `12` (code: `12`) | hours, 0 = never | When a session that never finished (crashed run) is copied anyway. | `session_finished`: a session is finished if it has `summary.json`, a read-only `data.h5` (locked), or a `metadata.json: run.status` other than `running`; otherwise only if nothing in it changed for `stale_after_h` hours. Unfinished sessions are passed to rsync as `--exclude` and listed as `not yet (unfinished session): …`. |
+
+Defaults live in `flyclopszero.datasets.backup.DEFAULTS`; a key set to `null` in `config.yaml` falls back to it.
+`scripts/backup_data.py --set backup.KEY=VALUE` overrides a key for one call (value parsed as YAML; non-`backup`
+keys are refused). The per-dataset switch is not here but in `dataset.yaml: backup: false`
+(`backup_data.py exclude`/`include`). See [Command line: `backup_data.py`](cli.md#backup_datapy) and
+[Datasets internals → Backups](../technical/datasets.md#backups).
+
 ### `rig`
 
 | key | default | type | plain meaning | technical detail |

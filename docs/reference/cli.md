@@ -41,6 +41,7 @@ python scripts/run_experiment.py --help
 | [`run_experiments.sh`](#run_experimentssh-and-the-desktop-icon) / desktop icon | Open the run console | yes | technician, daily |
 | [`scripts/run_experiment.py`](#run_experimentpy) | Run console, scripted runs, test runs | yes (Basler); no with synthetic/replay | technician, developer |
 | [`scripts/datasets.py`](#datasetspy) | List, create, show, review, archive datasets | no | technician |
+| [`scripts/backup_data.py`](#backup_datapy) | Nightly backup of runs and calibrations; check it, run it now, leave a dataset out | no | technician (check), maintainer (setup) |
 | [`scripts/simulate_experiment.py`](#simulate_experimentpy) | Check an experiment's design with model flies | no | technician, developer |
 | [`calibrate.sh`](#calibratesh) / [`scripts/calibrate.py`](#calibratepy) | Calibration wizard and verification | yes (unless `--simulate`/`--autotest`) | technician, with care |
 | [`scripts/check_arena.py`](#check_arenapy) | Has the arena moved relative to the calibration? | yes (camera) | technician |
@@ -490,6 +491,206 @@ nothing to review
 !!! safety "Safety"
     No hardware. `review` changes `metadata.json` (the post-run decision; corrections are
     recorded, not overwritten silently). Archiving never deletes data.
+
+### `backup_data.py`
+
+!!! user "In plain words"
+    Copies your finished runs and the calibration store from the rig to the lab's backup share
+    (`/mnt/hermes/FlyCLOPS-Zero/` on this rig). It runs **by itself every night at 02:30**; you
+    only use it by hand to **check that last night's backup worked** (`status`), to make an extra
+    backup now (`now`, for example before a long weekend), or to leave a practice dataset out
+    (`exclude`). The copy is one way: nothing on the rig is changed, nothing in the backup is
+    ever deleted, and the backed-up files are read-only. It never copies while a run is in
+    progress, so it cannot disturb an experiment. See also
+    [Backing up](../user-guide/data-outputs.md#backing-up).
+
+```text title="python scripts/backup_data.py --help"
+usage: backup_data.py [-h] [--data-dir DATA_DIR] [--set backup.KEY=VALUE]
+                      {status,now,nightly,exclude,include,install,uninstall}
+                      ...
+
+Back up run data and calibrations (one-way rsync, nothing deleted, copies read-only).
+
+    python scripts/backup_data.py status                 # settings, timer, last backup, per-dataset on/off, pending
+    python scripts/backup_data.py now [--dry-run] [--dataset NAME ...] [--include-unassigned] [--no-calibrations]
+    python scripts/backup_data.py exclude NAME           # dataset.yaml: backup: false (left out of every backup)
+    python scripts/backup_data.py include NAME           # back in
+    python scripts/backup_data.py install                # systemd user timer, nightly at backup.time
+    python scripts/backup_data.py uninstall              # remove the timer (backups already made stay)
+    python scripts/backup_data.py nightly                # what the timer runs: honours backup.enabled, waits out a run
+
+Settings: ``config.yaml: backup`` (dest, time, calibrations, include_archived, include_unassigned,
+bwlimit_mbps, wait_for_run_min, stale_after_h); ``--set backup.key=value`` overrides one for this call.
+Destination layout: ``<dest>/data/<dataset>/...`` and ``<dest>/calibrations/...``. History:
+``<rig.state_dir>/backup/history.jsonl``. Detail: docs/agent/datasets.md.
+
+positional arguments:
+  {status,now,nightly,exclude,include,install,uninstall}
+    now                 back up now (ignores backup.enabled; does not wait for
+                        a run to end)
+    nightly             the timer's job: skipped if backup.enabled is false;
+                        waits while a run is in progress
+
+optional arguments:
+  -h, --help            show this help message and exit
+  --data-dir DATA_DIR   data root (default: config.yaml data_dir)
+  --set backup.KEY=VALUE
+                        override a backup setting
+```
+
+```text title="python scripts/backup_data.py now --help"
+usage: backup_data.py now [-h] [--dry-run] [--dataset NAME]
+                          [--include-unassigned] [--no-calibrations]
+                          [--dest DEST] [--during-run]
+
+optional arguments:
+  -h, --help            show this help message and exit
+  --dry-run
+  --dataset NAME        only this dataset (repeatable; _unassigned allowed)
+  --include-unassigned
+  --no-calibrations
+  --dest DEST           another destination for this call
+  --during-run          copy even while a run is in progress
+```
+
+`--data-dir` and `--set` go **before** the subcommand
+(`python scripts/backup_data.py --set backup.bwlimit_mbps=200 now`).
+
+#### Subcommands
+
+| Subcommand | Arguments | What it does |
+|---|---|---|
+| `status` | — | Prints the destination (with `(NOT AVAILABLE)` if the folder is not there), whether the nightly job is on and at what time, the main settings, whether the timer is installed (with its next/last run from `systemctl --user list-timers`), the **last attempt** and **last success** (time, `ok` or `FAILED: …`, files, seconds), and one line per dataset: `backed up` (with the number of unfinished sessions that wait) or `left out` (with the reason). Copies nothing. |
+| `now` | `[--dry-run] [--dataset NAME …] [--include-unassigned] [--no-calibrations] [--dest DEST] [--during-run]` | Backs up immediately, even if `backup.enabled` is false. If a run is in progress it does **not** wait: it stops with exit code 3, unless `--during-run` (or `--dry-run`) is given. |
+| `nightly` | — | What the timer runs. Does nothing if `backup.enabled` is false. If a run is in progress it checks again every 5 minutes for up to `backup.wait_for_run_min` (180) minutes, then skips the night. |
+| `exclude` | `NAME` | Writes `backup: false` into the dataset's `dataset.yaml`: the dataset is left out of every backup from now on (copies already made stay). Prints `NAME: backup off (dataset.yaml)`. |
+| `include` | `NAME` | Removes that line again. Prints `NAME: backup on (dataset.yaml)`. |
+| `install` | — | Writes the systemd user units `~/.config/systemd/user/flyclops-backup.service` and `.timer` for `backup.time`, runs `systemctl --user daemon-reload` and `enable --now flyclops-backup.timer`, then prints the timer. **Run it again after changing `backup.time`.** |
+| `uninstall` | — | Disables the timer and deletes the two unit files. Backups already made are untouched. |
+
+#### Options of `now`
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--dry-run` | off | List what would be copied (`would be copied`); write nothing at the destination. Recorded in `history.jsonl` only, not in `last.json`. |
+| `--dataset NAME` | all datasets | Only this dataset; repeat for several. `_unassigned` is allowed. With `--dataset`, calibrations are **not** copied and archived datasets are copied even when `include_archived` is false; a dataset with `backup: false` is still left out, and an unknown name is reported as `no such dataset`. |
+| `--include-unassigned` | off (`backup.include_unassigned`) | Also copy test runs from `_unassigned/`. |
+| `--no-calibrations` | off (`backup.calibrations: true`) | Skip the calibration store. |
+| `--dest DEST` | `backup.dest` | Another destination folder for this call. It must already exist. |
+| `--during-run` | off | Copy even while a run is in progress (the copy still runs at idle priority). |
+
+Global options: `--data-dir DIR` (default `config.yaml: data_dir`; the run console's remembered data
+folder is **not** used) and `--set backup.KEY=VALUE` (repeatable; the value is parsed as YAML; only
+`backup.*` keys are accepted, anything else is an error).
+
+#### What is copied where
+
+| Source (on the rig) | Destination | Rule |
+|---|---|---|
+| `<data_dir>/<dataset>/` (`/mnt/sda1/FlyCLOPS-data/…`) | `<dest>/data/<dataset>/` | Every dataset with a `dataset.yaml`, archived ones too (`include_archived`), except `backup: false`. Same tree: `dataset.yaml`, `runs.csv`, group folders, session folders. |
+| a session folder still being recorded | — (next night) | Only **finished** sessions are copied: one with `summary.json`, a locked `data.h5`, or a final `run.status` in `metadata.json`. A session untouched for `stale_after_h` (12 h, e.g. a crashed run) counts as finished. |
+| `<data_dir>/_unassigned/` | `<dest>/data/_unassigned/` | Only with `include_unassigned`, `--include-unassigned` or `--dataset _unassigned`. |
+| `<data_dir>/_attic/` and other folders starting with `_` or `.` | — | Never. |
+| `<rig.state_dir>/calibrations/` (`/mnt/sda1/FlyCLOPS-rig/calibrations/`) | `<dest>/calibrations/` | Unless `calibrations: false`, `--no-calibrations` or `--dataset`. |
+
+A file that changes on the rig after it was backed up (for example `metadata.json` after a late
+review, or `runs.csv`) is copied again and replaces the older copy. A file deleted or pruned on the
+rig stays in the backup.
+
+#### How it is scheduled
+
+Not cron: a **systemd user timer**, `flyclops-backup.timer`, installed by `install`. On the rig PC it
+is installed (2026-11-30) and "linger" is on for the rig user, so it also runs when nobody is logged in.
+
+```console title="Is the timer installed? (real output, 2026-11-30)"
+$ systemctl --user list-timers flyclops-backup.timer --no-pager
+NEXT                        LEFT     LAST PASSED UNIT                  ACTIVATES
+Tue 2026-12-01 02:31:46 EST 11h left n/a  n/a    flyclops-backup.timer flyclops-backup.service
+```
+
+The printed time is 02:30 plus a random delay of up to 5 minutes (`RandomizedDelaySec=5min`). The
+job's output goes to the user journal: `journalctl --user -u flyclops-backup`.
+
+#### Examples
+
+```bash
+python scripts/backup_data.py status                               # did last night's backup work?
+python scripts/backup_data.py now --dry-run                        # what would be copied (writes nothing)
+python scripts/backup_data.py now                                  # extra backup now (no run in progress)
+python scripts/backup_data.py now --dataset OrcoCsChr_gradient     # one dataset only (no calibrations)
+python scripts/backup_data.py now --dataset _unassigned            # test runs, once
+python scripts/backup_data.py exclude Practice_strip               # never back up this dataset
+python scripts/backup_data.py include Practice_strip               # back up again
+python scripts/backup_data.py --set backup.bwlimit_mbps=200 now    # cap the copy at 200 Mbit/s this time
+python scripts/backup_data.py install                              # (re)install the nightly timer
+```
+
+Each message of `now` / `nightly` starts with the time, e.g. `[02:31:50] calibrations: 0 file(s) copied -> /mnt/hermes/FlyCLOPS-Zero/calibrations`,
+and the last line is the summary: `backup ok: N file(s) in S s, U unfinished session(s) left for later`
+(or `backup FAILED…`). The real record of the rig's first backup (`/mnt/sda1/FlyCLOPS-rig/backup/last.json`, 2026-11-30):
+
+```json title="/mnt/sda1/FlyCLOPS-rig/backup/last.json"
+{
+ "started": "2026-11-30T14:50:33",
+ "dest": "/mnt/hermes/FlyCLOPS-Zero",
+ "data_dir": "/mnt/sda1/FlyCLOPS-data",
+ "dry_run": false,
+ "jobs": [
+  {
+   "name": "calibrations",
+   "src": "/mnt/sda1/FlyCLOPS-rig/calibrations",
+   "dest": "/mnt/hermes/FlyCLOPS-Zero/calibrations",
+   "files": 0,
+   "excluded": 0,
+   "rc": 0,
+   "not_finished": 0
+  }
+ ],
+ "ok": true,
+ "skipped_datasets": [],
+ "unfinished": [],
+ "seconds": 0.1
+}
+```
+
+`files: 0` means nothing had changed since the previous copy.
+
+#### Exit codes { #backup_datapy-exit-codes }
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Backup (or dry run) succeeded; `nightly` with `backup.enabled: false`; `status`, `exclude`, `include`, `install`, `uninstall` done |
+| 1 | `another backup is running` (a second copy was started while one holds the lock); nothing recorded |
+| 2 | Backup failed: no destination set, destination folder missing (`share not mounted?`), `rsync not installed`, an rsync job failed, or copied files could not be made read-only. Also argparse errors (bad option, `--set` on a non-`backup.` key) |
+| 3 | A run was in progress: `now` (without `--during-run`) refuses at once, `nightly` gives up after `wait_for_run_min`. Recorded as a failed attempt |
+| other | `install`: the exit code of a failing `systemctl --user` call |
+
+!!! safety "Safety"
+    - No rig hardware. It only **reads** the data folder and the calibration store; it writes only
+      under `backup.dest` and `<rig.state_dir>/backup/` (and, for `exclude`/`include`, one
+      `dataset.yaml`; for `install`/`uninstall`, `~/.config/systemd/user/`).
+    - It never deletes anything at the destination, and never creates a destination that is not
+      there: if the share is not mounted, the backup fails instead of filling a local folder.
+    - Don't use `--during-run` while an experiment is recording unless you must: the copy runs at
+      idle priority, but the disk and network are shared with the recorders.
+    - The backup holds the **latest** version of each file, not a history of versions: a file
+      changed by mistake on the rig is copied over its backup the next night. Files deleted on the
+      rig are kept.
+
+??? tech "Under the hood"
+    `scripts/backup_data.py` → `flyclopszero.datasets.backup` (`plan`, `run_backup`, `wait_for_idle`,
+    `BackupLock`, `record`, `unit_files`). Settings: `backup.settings(rig)` = `config.yaml: backup` over
+    `backup.DEFAULTS` (keys set to `null` fall back to the default). One `rsync -rt --inplace
+    --chmod=Du+rwx,Fu+rw --modify-window=2 --timeout=600 --exclude=.*.tmp` per job (no `--delete`),
+    prefixed with `ionice -c3` and `nice -n 19` when available; unfinished sessions are passed as
+    `--exclude=/<group>/<run>/`; `bwlimit_mbps` becomes `--bwlimit` in KB/s. The units:
+    `Type=oneshot`, `ExecStart=<python> <repo>/scripts/backup_data.py nightly`, `Nice=19`,
+    `IOSchedulingClass=idle`, `After=network-online.target`; timer `OnCalendar=*-*-* HH:MM:00`,
+    `Persistent=true` (a night missed while the PC was off runs at the next start),
+    `RandomizedDelaySec=5min`. One backup at a time: `flock` on `<rig.state_dir>/backup/lock`.
+    Every attempt is appended to `<rig.state_dir>/backup/history.jsonl`; real attempts also replace
+    `last.json`, successful ones `last_ok.json`. Design and SMB details:
+    [Datasets internals → Backups](../technical/datasets.md#backups).
 
 ### `simulate_experiment.py`
 

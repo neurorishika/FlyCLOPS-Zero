@@ -14,6 +14,7 @@
     | `datasets.store` | Datasets on disk: `DataRoot` (the data folder: list, create, `_unassigned/`, run numbers per rig per day, vocabularies) and `Dataset` (`dataset.yaml`, explicit groups, `runs()`, `order_history(cell)` for counterbalancing, `awaiting_review`, `write_index` → `runs.csv`). `counts_for_balancing` = completed and included. JSON writes are atomic. | `DataRoot`, `Dataset`, `load_meta`, `save_meta`, `new_meta`, `run_state`, `counts_for_balancing` |
     | `datasets.autofill` | Smart defaults for the setup form, most specific first: system values; this dataset's last run (sex, counts, cohort, starvation, experimenter); today's last run on this rig (temperature, humidity); dataset defaults; lab defaults (`config.yaml: metadata`). | `suggest_pre`, `cohorts` |
     | `datasets.form` | PySide2 panels used by the run console and `scripts/datasets.py review`: `SetupPanel` (dataset + flies; problems listed inline keep Start disabled), `ReviewPanel` (outcome, corrections, include/reject), dialogs for new datasets and groups, vocabulary confirmation. | `SetupPanel`, `ReviewPanel`, `MetadataFields`, `GroupDialog`, `NewDatasetDialog`, `apply_review`, `review_runs` |
+    | `datasets.backup` | The nightly backup behind `scripts/backup_data.py`: what to copy (`plan`: datasets except `dataset.yaml: backup: false`, finished sessions only, calibration store), the one-way rsync (`rsync_command`, `run_backup`; nothing deleted, copies read-only, mtimes re-stamped for the SMB share), waiting out a live run (`active_runs`, `wait_for_idle`), the lock and history (`BackupLock`, `record` → `history.jsonl`, `last.json`, `last_ok.json`) and the systemd user units (`unit_files`). Settings: `config.yaml: backup` over `DEFAULTS`. | `DEFAULTS`, `settings`, `plan`, `run_backup`, `session_finished`, `set_dataset_backup`, `active_runs`, `wait_for_idle`, `unit_files` |
 
     File formats (`dataset.yaml`, `runs.csv`, `metadata.json`): [Data files & tables](../data-files.md).
     Design and rules (group confirmation, review lock, counterbalancing cell):
@@ -68,8 +69,31 @@ strip/gradient_motion ['OrcoCsChr [ATR]']
     options:
       show_source: false
 
+## Example: what a backup would copy
+
+```python title="Plan a backup of a scratch data folder (copies nothing)"
+from flyclopszero.datasets import backup
+
+cfg = dict(backup.DEFAULTS)
+p = backup.plan("/tmp/demo_data", cfg, calibrations_dir=None)
+print([(j["name"], j["dest"], j["exclude"]) for j in p["jobs"]])
+print(p["skipped_datasets"], p["unfinished"])
+```
+
+```text
+[('Demo_gradient', 'data/Demo_gradient', [])]
+[] []
+```
+
+`run_backup(data_dir, dest, cfg, calibrations_dir)` then runs one rsync per job. It refuses a `dest` that does not
+exist. Day-to-day use: [Command line: `backup_data.py`](../cli.md#backup_datapy); design:
+[Datasets internals → Backups](../../technical/datasets.md#backups).
+
+::: flyclopszero.datasets.backup
+
 ## See also
 
 - [Datasets & groups](../../user-guide/datasets.md), [Reviewing a run](../../user-guide/review.md).
-- [Command line: `datasets.py`](../cli.md#datasetspy).
+- [Command line: `datasets.py`](../cli.md#datasetspy), [`backup_data.py`](../cli.md#backup_datapy).
+- [Configuration keys: `backup`](../configuration.md#backup).
 - [Data files & tables](../data-files.md#metadatajson).

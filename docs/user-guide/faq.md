@@ -108,6 +108,19 @@
     Yes. Each run also writes `data_legacy.h5` in the old FlyProjection layout, for
     `observer.ipynb`. See [Your data files](data-outputs.md).
 
+??? question "Is my data backed up? How do I check?"
+    Yes, every night at 02:30 the rig copies all finished runs and the calibration store to
+    `/mnt/hermes/FlyCLOPS-Zero/` (test runs in `_unassigned/` are not included). Check with
+    `python scripts/backup_data.py status`: `last success:` should show last night's date and `ok`.
+    Nothing in the backup is ever deleted, and you never need to copy data by hand. If it failed,
+    see [Troubleshooting → Backup](troubleshooting.md#backup); details in
+    [Backing up](data-outputs.md#backing-up).
+
+??? question "I deleted or changed a file on the rig. Is the backup affected?"
+    A deleted file stays in the backup. A **changed** file (for example `metadata.json` after a
+    review) is copied again the next night and replaces the old copy: the backup holds the latest
+    version, not old versions.
+
 ??? question "`data.h5` says it is 'already open for write'. Is it broken?"
     Usually not: a crash left a flag set. The end-of-run summary repairs it automatically with
     `h5clear -s`. See [Troubleshooting](troubleshooting.md#disk-space-and-data-files).
@@ -151,6 +164,7 @@
     | Fly detection, fly count, identities | [Tracker stage](../technical/tracker.md) | `src/flyclopszero/behavior/tracker.py` |
     | What the flies see, schedules, orders | [Experiment stage](../technical/experiment-stage.md), [Experiments](../experiments/index.md) | `experiments/<family>/<name>/experiment.py` |
     | Datasets, groups, review, counterbalancing | [Datasets & metadata internals](../technical/datasets.md) | `src/flyclopszero/datasets/` |
+    | Nightly backup | [Datasets internals → Backups](../technical/datasets.md#backups) | `src/flyclopszero/datasets/backup.py`, `scripts/backup_data.py` |
     | Files, tables, columns | [Logger & HDF5 tables](../technical/logger.md), [Data files](../reference/data-files.md) | `core/tables.py`, `processes/logger_process.py` |
     | Calibration and light uniformity | [Calibration internals](../technical/calibration.md), [Uniformity](../technical/uniformity.md) | `src/flyclopszero/calibration/` |
     | Latency, dropped frames | [Performance & latency](../technical/performance.md) | `analysis/summary.py` |
