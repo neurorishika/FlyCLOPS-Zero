@@ -406,6 +406,7 @@ class MetadataFields(QtWidgets.QWidget):
         today = self.today()
 
         def dob(w):
+            """Date of birth from an age spin box, or empty if no age is set."""
             return S.dob_from_age(w.value(), today) if w.value() >= 0 else ""
 
         pre: Dict[str, Any] = {k: v for k, v in self._sys.items() if not k.startswith("_")}

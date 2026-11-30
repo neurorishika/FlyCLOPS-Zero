@@ -69,6 +69,7 @@ def main() -> int:
     win.show()
 
     def display(img):
+        """Show ``img`` on the projector window and process Qt events."""
         win.show_image(img)
         app.processEvents()
 

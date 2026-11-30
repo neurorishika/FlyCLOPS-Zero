@@ -55,6 +55,7 @@ def main(ctx: ProcessContext) -> None:
     stream = StreamSender(zctx, ctx.addresses["log"])
 
     def log_event(event: str, /, **data):
+        """Send an ``events`` log row from this stage with ``data`` as JSON."""
         stream.send("events", {"t_ns": now_ns(), "source": NAME, "event": event, "data": json.dumps(data, default=str)})
 
     from flyclopszero.calibration.model import load_run_calibration

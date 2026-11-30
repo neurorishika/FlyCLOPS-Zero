@@ -167,6 +167,7 @@ def main() -> int:
         def wait_worker(then):
             """Call ``then`` once the window's background worker has finished (polled every 100 ms)."""
             def poll():
+                """Re-check every 100 ms until the worker is idle, then schedule ``then``."""
                 if win.worker is not None and win.worker.isRunning():
                     QtCore.QTimer.singleShot(100, poll)
                 else:
@@ -185,9 +186,11 @@ def main() -> int:
         from flyclopszero.calibration import gui as G
 
         def idx(cls):
+            """Index of the wizard page of class ``cls``."""
             return next(i for i, p in enumerate(win.pages) if isinstance(p, cls))
 
         def page(cls):
+            """The wizard page of class ``cls``."""
             return win.pages[idx(cls)]
 
         def s_setup(nxt):

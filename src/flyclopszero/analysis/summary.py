@@ -149,6 +149,7 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
     out["log_rows_dropped"] = dropped
 
     def fmt(d):
+        """Format a dict of numbers as ``key=value`` pairs (one decimal), or ``n/a`` if empty."""
         return " ".join(f"{k}={v:.1f}" for k, v in d.items()) if d else "n/a"
 
     lines.append("=" * 72)

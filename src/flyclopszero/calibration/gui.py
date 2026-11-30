@@ -493,6 +493,7 @@ class FilterPage(Page):
         """Run :meth:`~CalibrationEngine.auto_exposure` (calibration exposure) in the worker, then update
         the exposure box and show the white field again."""
         def done(e):
+            """Refresh the exposure box and show the white field again."""
             self._sync_exp()
             self.E.show_white(self.level.value() / 100)
 
@@ -502,6 +503,7 @@ class FilterPage(Page):
         """Run :meth:`~CalibrationEngine.visibility` in the worker and log the white-black p90 (OK from
         20 grey levels), then show the white field again."""
         def done(c):
+            """Log the visibility contrast with its verdict and show the white field again."""
             self.win.log(f"projector visibility: white-black p90 = {c:.0f} grey levels ({'OK' if c >= 20 else 'TOO LOW - filters?'})")
             self.E.show_white(self.level.value() / 100)
 
@@ -584,6 +586,7 @@ class CameraPositionPage(Page):
         record ``quality['camera_position']``, then :meth:`~CalibrationEngine.apply_roi` on the arena.
         Complete once the ROI is set."""
         def work():
+            """Find the arena on the full sensor, record its position and set the ROI on it."""
             self.E.full_sensor()
             pos = self.E.camera_position()
             if pos is None:
@@ -592,6 +595,7 @@ class CameraPositionPage(Page):
             return self.E.apply_roi(center=pos["center"], radius=pos["radius"])
 
         def done(roi):
+            """Show the ROI that was set and mark the step complete."""
             self.res.setText(self.res.text() + f"<br><span style='color:{GOOD}'>ROI set: {roi['width']}x{roi['height']}+{roi['offset_x']}+{roi['offset_y']}</span>")
             self.complete = True
 
@@ -788,6 +792,7 @@ class ProjectorArenaPage(Page):
         """Run :meth:`~CalibrationEngine.bootstrap_projector_circle` in the worker, then load the circle and
         record its source as auto."""
         def done(r):
+            """Load the auto projector circle, record its source and show it for checking by eye."""
             self._load()
             self.E.report["projector_arena_source"] = "auto: physical edge through AprilTag homography"  # registration re-derives it
             self.res.setText(f"<span style='color:{GOOD}'>auto: centre ({r[0][0]:.1f}, {r[0][1]:.1f}), r {r[1]:.1f} px</span> "
@@ -888,10 +893,12 @@ class EdgesPage(Page):
         """In the worker: :meth:`~CalibrationEngine.ir_coating_edge`, then
         :meth:`~CalibrationEngine.capture_rim_image`; then redraw."""
         def work():
+            """Measure the IR coating edge, then capture the projector-lit rim image."""
             self.E.ir_coating_edge()
             return self.E.capture_rim_image()
 
         def done(_):
+            """Redraw the rim view and update the label."""
             self.redraw()
             self.update_label()
 
@@ -932,6 +939,7 @@ class EdgesPage(Page):
         """Run :meth:`~CalibrationEngine.find_rim_marks` in the worker; the dots found replace the clicked
         points and any fit is discarded."""
         def done(pts):
+            """Replace the clicked points with the marks found, discard any fit and redraw."""
             self.pts = list(pts)
             self.E.machined = None
             self.redraw()
@@ -1053,9 +1061,11 @@ def stability_plot(rows, w: int = 1400, h: int = 700) -> Optional[np.ndarray]:
     L, R, T, B = 90, 30, 30, 60
 
     def X(x):
+        """Map time (min) to the plot's x pixel."""
         return int(L + (x - t.min()) / max(t.max() - t.min(), 1e-6) * (w - L - R))
 
     def Y(y):
+        """Map a value (mm) to the plot's y pixel."""
         return int(h - B - (y - lo) / (hi - lo) * (h - T - B))
 
     for yv in np.linspace(lo, hi, 6):
@@ -1137,10 +1147,12 @@ class VerifyPage(Page):
         dur = 60.0 * self.st_min.value()
 
         def prog(label, frac):
+            """Forward stability-test progress to the window's progress and status signals."""
             self.win.progress_signal.emit(int(frac * 100))
             self.win.status_signal.emit(str(label), float(frac))
 
         def done(rows):
+            """Show the stability plot of the test's rows in the view."""
             img = stability_plot(rows)
             if img is not None:
                 self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
@@ -1154,6 +1166,7 @@ class VerifyPage(Page):
         :meth:`~CalibrationEngine.verify_all`, then :meth:`~CalibrationEngine.adopt_derived_projector_circle`;
         then :meth:`done`."""
         def work():
+            """Build and verify the maps, then adopt the derived projector circle; return all three results."""
             self.E.build_maps(legacy=self.legacy.isChecked())
             self.E.verify()
             suite = self.E.verify_all()
@@ -1453,6 +1466,7 @@ class VArenaPage(Page):
         """Run :meth:`~CalibrationEngine.check_arena` in the worker; stores ``vreport['arena']``. Completes
         the step, pass or fail."""
         def done(r):
+            """Store and show the arena check result and complete the step."""
             self.win.vreport["arena"] = r
             self.res.setText(_verdict(r))
             self.complete = True
@@ -1500,9 +1514,11 @@ class VProjectionPage(Page):
         :meth:`~CalibrationEngine.verify_all` in the worker. Stores each in ``vreport`` (multi-scale only
         as advisory: ``pass`` None) and completes the step."""
         def work():
+            """Run the centred-chessboard projection check and the verification suite."""
             return self.E.check_projection(), self.E.verify_all()
 
         def done(rr):
+            """Store the projection and suite results (multi-scale as advisory), show them and complete the step."""
             r, suite = rr
             self.win.vreport["projection"] = r
             for k in ("heldout", "radial", "multiboard"):
@@ -1535,6 +1551,7 @@ class VUniformityPage(Page):
     def run_(self):
         """Run :meth:`~CalibrationEngine.check_uniformity` in the worker; stores ``vreport['uniformity']``."""
         def done(r):
+            """Store and show the uniformity check result."""
             self.win.vreport["uniformity"] = {k: v for k, v in r.items()}
             self.res.setText(_verdict(r))
 
@@ -1828,17 +1845,20 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.worker = Worker(fn)
 
         def end():
+            """Close the busy overlay and re-enable navigation."""
             self.overlay.finish()
             self.busy.setText("")
             self.back.setEnabled(True)
             self.next.setEnabled(True)
 
         def finished(res):
+            """End the busy state, then pass the result to ``on_done``."""
             end()
             if on_done:
                 on_done(res)
 
         def failed(msg):
+            """End the busy state and log the worker's error."""
             end()
             self.log("ERROR: " + msg)
 

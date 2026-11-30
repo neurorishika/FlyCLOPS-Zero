@@ -184,6 +184,7 @@ def bake(paths: List[str], name: str = "fly model", max_speed: float = 60.0, cal
     qs = np.linspace(0, 1, NQ)
 
     def qtile(a, lo=0.0, hi=1.0):
+        """Quantiles of the finite values of ``a`` at ``qs``, after clipping to its ``lo``/``hi`` quantiles."""
         a = np.asarray(a, float)
         a = a[np.isfinite(a)]
         return np.quantile(np.clip(a, np.quantile(a, lo), np.quantile(a, hi)), qs).tolist()

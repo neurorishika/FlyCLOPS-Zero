@@ -57,6 +57,7 @@ def segments_intersect(p1, p2, q1, q2) -> bool:
     segments count as not crossing).
     """
     def orient(a, b, c):
+        """Sign of the orientation of triangle a, b, c."""
         return np.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
 
     o1, o2, o3, o4 = orient(p1, p2, q1), orient(p1, p2, q2), orient(q1, q2, p1), orient(q1, q2, p2)
@@ -73,6 +74,7 @@ def paths_intersect(path_a, path_b) -> bool:
     b1, b2 = B[None, :-1, :], B[None, 1:, :]
 
     def orient(p, q, r):
+        """Element-wise sign of the orientation of triangles p, q, r."""
         return np.sign((q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0]))
 
     o1, o2 = orient(a1, a2, b1), orient(a1, a2, b2)

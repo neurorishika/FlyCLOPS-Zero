@@ -48,6 +48,7 @@ def _quantile_fn(q: Sequence[float]):
     p = np.linspace(0.0, 1.0, len(q))
 
     def f(u):
+        """Inverse CDF: interpolate the quantile table at ``u``."""
         return np.interp(u, p, q)
 
     return f

@@ -73,6 +73,7 @@ def run(ctx: ProcessContext, name: str) -> None:
     proc = None
 
     def start_ffmpeg():
+        """Start ffmpeg for this stream at the configured, device-reported or measured fps."""
         # Started on the first frame so the container rate can use the device-reported rate
         # (true per-frame timing is always in data.h5:/video_<name>).
         fps = rcfg.get("fps")

@@ -292,9 +292,11 @@ def aa_chessboard(size, x0: float, y0: float, sq: float, n_squares: int, border:
     SH = 4
 
     def P(x, y):  # camera coord -> fixed-point super-sampled coord (pixel edges at k*S)
+        """Camera coordinate to fixed-point super-sampled canvas coordinate."""
         return [int(round(((x - bx0) + 0.5) * S * (1 << SH))), int(round(((y - by0) + 0.5) * S * (1 << SH)))]
 
     def quad(xa, ya, xb, yb, val):
+        """Fill the axis-aligned rectangle (xa, ya)-(xb, yb) with ``val`` on the super-sampled canvas."""
         pts = np.array([P(xa, ya), P(xb, ya), P(xb, yb), P(xa, yb)], np.int32)
         cv2.fillConvexPoly(big, pts, val, cv2.LINE_8, SH)
 

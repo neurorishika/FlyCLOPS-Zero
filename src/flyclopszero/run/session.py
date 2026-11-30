@@ -51,6 +51,7 @@ def git_info(save_dir: Optional[str] = None) -> dict:
     is kept: ``git diff HEAD`` of the code paths -> ``source_diff.patch``, and untracked code
     files (.py/.yaml/.json, <1 MB) -> ``source_untracked.tar.gz`` (hashes in the result)."""
     def run(*a, strip=True):
+        """Run a git command in the repo; its output, or None on error."""
         try:
             out = subprocess.check_output(["git", *a], cwd=REPO_ROOT, stderr=subprocess.DEVNULL).decode(errors="replace")
             return out.strip() if strip else out
@@ -119,6 +120,7 @@ def setup_hardware(cfg: dict, session: dict, say: Callable[[str], None] = print)
             from ..io.led import start_remote_client
 
             def start():
+                """Start LEDClient.py on the LED panel host over SSH."""
                 say(f"LED panel: client not running; starting LEDClient.py on {host} over ssh")
                 return start_remote_client(host, led.get("ssh_user", "flyprojection"), led.get("client_dir", "ws2812b_controller"))
         status = panel.connect_or_start(start)

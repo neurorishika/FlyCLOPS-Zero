@@ -227,6 +227,7 @@ def load_calibration(path: str, method: Optional[str] = None, camera_size=(2048,
             )
 
         def s(key):
+            """Read scalar dataset ``key`` from the file, decoding bytes to str."""
             v = f[key][()]
             return v.decode() if isinstance(v, bytes) else v
 

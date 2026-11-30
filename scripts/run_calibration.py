@@ -126,6 +126,7 @@ def click_points(img: np.ndarray, title: str, n_exact: int = None, n_min: int = 
     win = title
 
     def cb(ev, x, y, *_):
+        """Mouse callback: left click adds a point, right click removes the last one."""
         if ev == cv2.EVENT_LBUTTONDOWN:
             pts.append((x, y))
         elif ev == cv2.EVENT_RBUTTONDOWN and pts:

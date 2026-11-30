@@ -53,6 +53,7 @@ def main():
     show_grid = True
 
     def blit(img):
+        """Show image ``img`` full-screen on the projector window."""
         screen.blit(pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1))), (0, 0))
         pygame.display.flip()
 

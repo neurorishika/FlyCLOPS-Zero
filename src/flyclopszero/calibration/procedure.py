@@ -36,6 +36,7 @@ def _blas_limited(fn):
 
     @functools.wraps(fn)
     def wrapper(*a, **k):
+        """Call ``fn`` with BLAS limited to ``TPS_BLAS_THREADS`` threads (unlimited without threadpoolctl)."""
         try:
             from threadpoolctl import threadpool_limits
         except ImportError:
@@ -945,6 +946,7 @@ class CalibrationEngine:
         H, W = d.shape
 
         def locate(x, y):
+            """Refine a dot near (x, y) by an iterated weighted centroid; None if the window has no dot."""
             for _ in range(3):  # re-centre the window on the dot, then centroid
                 x0, x1 = int(max(0, x - win)), int(min(W, x + win + 1))
                 y0, y1 = int(max(0, y - win)), int(min(H, y + win + 1))
@@ -1582,6 +1584,7 @@ class CalibrationEngine:
         bounds = np.cumsum([d for _, d in seq])
 
         def load_at(t):
+            """The load shown at time ``t`` (s) in the load sequence."""
             return seq[min(int(np.searchsorted(bounds, t, side="right")), len(seq) - 1)][0]
 
         rows = []
@@ -1846,6 +1849,7 @@ class CalibrationEngine:
             self.verify_uniformity(n_frames=n_frames, progress=progress)
 
         def worst():
+            """Worst corrected CV over all channels and levels >= 25 %."""
             return max(st["cv"] for per in res.metrics_levels.values() for lv, st in per.items() if lv >= 0.25)
 
         import copy
@@ -1853,6 +1857,7 @@ class CalibrationEngine:
         keep = ("correction", "metrics_levels", "metrics_gradient", "metrics_after", "after_levels", "after_abs", "profile_after", "verdict")
 
         def snapshot():
+            """Deep copy of the result fields that a refinement iteration changes."""
             return {k: copy.deepcopy(getattr(res, k, None)) for k in keep}
 
         history = [{"iteration": 0, "worst_cv": round(worst(), 5), "pass": bool(res.verdict["pass"])}]

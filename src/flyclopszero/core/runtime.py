@@ -220,6 +220,7 @@ def _start_parent_watch(ctx: ProcessContext, name: str, logger: logging.Logger, 
     ppid = os.getppid()
 
     def watch() -> None:
+        """Wait until the parent process is gone, then stop the stage (the logger after ``grace_s``)."""
         while os.getppid() == ppid:
             time.sleep(1.0)
         logger.error("supervisor (pid %d) is gone; stopping this stage", ppid)

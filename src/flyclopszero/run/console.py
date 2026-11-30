@@ -334,6 +334,7 @@ def run_in_thread(fn: Callable, on_done: Callable) -> threading.Thread:
     w.done.connect(on_done)
 
     def target():
+        """Run ``fn`` and emit its result, or the traceback if it raised."""
         try:
             w.done.emit(fn(), None)
         except Exception:
@@ -599,11 +600,13 @@ def _autotest(win: Console, app, spec: Dict[str, Any]) -> None:
     state = {"phase": "setup", "t": time.monotonic(), "shots": set()}
 
     def shot(name):
+        """Save a screenshot of the window as ``<name>.png``, once per name."""
         if name not in state["shots"]:
             state["shots"].add(name)
             win.grab().save(os.path.join(out, f"{name}.png"))
 
     def step():
+        """Advance the autotest one step (setup, running, review, post) and reschedule itself."""
         ph = state["phase"]
         s = win.setup
         if ph == "setup":

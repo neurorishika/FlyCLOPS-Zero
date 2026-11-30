@@ -235,6 +235,7 @@ def cohort_label(c: Dict[str, Any], on: Optional[str] = None) -> str:
     :param on: date (``YYYYMMDD``) for the age; default today.
     """
     def one(sx):
+        """Label of one sex ``sx``: genotype, strain/manipulation, DOB and age."""
         g = c.get(f"genotype_{sx}") or "?"
         d = c.get(f"dob_{sx}") or ""
         a = age_days(d, on or today()) if d else None

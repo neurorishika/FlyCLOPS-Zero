@@ -252,9 +252,11 @@ def _ear_clip(pts: np.ndarray) -> np.ndarray:
     tris = []
 
     def cross(o, a, b):
+        """2-D cross product of o->a and o->b."""
         return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
     def inside(p, a, b, c):
+        """True if ``p`` lies inside or on the positively oriented triangle a, b, c."""
         return cross(a, b, p) >= 0 and cross(b, c, p) >= 0 and cross(c, a, p) >= 0
 
     guard = 0

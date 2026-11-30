@@ -137,6 +137,7 @@ def validate_override(cfg: Dict[str, Any], tokens: List[Any], key: str) -> None:
         raise ConfigError(f"--set {key}: runtime keys cannot be set")
 
     def index(d: Any, i: int) -> Any:
+        """Item ``i`` of list ``d``, or a ConfigError if it does not exist."""
         if not isinstance(d, list) or i >= len(d):
             raise ConfigError(f"--set {key}: index [{i}] does not exist")
         return d[i]

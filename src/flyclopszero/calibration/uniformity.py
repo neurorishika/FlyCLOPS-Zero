@@ -269,6 +269,7 @@ def _surface_fill(img: np.ndarray, keep: np.ndarray, mask: np.ndarray, order: in
     terms = [(i, j) for i in range(order + 1) for j in range(order + 1 - i)]
 
     def design(x, y):
+        """Polynomial design matrix (terms up to ``order``) at normalised coordinates (x, y)."""
         u, v = (x - cx) / sc, (y - cy) / sc
         return np.stack([u**i * v**j for i, j in terms], 1)
 
