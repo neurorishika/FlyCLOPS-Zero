@@ -683,7 +683,7 @@ FlyProjection maps to the comparison lines.
 `stray light 2.6% of full (not correctable)`. The "after" maps are nearly white.
 
 Pass criteria: CV (spread of brightness across the arena) **≤ 1 %** at 25–100 % drive, **≤ 2 %** at 10 %,
-gradients **≤ 1.5 %** (judged from 50 % drive up).
+gradients **≤ 1.5 %** (judged from 50 % drive up; **blue ≤ 2 %** for now: its pattern changes with drive level on this projector, a known open item).
 
 <figure markdown="span">
   ![Uniformity page with glare map and a failing level](../assets/screenshots/calib/09c_uniformity_glare_fail.png){ loading=lazy width="900" }

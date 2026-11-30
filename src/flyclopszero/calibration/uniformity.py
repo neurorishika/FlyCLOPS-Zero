@@ -51,6 +51,15 @@ BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 TOL_CV = 0.01  # at drive >= 25 %
 TOL_CV_DIM = 0.02  # at drive 10 %
 TOL_GRADIENT_CV = 0.015  # along linear gradients: same drive -> same light (per drive band, from GRADIENT_MIN_DRIVE)
+# Per-channel exceptions. TEMPORARY (operator, 2026-11-30): blue's brightness pattern changes with
+# drive level on this projector (~1 % at 60 %), so one gain map leaves its gradient at ~1.6 %.
+# Accepted until the follow-ups in CLAUDE.md "Open items" (projector picture modes off, or a
+# drive-dependent correction); then remove this.
+TOL_GRADIENT_CV_CHANNEL = {"blue": 0.02}
+
+
+def tol_gradient(channel: str) -> float:
+    return TOL_GRADIENT_CV_CHANNEL.get(channel, TOL_GRADIENT_CV)
 # Below ~50 % drive the stray light (real rig 2026-11-30: ~2.5 % of full drive, uneven across the
 # arena) is a large share of a gradient's light, so those bands measure the stray light, not the
 # flat-field (the uniform fields check those levels); they are reported, not judged.
@@ -613,7 +622,7 @@ def verify(rig, res: UniformityResult, p2c, cam_center, cam_radius, mm_per_cam_p
 
 def assess(res: UniformityResult) -> dict:
     """Pass/fail of a verified correction: CV at every level (<= ``TOL_CV`` from 25 %,
-    ``TOL_CV_DIM`` below), gradients (``TOL_GRADIENT_CV``)."""
+    ``TOL_CV_DIM`` below), gradients (``tol_gradient(channel)``: ``TOL_GRADIENT_CV``, blue relaxed)."""
     fails, rows = [], []
     for name, per in (getattr(res, "metrics_levels", None) or {}).items():
         for lv, st in per.items():
@@ -621,8 +630,8 @@ def assess(res: UniformityResult) -> dict:
             if st["cv"] > tol:
                 fails.append(f"{name} {lv * 100:g}% CV {100 * st['cv']:.2f}% > {100 * tol:g}%")
         g = (getattr(res, "metrics_gradient", None) or {}).get(name)
-        if g and g["cv"] > TOL_GRADIENT_CV:
-            fails.append(f"{name} gradient CV {100 * g['cv']:.2f}% > {100 * TOL_GRADIENT_CV:g}%")
+        if g and g["cv"] > tol_gradient(name):
+            fails.append(f"{name} gradient CV {100 * g['cv']:.2f}% > {100 * tol_gradient(name):g}%")
         rows.append(f"{name}: " + ", ".join(f"{lv * 100:g}% {100 * st['cv']:.2f}%" for lv, st in sorted(per.items(), reverse=True))
                     + (f", gradient {100 * g['cv']:.2f}%" if g else ""))
     if not rows:

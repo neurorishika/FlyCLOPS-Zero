@@ -1176,7 +1176,7 @@ class UniformityPage(Page):
                     cells.append(f"{100 * lv:g}% <span style='color:{GOOD if st['cv'] <= tol else BAD}'>{100 * st['cv']:.2f}%</span>")
                 g = res.metrics_gradient.get(c)
                 if g:
-                    cells.append(f"gradient <span style='color:{GOOD if g['cv'] <= U.TOL_GRADIENT_CV else BAD}'>{100 * g['cv']:.2f}%</span>")
+                    cells.append(f"gradient <span style='color:{GOOD if g['cv'] <= U.tol_gradient(c) else BAD}'>{100 * g['cv']:.2f}%</span>")
                     if g.get("stray") is not None:
                         cells.append(f"stray light {100 * g['stray']:.1f}% of full (not correctable)")
                 s += "<br>&nbsp;&nbsp;corrected CV: " + ", ".join(cells)

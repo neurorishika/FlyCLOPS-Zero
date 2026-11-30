@@ -37,7 +37,7 @@ checked, and the usual log in the store's `logs/`.
 | 2. Verify: arena position | camera **IR**, backlight **on** (wizard) | IR arena edge vs the calibration's coating edge | centre and radius within **1 mm** |
 | 3. Filters & glare | camera and projector **polariser**, backlight off | (setup only: exposure, glare) | – |
 | 4. Verify: projection accuracy | both **polariser** | centred chessboard, held-out lattice, radial grid, multi-scale chessboards | see [thresholds](#what-each-check-means) |
-| 5. Verify: uniformity | projector **none**, camera polariser | corrected fields at 100/75/50/25/10 % and gradients | CV ≤ 1 % from 25 %, ≤ 2 % at 10 %, gradients ≤ 1.5 % from 50 % drive |
+| 5. Verify: uniformity | projector **none**, camera polariser | corrected fields at 100/75/50/25/10 % and gradients | CV ≤ 1 % from 25 %, ≤ 2 % at 10 %, gradients ≤ 1.5 % from 50 % drive (blue ≤ 2 % for now) |
 | 6. Verify: report | – | summary, **Save report** | – |
 
 ### 1. Verify: setup
@@ -127,7 +127,7 @@ line shows it from then on). On the simulated rig the report goes to a temp fold
 | `heldout` | dot lattice between the fitted dots, to 1 mm inside the coating edge | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, missing + over-0.3 mm dots ≤ max(1, 1 %) | RMS 0.035, p95 0.056, 708/708 dots |
 | `radial` | rings every 5 mm + spokes every 30°, ~2000 samples | RMS ≤ 0.15 mm, p95 ≤ 0.3 mm, ring 1 mm inside the coating edge within ±0.15 mm (≥ 30 samples) | RMS 0.034, p95 0.067, edge ring +0.020 mm |
 | `multiboard` | 19 chessboards, centre to edge | **advisory** (`pass: null`; `advisory_pass` = RMS ≤ 0.15 mm, worst board median ≤ 0.3 mm, ≥ 18/19 boards) | 19/19, RMS 0.076 mm |
-| `uniformity` | corrected fields at 5 levels + x/y gradients, per colour | CV ≤ 1 % (≥ 25 %), ≤ 2 % (10 %), gradient CV ≤ 1.5 % (bands ≥ 50 % drive) | see below |
+| `uniformity` | corrected fields at 5 levels + x/y gradients, per colour | CV ≤ 1 % (≥ 25 %), ≤ 2 % (10 %), gradient CV ≤ 1.5 % (bands ≥ 50 % drive; blue ≤ 2 % for now, see [the blue note](../technical/uniformity.md#verification)) | see below |
 
 The held-out line also splits the error into **shift**, **scale at the rim**, **rotation at the rim** and
 **remainder**. Large shift/scale/rotation with a small remainder means the projector image moved as a
