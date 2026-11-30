@@ -359,6 +359,12 @@ class Console(QtWidgets.QMainWindow):
         self.setCentralWidget(split)
         self.statusBar().showMessage("ready")
         self.setup.start_requested.connect(self.start_run)
+        self.setup.simulate_requested.connect(self.open_simulator)
+        self.setup.root_changed.connect(self.set_data_root)
+        self.arena_mm = arena_mm
+        self.sims: List[QtWidgets.QWidget] = []
+        self.settings = QtCore.QSettings("FlyCLOPS-Zero", "run-console")
+        self.setup.set_recent_dirs(self._recent())
         self.runp.stop_requested.connect(self.stop_run)
         self.review.saved.connect(self.save_review)
         self.review.later.connect(lambda: self.after_review(None))
@@ -381,10 +387,39 @@ class Console(QtWidgets.QMainWindow):
     def page(self, w: QtWidgets.QWidget) -> None:
         self.stack.setCurrentIndex([self.setup, self.runp, self.review].index(w))
 
+    # ------------------------------------------------------------------ data folder / simulator
+    def _recent(self) -> List[str]:
+        v = self.settings.value("recent_data_dirs", []) or []
+        return [v] if isinstance(v, str) else list(v)
+
+    def set_data_root(self, path: str) -> None:
+        self.root = DataRoot(path)
+        self.review.root = self.root
+        recent = [path] + [d for d in self._recent() if d != path]
+        self.settings.setValue("data_dir", path)
+        self.settings.setValue("recent_data_dirs", recent[:8])
+        self.setup.set_recent_dirs(recent)
+        self.say(f"data folder: {path}")
+
+    def open_simulator(self, req: Dict[str, Any]) -> None:
+        from ..sim.viewer import open_window
+
+        try:
+            w = open_window(req["experiment"], n_flies=req["n_flies"], arena_radius_mm=self.arena_mm / 2.0,
+                            metadata=req.get("metadata"), order_history=req.get("order_history"),
+                            title_note=f"{req['n_flies']} flies as in the form")
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "Simulator", str(e))
+            return
+        self.sims = [x for x in self.sims if x.isVisible()] + [w]
+
     # ------------------------------------------------------------------ run lifecycle
     def start_run(self, pre: Dict[str, Any]) -> None:
         if self.busy:
             return
+        for w in self.sims:  # simulations use CPU: close them before a real run
+            w.close()
+        self.sims = []
         try:
             self.run = prepare_run(pre["experiment"], self.overrides, self.root, pre=pre, say=self.say)
         except Exception as e:
@@ -486,6 +521,8 @@ class Console(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.information(self, "Please wait", self.busy)
             ev.ignore()
             return
+        for w in self.sims:
+            w.close()
         ev.accept()
 
 

@@ -19,6 +19,8 @@ python scripts/run_experiment.py                                   # RUN CONSOLE
 python scripts/run_experiment.py --dataset OrcoCsChr_trail         # console with a dataset preselected
 python scripts/run_experiment.py --metadata pre.json [--add-group]   # one dataset run, no UI (autofill, auto review)
 python scripts/run_experiment.py <exp> --console --camera synthetic --headless   # rehearse the console without hardware
+python scripts/simulate_experiment.py <exp|--dataset NAME> [--n-flies N] [--no-ui]   # design check with model flies, sped up
+python scripts/bake_fly_model.py [sessions...]                     # re-fit the simulator's fly model (default: legacy darkness)
 python scripts/run_experiment.py <exp> --camera synthetic --headless --duration 30   # no hardware (test run -> data/_unassigned)
 python scripts/run_experiment.py <exp> --replay path/to/camera.mp4 --preview         # replay recorded video
 python scripts/run_experiment.py <exp> --set experiment.stim_s=960    # any config override
@@ -48,11 +50,11 @@ python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips th
   - Each run records `code_hash`, the hash of the experiment snapshot.
 - **Run console** (`run/console.py`; PySide2, dark theme, one persistent window):
   - **Setup:**
-    - Prefilled: cohort and sex from the dataset's last run, temperature and humidity from today's last run on this rig, run number per rig per day.
-    - Main inputs: sex and counts, cohort, genotype, manipulation (default none), **age in days** (the DOB is derived and shown), **starvation in hours** (required; 0 = fed), experimenter, T/RH.
+    - Prefilled: fly batch and sex from the dataset's last run, temperature and humidity from today's last run on this rig, run number per rig per day.
+    - Main inputs: sex and counts, **fly batch** (pick a previous batch: genotype, manipulation, DOB, details; or "+ New fly batch…"), genotype, manipulation (default none), **age in days** (the DOB is derived and shown), **starvation in hours** (required; 0 = fed), experimenter, T/RH.
     - Default: one sex, no strain marker, no manipulation. Mixed sexes, "females differ" and Details (species, strain, housing, food, room, arena) are toggles.
     - Problems are listed inline and keep Start disabled.
-    - A new vocabulary value needs confirmation. A new cohort's DOB must be set.
+    - A new vocabulary value needs confirmation. A new fly batch's age must be set.
   - **Run:**
     - Clock / remaining, progress bar, segment timeline with cursor, flies detected n/N.
     - Pipeline health per stage, log, Stop.
@@ -61,6 +63,24 @@ python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips th
     - Outcome, and the same fields to correct (corrections recorded). Genotype and manipulation are locked (the run is filed under its group).
     - A "checked" tick, then include or reject (category + reason). "Review later" leaves the run awaiting review (`scripts/datasets.py review`).
   - Shutdown and post-processing (legacy export, overlay) run in worker threads. The next run is blocked until they finish.
+  - **Data folder** selector (setup page): recent folders and free space. The choice is remembered on this machine (QSettings `FlyCLOPS-Zero/run-console`); `--data-dir` overrides it.
+  - **Simulate…** opens the experiment simulator for the dataset's experiment, with the form's flies.
+
+**Experiment simulator** (`sim/`):
+- **Purpose:** check an experiment's design before a run.
+- **Engine:** `engine.SimRun` runs the experiment's own class and config with model flies (`flymodel.FlySim`, same `Fly` fields as the tracker), at any speed and without hardware.
+  - It tallies `fly_record` per segment: booleans as the fraction of fly-time, numbers as means.
+  - Errors in the experiment code stop it and are reported with the time and traceback.
+  - It honours `fit_duration_s`.
+- **Window** (`viewer.py`): the rasterised scene (`stimulus/raster.py`, clipped to the arena) with the flies; clock; speed 1×/10×/60×/300×/max; a clickable timeline (jump); segment and frame record; per-fly records; events; per-segment summary.
+- **Fly model** `assets/fly_models/darkness_baseline.json`, baked by `scripts/bake_fly_model.py` from 16 legacy darkness sessions (11.9 fly-hours):
+  - walk/stop bouts with measured duration distributions;
+  - walking speed and turn rate as Gaussian-copula OU processes (measured marginals and correlation times; turn rate measured over 0.2 s, since frame-to-frame headings are jitter);
+  - wall following;
+  - per-neighbour-distance heading pull/repulsion and a stop/start hazard, tuned by simulation to the data.
+  - Fit: walking 67.7 % vs 66.1 %; approach within 0.02 per bin; stopped fraction within ~0.04 except 3–6 mm (0.60 vs 0.75).
+  - It models baseline behaviour, **not stimulus responses**: it checks design (timing, drawing, order, task logic), not results.
+- On this machine the window runs the trail experiments at ×40 at "max" and strips at ×90.
 - **Counterbalancing:** per dataset × group (genotype × manipulation) × sex (the experiment is the dataset's). It counts only runs that completed and were included; a new dataset starts clean. The legacy `data/order_history/` CSVs are no longer read.
 - Test runs (synthetic / replay / headless / `--fit-duration` / `--no-metadata`) go to `data/_unassigned/<stamp>_<experiment>[_<name>]/` with no forms. `--n-targets` and `--name` exist only for these.
 

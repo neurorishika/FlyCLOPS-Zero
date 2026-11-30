@@ -1,7 +1,7 @@
 """Run metadata panels (PySide2), used by the run console and ``scripts/datasets.py review``.
 
 * :class:`SetupPanel`: choose the dataset (one dataset = one experiment), confirm the flies.
-  Everything is prefilled (:mod:`.autofill`); a repeat run of the same cohort needs no
+  Everything is prefilled (:mod:`.autofill`); a repeat run of the same fly batch needs no
   typing. Default: single sex, no strain marker, no manipulation; mixed sexes, females
   that differ, and strain / manipulation / housing / food / room are behind toggles.
   Problems are listed inline and keep Start disabled; no pop-ups for routine checks.
@@ -17,6 +17,7 @@ derived); starvation (hours, 0 = fed) is a main input.
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import difflib
 from typing import Any, Callable, Dict, List, Optional
 
@@ -186,7 +187,7 @@ class MetadataFields(QtWidgets.QWidget):
         self.cohort = QtWidgets.QComboBox()
         self.cohort.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.cohort.setMinimumContentsLength(20)
-        self.lbl_cohort = QtWidgets.QLabel("Cohort")
+        self.lbl_cohort = QtWidgets.QLabel("Fly batch")
         self.genotype = VocabCombo(vocab("genotype"), "genotype")
         self.manip = VocabCombo(vocab("manipulation"), "none")
         self.age = _age_spin()
@@ -346,7 +347,7 @@ class MetadataFields(QtWidgets.QWidget):
         self.cohort.clear()
         for c in cs:
             self.cohort.addItem(f"{S.cohort_label(c, self.today())}   · last {c['_last']}")
-        self.cohort.addItem("+ New cohort…")
+        self.cohort.addItem("+ New fly batch…")
         self.cohort.setCurrentIndex(0 if cs else self.cohort.count() - 1)
         self.cohort.setVisible(show)
         self.lbl_cohort.setVisible(show)
@@ -601,6 +602,8 @@ class SetupPanel(QtWidgets.QWidget):
     """Dataset + flies for the next run. Emits ``start_requested(pre)``."""
 
     start_requested = QtCore.Signal(dict)
+    simulate_requested = QtCore.Signal(dict)  # {"experiment", "n_flies", "metadata", "order_history"}
+    root_changed = QtCore.Signal(str)  # data folder chosen by the operator
 
     def __init__(self, root: DataRoot, experiments: List[Dict[str, Any]], rig_id: str, arena_mm: float,
                  n_targets_for: Callable[[str], int], lab: Optional[Dict[str, Any]] = None, dataset: Optional[str] = None,
@@ -624,6 +627,21 @@ class SetupPanel(QtWidgets.QWidget):
 
         top = QtWidgets.QGroupBox("Dataset")
         t = QtWidgets.QGridLayout(top)
+        # data location: where datasets live (remembered on this machine)
+        self.data_dir = QtWidgets.QComboBox()
+        self.data_dir.setToolTip("Data folder: datasets are folders inside it")
+        self.data_dir.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.data_dir.setMinimumContentsLength(18)
+        self.data_dir.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        self.data_change = QtWidgets.QPushButton("Change…")
+        self.data_free = QtWidgets.QLabel()
+        self.data_free.setObjectName("chip")
+        drow = QtWidgets.QHBoxLayout()
+        drow.addWidget(QtWidgets.QLabel("Data folder"))
+        drow.addWidget(self.data_dir, 1)
+        drow.addWidget(self.data_change)
+        drow.addWidget(self.data_free)
+        t.addLayout(drow, 2, 0, 1, 3)
         self.ds_combo = QtWidgets.QComboBox()
         self.ds_combo.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         self.ds_new = QtWidgets.QPushButton("New…")
@@ -657,7 +675,12 @@ class SetupPanel(QtWidgets.QWidget):
         self.start.setObjectName("primary")
         self.start.setMinimumHeight(44)
         f.addWidget(self.tag, 0, 0)
-        f.addWidget(self.start, 0, 1, 3, 1)
+        self.simulate = QtWidgets.QPushButton("Simulate…")
+        self.simulate.setToolTip("Preview this dataset's experiment with model flies, sped up (no hardware)")
+        btns = QtWidgets.QVBoxLayout()
+        btns.addWidget(self.start)
+        btns.addWidget(self.simulate)
+        f.addLayout(btns, 0, 1, 3, 1)
         f.addWidget(self.cell, 1, 0)
         f.addWidget(self.problems, 2, 0)
         f.setColumnStretch(0, 1)
@@ -668,7 +691,52 @@ class SetupPanel(QtWidgets.QWidget):
         self.ds_new.clicked.connect(self.new_dataset)
         self.fields.changed.connect(self.refresh)
         self.start.clicked.connect(self._start)
+        self.simulate.clicked.connect(self._simulate)
+        self.data_change.clicked.connect(self._choose_data_dir)
+        self.data_dir.activated.connect(lambda i: self._set_data_dir(self.data_dir.itemData(i)))
+        self.set_recent_dirs([])
         self.reload(dataset)
+
+    # ------------------------------------------------------------------ data folder
+    def set_recent_dirs(self, recent: List[str]) -> None:
+        cur = self.root.path
+        items = [cur] + [d for d in recent if d != cur]
+        self.data_dir.blockSignals(True)
+        self.data_dir.clear()
+        for d in items[:8]:
+            self.data_dir.addItem(d, d)
+        self.data_dir.setCurrentIndex(0)
+        self.data_dir.blockSignals(False)
+        self._show_free()
+
+    def _show_free(self) -> None:
+        import shutil
+
+        try:
+            free = shutil.disk_usage(self.root.path if os.path.isdir(self.root.path) else os.path.dirname(self.root.path)).free / 1e9
+            col = BAD if free < 20 else WARN if free < 100 else DIM
+            self.data_free.setText(f"<span style='color:{col}'>{free:.0f} GB free</span>")
+        except OSError:
+            self.data_free.setText(f"<span style='color:{BAD}'>not reachable</span>")
+
+    def _choose_data_dir(self) -> None:
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "Data folder (datasets live inside it)", self.root.path)
+        if d:
+            self._set_data_dir(d)
+
+    def _set_data_dir(self, path: str) -> None:
+        path = os.path.abspath(path)
+        if path == self.root.path:
+            return
+        if not os.path.isdir(path) or not os.access(path, os.W_OK):
+            QtWidgets.QMessageBox.warning(self, "Data folder", f"{path} is not a writable folder.")
+            self.set_recent_dirs([self.data_dir.itemData(i) for i in range(self.data_dir.count())])
+            return
+        previous = [self.data_dir.itemData(i) for i in range(self.data_dir.count())]
+        self.root = DataRoot(path)
+        self.set_recent_dirs(previous)
+        self.reload(None)
+        self.root_changed.emit(path)
 
     def vocab(self, f: str) -> List[str]:
         seeds = (self.lab.get("vocab") or {}).get(f, []) + ([S.DEFAULTS[f]] if S.DEFAULTS.get(f) else [])
@@ -749,6 +817,7 @@ class SetupPanel(QtWidgets.QWidget):
         probs = self.problems_list(pre)
         self.problems.setText("  ·  ".join(probs))
         self.start.setEnabled(not probs)
+        self.simulate.setEnabled(exp is not None)
         self.tag.setText(pre.get("run_tag", "") if not probs else "")
         if exp and ds and not probs:
             g = S.group_label(pre)
@@ -759,6 +828,15 @@ class SetupPanel(QtWidgets.QWidget):
             )
         else:
             self.cell.setText("")
+
+    def _simulate(self) -> None:
+        ds = self.dataset()
+        if ds is None or ds.experiment not in self.experiments:
+            return
+        pre = self.fields.collect()
+        n = int(pre.get("n_targets") or (int(pre.get("num_males") or 0) + int(pre.get("num_females") or 0)) or self.n_targets_for(ds.experiment))
+        hist = ds.order_history(S.balance_cell(pre, ds.experiment), self._ds_runs) if pre.get("sex") else []
+        self.simulate_requested.emit({"experiment": ds.experiment, "n_flies": n, "metadata": pre, "order_history": hist})
 
     def _start(self) -> None:
         ds = self.dataset()

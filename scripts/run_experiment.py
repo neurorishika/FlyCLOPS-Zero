@@ -163,7 +163,16 @@ def main() -> int:
 
     os.chdir(PROJECT_ROOT)
     rig_cfg = load_rig_config()
-    root = DataRoot(args.data_dir or rig_cfg.get("data_dir", "data"))
+    data_dir = args.data_dir
+    if data_dir is None and not (args.autotest or args.metadata):
+        try:  # the console remembers the operator's data folder on this machine
+            from PySide2 import QtCore
+
+            saved = QtCore.QSettings("FlyCLOPS-Zero", "run-console").value("data_dir")
+            data_dir = saved if saved and os.path.isdir(saved) else None
+        except Exception:
+            data_dir = None
+    root = DataRoot(data_dir or rig_cfg.get("data_dir", "data"))
     cal = load_calibration(rig_cfg["rig"]["calibration"], method=rig_cfg["rig"].get("calibration_method"))
     arena_mm = 2.0 * float(cal.arena_radius_mm)
     overrides = {k: getattr(args, k) for k in ("camera", "replay", "preview", "headless", "no_record", "duration", "fit_duration", "set")}

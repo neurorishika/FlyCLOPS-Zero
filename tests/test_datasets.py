@@ -185,6 +185,22 @@ def test_panels_offscreen(tmp_path, qt, monkeypatch):
     assert pre["dataset"] == "ds" and pre["experiment"] == EXP["id"] and pre["num_males"] == 5 and pre["loop"] == "open"
     assert pre["age_male"] == 4 and S.age_days(pre["dob_male"], pre["date"]) == 4 and pre["starvation_h"] == 0.0 and pre["manipulation_male"] == "none"
     p.grab().save(str(tmp_path / "setup.png"))
+    # Simulate: the dataset's experiment with the flies in the form
+    sims = []
+    p.simulate_requested.connect(sims.append)
+    assert p.simulate.isEnabled()
+    p.simulate.click()
+    assert sims[0]["experiment"] == EXP["id"] and sims[0]["n_flies"] == 5 and sims[0]["order_history"] == []
+    # data folder: switching re-reads datasets from the new folder; unwritable folders are refused
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    DataRoot(str(other)).create("far", EXP["id"])
+    moved = []
+    p.root_changed.connect(moved.append)
+    p._set_data_dir(str(other))
+    assert moved == [str(other)] and p.dataset_name() == "far" and p.data_dir.itemData(0) == str(other)
+    p._set_data_dir(str(tmp_path))
+    assert p.dataset_name() == "ds"
     # second run: prefilled from the first; mixed + differing females via toggles
     d = _add_run(root.dataset("ds"), S.normalise_pre({**pre, "run_number": 1}), status="stopped", decision=None)
     p.reload("ds")

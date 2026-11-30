@@ -57,7 +57,7 @@ REJECTION_CATEGORIES = [
     "wrong number of flies",
     "tracking problem",
     "stimulus / projector problem",
-    "wrong genotype or cohort",
+    "wrong genotype or fly batch",
     "protocol deviation",
     "other",
 ]
