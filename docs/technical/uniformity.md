@@ -243,7 +243,7 @@ compares (≤ 1 code everywhere, > 99.9 % exact).
 | Gradient CV (bands ≥ 50 %) | `TOL_GRADIENT_CV` | ≤ 1.5 % |
 | Gradient CV, **blue** (temporary) | `TOL_GRADIENT_CV_CHANNEL["blue"]` (`tol_gradient()`) | ≤ 2 % |
 
-The blue exception (operator, 2026-11-30) exists because blue's brightness pattern changes with drive level on this projector (~1 % at 60 %), so one gain map leaves its gradient at ~1.6 %. Remove it once the follow-ups in CLAUDE.md *Open items* are done (projector picture modes off, or a drive-dependent correction).
+The blue exception (operator, 2026-11-30) exists because blue's brightness pattern changes with drive level on this projector (~1 % at 60 %), so one gain map leaves its gradient at ~1.6 %. Remove it once the follow-ups in `docs/agent/open-items.md` are done (projector picture modes off, or a drive-dependent correction).
 
 Message format: `PASS | corrected CV red: 100% 0.14%, …, gradient 0.16% | green: …` or
 `FAIL: blue 75% CV 1.21% > 1%; blue gradient CV 1.72% > 1.5% | …`.

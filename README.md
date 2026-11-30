@@ -90,4 +90,4 @@ Python dependencies are in `pyproject.toml`:
 - `python-kasa` (IR backlight plug)
 - `apriltag` (calibration)
 
-Developer notes, architecture and measured performance are in [CLAUDE.md](CLAUDE.md).
+Developer notes, architecture and measured performance are in [AGENTS.md](AGENTS.md) and [docs/agent/](docs/agent/README.md) (`CLAUDE.md` imports `AGENTS.md`).

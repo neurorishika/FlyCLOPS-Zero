@@ -137,7 +137,7 @@ flowchart LR
 ### Performance
 
 !!! tech "Under the hood"
-    - CLAUDE.md, this machine, window at "max": trail experiments ≈ ×40, strip ≈ ×90.
+    - docs/agent/simulator.md, this machine, window at "max": trail experiments ≈ ×40, strip ≈ ×90.
     - Headless (`--no-ui`, no rasterising), measured 2026-11-30 while writing this page:
       `strip/gradient_motion`, 3 flies, 1260 s in 21.1 s (×60);
       `trail/closed_loop_trail/blueback`, 5 flies, 960 s in 34.8 s (×28).

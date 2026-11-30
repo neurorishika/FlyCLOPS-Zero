@@ -92,7 +92,7 @@ reader (maintains the code). Every page and every significant item gets both lev
   `!!! user "In plain words"` summary, then the full detail (`!!! tech` open).
 - Optional heading badges: `<span class="lvl lvl-user">TECHNICIAN</span>`, `<span class="lvl lvl-tech">TECHNICAL</span>`.
 - Never invent flags, keys, file names or numbers: check them in the code or with `--help`, and run examples where
-  that is safe (synthetic camera, simulated rig). Dates of measurements are kept as in `CLAUDE.md` (2026-11-xx).
+  that is safe (synthetic camera, simulated rig). Dates of measurements are kept as in `docs/agent/` (2026-11-xx).
 - Links between pages are relative (`../technical/tracker.md#kalman-filter`); source files are named as code paths
   (`src/flyclopszero/behavior/tracker.py`). Each page ends with a *See also* list.
 - Other available features: content tabs, mermaid diagrams, task lists, keys (`++ctrl+c++`), code block titles and

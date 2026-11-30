@@ -89,7 +89,7 @@ def cmd_activate(st: CalibrationStore, args) -> None:
 
 # ---------------------------------------------------------------------- migration
 NAME = re.compile(r"^calibration_(\d{8})_(\d{6})(?:_(ff|edges|edge)(?:_(\d{8})_(\d{6}))?)?(_sim)?\.h5$")
-# what is known about the old files (from CLAUDE.md, 2026-11-27..30)
+# what is known about the old files (from docs/agent/rig-state.md, 2026-11-27..30)
 NOTES = {
     "calib.h5": ("imported", "rejected", "legacy calib.h5 (Sep 2025): stale, do not use"),
     "legacy_20260204.h5": ("imported", "superseded", "imported from the legacy rig_config.json (Feb 2026, ROI 268, 12); used by the legacy-parity tests"),

@@ -119,6 +119,10 @@ extra_javascript:
 not_in_nav: |
   includes/*
 
+# notes for coding agents (AGENTS.md); not part of the site
+exclude_docs: |
+  agent/
+
 nav:
   - Home: index.md
   - Getting started:

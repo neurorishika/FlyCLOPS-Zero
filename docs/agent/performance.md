@@ -1,0 +1,53 @@
+# Performance
+
+Hot-path changes must report before/after numbers from `summary.json` (latency percentiles, skipped and lost frames,
+missed vblanks), compared against the figures here. Human version:
+[docs/technical/performance.md](../technical/performance.md). Per-stage costs: [architecture.md](architecture.md).
+
+## Measured performance (real rig, 2026-11-27 unless stated)
+
+| metric | FlyCLOPS-Zero | before |
+|---|---|---|
+| camera | 108.2 fps, 0 upstream gaps | |
+| tracking | 0 frames skipped, 5.0 ms p50 | |
+| frame available → **vblank** (`glFinish` after flip; 2026-11-28, empty arena, 2 × 60 s) | **16.4 ms p50, 20.8 p95, 22.2 p99**; 0–1 missed vblanks/min | old FlyCLOPS-Zero: 5–40 s and growing. Until 2026-11-28 this row read 10.4 / 16 ms, but that was measured to the swap *submit*, ~4.7 ms before the vblank. Legacy: a ~50 ms loop (20 fps); its latency was never measured. |
+| exposure start → frame on host (camera `TimestampLatch` clock sync, ±0.6 ms) | **18.2 ms** p50 (18.4 p99) | |
+| **exposure start → projection** (sum of the two rows above) | **≈ 35 ms** + the projector's own latency (exposure midpoint: ≈ 30 ms) | |
+| display | 0 missed vblanks | |
+| camera.mp4 | every frame at full resolution, 0 lost | |
+| memory | flat: 10-min soak, 64,914 frames, 0 lost | |
+| all 28 legacy-equivalent experiments on the real rig (`--fit-duration 30`) | exit 0, 0 frames lost, 10.1–10.6 ms p50 / ≤ 22 ms p99, all segments shown | |
+| missed vblanks | ~0.05–0.15 % (≈ 1 per 1–2 min) under background load; 0 on an idle machine | |
+| legacy replay, 108 fps, 2026-11-28 (2 runs each): small debug image | skipped 1 % (was 10 %), frame→tracked p95 10.5 ms (was 19.8), frame→flip p50/p95/p99 13.9/18.5/21.8 ms | 15.6/29.8/33.8 ms |
+
+True photon latency needs a photodiode, because the camera is IR-filtered and can't see the stimulus. The table adds
+the projector's own latency on top.
+
+Other measured trade-offs: late-latch 5/3/2 ms and `glFinish` after flip ([architecture.md](architecture.md),
+renderer); `LatestReader` poll interval (architecture.md, frames); flat-field shader cost
+([uniformity.md](uniformity.md)).
+
+## CPU layout (on since 2026-11-30)
+
+`realtime.cpu_affinity`, `sched_fifo`. The host is an i9-14900K: CPUs 0–15 are 8 P-cores, 16–31 are 16 E-cores, and
+the desktop (gnome-shell and every app it starts) is restricted to 0–15. Tracker (12–13) and renderer (14–15) each
+get a whole P-core under SCHED_FIFO; their later threads (ZMQ I/O, GL driver) inherit it and OpenCV runs
+single-threaded there. The other stages use the E-cores. Nothing is reserved outside a run, so other users keep the
+machine.
+
+- Replay A/B, frame → flip p50/p95, with 14 CPU+memory hogs on 0–15: default 139/301 ms (102 missed vblanks);
+  main-thread-only FIFO 29–34/86–121 ms (the ZMQ thread queued behind the load); this layout 24/36 ms (0–1 missed).
+  Idle: 13.9/23.9 ms. All E-cores: 23/32 loaded but 18/26 idle (E-core tracker 8.1 vs 5.0 ms). Reserving 12–15 from
+  the desktop (needs an OS change): 16/24 loaded, 11.5/16 idle.
+- Under load the tracker's work still rises 5.3 → 9.2 ms (shared L3/memory bandwidth and the HT sibling); scheduling
+  cannot remove that.
+- FIFO is refused for a stage pinned to one CPU (2026-11-28: it starved the stage's own ZMQ thread, p99 1.2 s). Needs
+  `ulimit -r` ≥ 50.
+- Real camera on the E-cores (camera 20–23), empty arena, 3 × 60 s (2026-11-30): 109.3 fps, 0 upstream gaps, 0 lost,
+  exposure → host 17.7 ms; frame → flip p50 15.4–15.5 ms vs 15.2 with the layout off (same within noise). Missed
+  vblanks varied with background load (RustDesk session active): on 17 and 1, off 9.
+
+## Background load
+
+The VS Code unittest-discovery processes (about 60 % CPU each since October) are the likely cause of the residual
+missed vblanks; kill them on the rig PC.

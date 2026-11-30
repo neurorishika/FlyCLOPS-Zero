@@ -53,7 +53,7 @@ TOL_CV_DIM = 0.02  # at drive 10 %
 TOL_GRADIENT_CV = 0.015  # along linear gradients: same drive -> same light (per drive band, from GRADIENT_MIN_DRIVE)
 # Per-channel exceptions. TEMPORARY (operator, 2026-11-30): blue's brightness pattern changes with
 # drive level on this projector (~1 % at 60 %), so one gain map leaves its gradient at ~1.6 %.
-# Accepted until the follow-ups in CLAUDE.md "Open items" (projector picture modes off, or a
+# Accepted until the follow-ups in docs/agent/open-items.md (projector picture modes off, or a
 # drive-dependent correction); then remove this.
 TOL_GRADIENT_CV_CHANNEL = {"blue": 0.02}
 

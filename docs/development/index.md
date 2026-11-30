@@ -32,7 +32,8 @@ FlyCLOPS-Zero/
 ├── data/                    README only (run data: config.yaml data_dir = /mnt/sda1/FlyCLOPS-data)
 ├── tests/                   hardware-free pytest suite
 ├── docs/  mkdocs.yml        this documentation
-└── CLAUDE.md                dense, up-to-date engineering notes
+├── AGENTS.md  CLAUDE.md     short instructions for coding agents (CLAUDE.md imports AGENTS.md)
+└── docs/agent/              dense, up-to-date engineering notes, one topic per file
 ```
 
 Package-by-package description: [Python API](../reference/api/index.md). Run-time picture:
@@ -50,7 +51,7 @@ Package-by-package description: [Python API](../reference/api/index.md). Run-tim
 
 ## Conventions and rules
 
-!!! tech "The rules (from `CLAUDE.md`, *Conventions and rules*)"
+!!! tech "The rules (from `AGENTS.md`, *Rules*)"
     **Units and coordinates**
 
     - Experiments work in mm, rad, mm/s and seconds; tracker outputs are camera px; **only `Calibration`** converts
@@ -131,7 +132,7 @@ See [Command line](../reference/cli.md) for their options.
 3. Compare `summary.json` of the runs: `frame_to_flip_ms` (p50/p95/p99), `tracking_ms`, `tracker_skipped`,
    `missed_vblanks`, video `lost` frames, `log_rows_dropped`. Field meanings:
    [Data files: summary.json](../reference/data-files.md#summaryjson).
-4. Put the before/after numbers in the commit message (and in `CLAUDE.md` if they change a stated figure).
+4. Put the before/after numbers in the commit message (and in `docs/agent/performance.md` if they change a stated figure).
 
 !!! warning "Background load"
     Other processes on the rig PC (for example VS Code test discovery) cause missed vblanks and latency tails. Compare
