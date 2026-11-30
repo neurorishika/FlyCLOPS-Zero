@@ -47,6 +47,7 @@ from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def ask(q: str, default: bool = True) -> bool:
+    """Ask a yes/no question on the terminal; an empty answer gives ``default``."""
     s = input(f"{q} [{'Y/n' if default else 'y/N'}] ").strip().lower()
     return default if not s else s.startswith("y")
 
@@ -68,6 +69,7 @@ class ProjectorDisplay:
         self.current = np.zeros((self.size[1], self.size[0], 3), np.uint8)
 
     def show(self, img: np.ndarray) -> None:
+        """Show ``img`` (grey or RGB, projector size) full-window on the projector."""
         if img.ndim == 2:
             img = np.repeat(img[..., None], 3, axis=2)
         self.current = img
@@ -77,6 +79,7 @@ class ProjectorDisplay:
         self.pump()
 
     def pump(self):
+        """Process pygame events; closing the window raises ``KeyboardInterrupt``."""
         for ev in self.pg.event.get():
             if ev.type == self.pg.QUIT:
                 raise KeyboardInterrupt
@@ -113,6 +116,7 @@ class ProjectorDisplay:
             clock.tick(30)
 
     def close(self):
+        """Close the pygame window."""
         self.pg.quit()
 
 
@@ -154,6 +158,7 @@ def click_points(img: np.ndarray, title: str, n_exact: int = None, n_min: int = 
 
 
 def show(img, title, wait_ms=1500):
+    """Show ``img`` in an OpenCV window for ``wait_ms`` ms, then close it."""
     cv2.namedWindow(title, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(title, 900, 900)
     cv2.imshow(title, img)
@@ -163,6 +168,9 @@ def show(img, title, wait_ms=1500):
 
 # =========================================================================== rig I/O
 class RealRig:
+    """The real rig for this CLI: opens the Basler camera at the calibration exposure
+    and a pygame window on the projector, and switches the IR backlight plug off (if enabled),
+    remembering whether it was on."""
     def __init__(self, cfg, exposure_us):
         from flyclopszero.camera.basler import BaslerCamera
 
@@ -183,11 +191,13 @@ class RealRig:
             print("IR backlight off for calibration:", "ok" if self.ir.set(False) else "FAILED")
 
     def capture(self, settle=1.0):
+        """Process projector-window events, wait ``settle`` s, and return one camera snapshot."""
         self.display.pump()
         time.sleep(settle)
         return self.cam.snapshot()
 
     def close(self):
+        """Close the camera and projector window; switch the IR backlight back on if it was on."""
         self.cam.close()
         self.display.close()
         if self.ir is not None and self.ir_was_on:
@@ -228,26 +238,34 @@ class SimulatedRig:
         self.map = q.reshape(ch, cw, 2).astype(np.float32)
 
     def show(self, img):
+        """Set the simulated projector image (grey or RGB)."""
         if img.ndim == 2:
             img = np.repeat(img[..., None], 3, axis=2)
         self.current = img
 
     def capture(self, settle=0.0):
+        """Simulated camera image of the current projector image (ground-truth warp, offset, gain and noise)."""
         g = cv2.cvtColor(self.current, cv2.COLOR_RGB2GRAY)
         cam = cv2.remap(g, self.map[..., 0], self.map[..., 1], cv2.INTER_LINEAR)
         cam = (40 + cam.astype(np.float32) * 0.6 + np.random.default_rng(0).normal(0, 2, cam.shape)).clip(0, 255).astype(np.uint8)
         return cam
 
     def cam_of_projector_point(self, q):
+        """True camera px where drawn projector point(s) ``q`` land (distortion, then ``H_true`` inverse)."""
         landed = self._distort(np.asarray(q, float))
         return L.apply_h(np.linalg.inv(self.H_true), landed)
 
     def close(self):
+        """Nothing to release."""
         pass
 
 
 # =========================================================================== main
 def main() -> int:
+    """Run the legacy-method calibration (a projector-visibility check, then steps 1-6 of the module
+    docstring) on the real rig or ``--simulate`` and write the ``.h5`` (``--out`` or a staging file).
+    Real rig with a calibration store: also stored as a ``full`` entry (simulated: temp folder only).
+    Real rig: Basler camera, projector window, IR backlight plug (off, restored at the end)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--simulate", action="store_true")
     ap.add_argument("--auto-markers", action="store_true", help="detect projected dots instead of clicking them")

@@ -23,6 +23,7 @@ from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def grid(size, step=50):
+    """A black RGB image of ``size`` (w, h) with white lines every ``step`` px (the legacy focus grid)."""
     w, h = size
     img = np.zeros((h, w, 3), np.uint8)
     img[:, ::step] = 255
@@ -31,6 +32,10 @@ def grid(size, step=50):
 
 
 def main():
+    """Show the grid full-screen on the projector (pygame window at ``display.position``) and, unless
+    ``--no-camera``, open the Basler camera, switch the IR backlight plug on (if enabled) and show
+    the live view with its sharpness score. On exit closes the camera and switches the plug off
+    (if ``off_at_end``). Writes no files."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-camera", action="store_true")
     ap.add_argument("--step", type=int, default=50)

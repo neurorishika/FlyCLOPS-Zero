@@ -30,6 +30,10 @@ OLD_LEVELS = (0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0)
 
 
 def convert(src: str, out: str) -> dict:
+    """Copy calibration ``src`` to ``out`` and add ``flatfield_gain`` + ``flatfield_response`` built
+    from its power-law flat-field and measured response; the old flat-field is kept as
+    ``flatfield_powerlaw_old``. ``src`` is not modified. Returns the levels, min gains and response
+    samples for printing; exits if ``src`` has nothing to convert."""
     import h5py
     import numpy as np
 
@@ -68,6 +72,8 @@ def convert(src: str, out: str) -> dict:
 
 
 def main() -> int:
+    """Resolve the calibration (store id or file), convert it, and either write ``--out`` or add the
+    result to the calibration store as a ``converted`` entry (active with ``--activate``). No hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("calibration", help="store id or file")
     ap.add_argument("--out", default=None, help="write a file here instead of storing a new calibration")

@@ -22,6 +22,10 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 
 def main() -> int:
+    """Run ``CalibrationEngine.stability_test`` on the real rig: projector window on the
+    ``display.sync_display`` screen, Basler camera, IR backlight switched off. Writes
+    ``stability_<time>.log``, ``.csv`` and ``.png`` into the calibration store's ``logs/``
+    (``calibrations/logs`` without a store)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--minutes", type=float, default=20.0)
     ap.add_argument("--interval", type=float, default=30.0, help="seconds between checks")
@@ -80,6 +84,7 @@ def main() -> int:
     logf = open(log_path, "a")
 
     def log(msg):
+        """Print a timestamped line and append it to ``stability_<time>.log``."""
         line = f"{time.strftime('%H:%M:%S')} {msg}"
         print(line, flush=True)
         logf.write(line + "\n")

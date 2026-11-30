@@ -27,6 +27,7 @@ from .procedure import CalibrationEngine
 
 
 def to_qimage(img: np.ndarray) -> QtGui.QImage:
+    """Copy a uint8 grey (h × w) or RGB (h × w × 3) array into a ``QImage``."""
     img = np.ascontiguousarray(img)
     if img.ndim == 2:
         h, w = img.shape
@@ -53,6 +54,10 @@ class ImageView(QtWidgets.QWidget):
         self.setMouseTracking(True)
 
     def set_image(self, img: np.ndarray, full_size=None, max_side: int = 1200):
+        """Show ``img``, downscaled so its longer side is at most ``max_side`` px.
+
+        ``full_size`` (w, h) is the coordinate system of the overlays and clicks (default: the
+        image's own size)."""
         h, w = img.shape[:2]
         self._size = full_size or (w, h)
         s = max_side / max(h, w)
@@ -68,6 +73,7 @@ class ImageView(QtWidgets.QWidget):
         return s, (W - iw * s) / 2, (H - ih * s) / 2
 
     def paintEvent(self, ev):
+        """Draw the image letterboxed on dark grey, then the ``circles``, ``points`` (labelled crosses) and ``caption``."""
         p = QtGui.QPainter(self)
         p.fillRect(self.rect(), QtGui.QColor(20, 20, 20))
         if self._img is None:
@@ -98,15 +104,19 @@ class ImageView(QtWidgets.QWidget):
         return (pos.x() - ox) / s, (pos.y() - oy) / s
 
     def mousePressEvent(self, ev):
+        """Emit ``clicked(x, y, button)`` in image coordinates (button 1 = left, 2 = any other)."""
         x, y = self._to_img(ev.pos())
         self.clicked.emit(x, y, 1 if ev.button() == QtCore.Qt.LeftButton else 2)
 
     def wheelEvent(self, ev):
+        """Emit ``wheeled(x, y, step)`` in image coordinates (step +1 = scroll up, -1 = down)."""
         x, y = self._to_img(ev.pos())
         self.wheeled.emit(x, y, 1 if ev.angleDelta().y() > 0 else -1)
 
 
 class ProjectorWindow(QtWidgets.QLabel):
+    """Frameless, always-on-top black window covering the projector screen (a ``size`` window
+    if there is no screen), with the cursor hidden."""
     def __init__(self, screen: Optional[QtGui.QScreen], size):
         super().__init__()
         self.setWindowFlags(QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.Tool)
@@ -119,11 +129,13 @@ class ProjectorWindow(QtWidgets.QLabel):
         self.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignTop)
 
     def show_image(self, img):
+        """Show ``img`` (grey or RGB array) 1:1 from the top-left and repaint at once."""
         self.setPixmap(QtGui.QPixmap.fromImage(to_qimage(img)))
         self.repaint()
 
 
 class Worker(QtCore.QThread):
+    """Thread that calls ``fn`` once: emits ``done(result)``, or ``failed(message)`` with a short traceback if it raises."""
     done = QtCore.Signal(object)
     failed = QtCore.Signal(str)
 
@@ -132,6 +144,7 @@ class Worker(QtCore.QThread):
         self.fn = fn
 
     def run(self):
+        """Call ``fn`` and emit ``done`` or ``failed``."""
         try:
             self.done.emit(self.fn())
         except Exception as e:  # pragma: no cover - surfaced in the UI
@@ -181,6 +194,8 @@ class BusyOverlay(QtWidgets.QWidget):
         self.hide()
 
     def start(self, label: str, stop: Optional[Callable] = None) -> None:
+        """Show the overlay over the whole parent, titled ``label``, with a busy bar and the elapsed time.
+        ``stop`` (optional) is called by the Stop button."""
         self._t0 = time.monotonic()
         self._stop_fn = stop
         self.title.setText(f"<h3>{label}</h3>")
@@ -197,10 +212,12 @@ class BusyOverlay(QtWidgets.QWidget):
         self.timer.start(500)
 
     def finish(self) -> None:
+        """Stop the elapsed-time timer and hide the overlay."""
         self.timer.stop()
         self.hide()
 
     def set_status(self, label: str, frac) -> None:
+        """Show ``label`` (if not empty) as the status line and, if ``frac`` is given and >= 0, switch the bar to that fraction."""
         if label:
             self.detail.setText(label)
         if frac is not None and frac >= 0:
@@ -223,23 +240,29 @@ class BusyOverlay(QtWidgets.QWidget):
         self.elapsed.setText(f"elapsed {int(t // 60)}:{int(t % 60):02d}   (the wizard is locked while this runs)")
 
     def paintEvent(self, ev):
+        """Dim the window underneath (translucent black)."""
         p = QtGui.QPainter(self)
         p.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 150))
 
     # swallow all input so nothing underneath can be clicked or typed into
     def mousePressEvent(self, ev):
+        """Swallow the event."""
         ev.accept()
 
     def mouseReleaseEvent(self, ev):
+        """Swallow the event."""
         ev.accept()
 
     def mouseDoubleClickEvent(self, ev):
+        """Swallow the event."""
         ev.accept()
 
     def wheelEvent(self, ev):
+        """Swallow the event."""
         ev.accept()
 
     def keyPressEvent(self, ev):
+        """Swallow the event."""
         ev.accept()
 
 
@@ -252,6 +275,8 @@ class Smoother:
         self.v: List[float] = []
 
     def add(self, x: float):
+        """Add ``x``; return the median of the last ``n`` values and their spread,
+        (p90 - p10) / median (1.0 with fewer than 3 values)."""
         self.v = (self.v + [float(x)])[-self.n :]
         a = np.asarray(self.v)
         med = float(np.median(a))
@@ -260,14 +285,20 @@ class Smoother:
 
     @property
     def full(self) -> bool:
+        """True once ``n`` values have been collected."""
         return len(self.v) >= self.n
 
     def clear(self):
+        """Forget all values."""
         self.v = []
 
 
 # =========================================================================== pages
 class Page(QtWidgets.QWidget):
+    """Base class of a wizard step: heading, instructions and a ``body`` layout for its controls.
+
+    ``complete`` puts a tick on the step in the step list; ``live`` makes the window show the
+    camera through :meth:`tick` (otherwise the page fills the view itself)."""
     title = ""
     instructions = ""
     live = True  # show the live camera in the main view
@@ -290,21 +321,26 @@ class Page(QtWidgets.QWidget):
         self.complete = False
 
     def enter(self):
+        """Called when the page is shown; pages set their rig state here. Default: nothing."""
         pass
 
     def leave(self):
+        """Called when another page is shown. Default: nothing."""
         pass
 
     def tick(self, frame):  # live frame hook (GUI thread)
+        """Live-frame hook (GUI thread, ``live`` pages only): return the image to show. Default: the frame unchanged."""
         return frame
 
     def button(self, text, fn):
+        """Add a push button that calls ``fn`` to the body and return it."""
         b = QtWidgets.QPushButton(text)
         b.clicked.connect(fn)
         self.body.addWidget(b)
         return b
 
     def label(self, text=""):
+        """Add a word-wrapped rich-text label to the body and return it."""
         lb = QtWidgets.QLabel(text)
         lb.setWordWrap(True)
         lb.setTextFormat(QtCore.Qt.RichText)
@@ -313,6 +349,8 @@ class Page(QtWidgets.QWidget):
 
 
 class SetupPage(Page):
+    """Step 1, Setup: shows the camera and projector sizes, the camera ROI offset and the backlight
+    state; optionally loads the arena circles and legacy markers of a previous calibration."""
     title = "Setup"
     instructions = (
         "This wizard calibrates the camera &harr; projector mapping (legacy FlyProjection method, "
@@ -334,6 +372,7 @@ class SetupPage(Page):
         self.button("Load previous values", self.load_prev)
 
     def enter(self):
+        """Experiment conditions (projector black, IR backlight on, experiment exposure); fills in the rig info. Always complete."""
         r = self.E.rig
         self.E.show_white(0)  # experiment conditions for the opening view: projector dark,
         ok = r.set_backlight(True)
@@ -347,11 +386,14 @@ class SetupPage(Page):
         self.complete = True
 
     def browse(self):
+        """Pick a previous calibration file (.h5), starting in the calibration store (else ``calibrations``)."""
         f, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Previous calibration", self.win.store.root if self.win.store is not None else "calibrations", "HDF5 (*.h5)")
         if f:
             self.prev.setText(f)
 
     def load_prev(self):
+        """Load the previous file's projector and camera arena circles into the engine and its legacy
+        markers into ``win.prev_markers`` (:meth:`~CalibrationEngine.load_previous`, GUI thread); logs what was found."""
         p = self.prev.text().strip()
         if not p or not os.path.exists(p):
             self.win.log("no previous calibration file")
@@ -367,6 +409,9 @@ class SetupPage(Page):
 
 
 class FilterPage(Page):
+    """Step 4, Filters & glare (also used in the verify, edges and uniformity modes):
+    white field on the projector, polarisers rotated until there is no glare, and the
+    calibration exposure."""
     title = "Filters & glare"
     instructions = (
         "<ol><li>Set the <b>camera</b> filter to <b>polariser</b> and the <b>projector</b> filter to <b>polariser</b>.</li>"
@@ -403,6 +448,8 @@ class FilterPage(Page):
         self.history: List[float] = []
 
     def enter(self):
+        """IR backlight off, white field at the chosen level, calibration exposure (measured first with
+        :meth:`auto` if it is not known yet)."""
         self.E.rig.set_backlight(False)
         self.E.show_white(self.level.value() / 100)
         if self.E.calibration_exposure_us is None:
@@ -417,6 +464,8 @@ class FilterPage(Page):
         self.exp.blockSignals(False)
 
     def tick(self, frame):
+        """Glare metrics on a 4× subsampled frame; saturated pixels (>= 250) shown red. Complete while
+        under 1 % of pixels are saturated."""
         m = self.E.glare_metrics(frame[::4, ::4])
         self.history = (self.history + [m["hotspot_ratio"]])[-40:]
         col = GOOD if m["saturated_pct"] < 0.05 and m["hotspot_ratio"] < 1.5 else (WARN if m["hotspot_ratio"] < 3 else BAD)
@@ -441,6 +490,8 @@ class FilterPage(Page):
         self.E.calibration_exposure_us = v * 1000  # manual override is remembered for the projector steps
 
     def auto(self):
+        """Run :meth:`~CalibrationEngine.auto_exposure` (calibration exposure) in the worker, then update
+        the exposure box and show the white field again."""
         def done(e):
             self._sync_exp()
             self.E.show_white(self.level.value() / 100)
@@ -448,6 +499,8 @@ class FilterPage(Page):
         self.win.run(lambda: self.E.auto_exposure(), done)
 
     def vis(self):
+        """Run :meth:`~CalibrationEngine.visibility` in the worker and log the white-black p90 (OK from
+        20 grey levels), then show the white field again."""
         def done(c):
             self.win.log(f"projector visibility: white-black p90 = {c:.0f} grey levels ({'OK' if c >= 20 else 'TOO LOW - filters?'})")
             self.E.show_white(self.level.value() / 100)
@@ -456,6 +509,8 @@ class FilterPage(Page):
 
 
 class CameraPositionPage(Page):
+    """Step 2, Camera position & ROI: centre the camera on the arena using the full sensor (IR
+    backlight) and pick the 2048² ROI. The experiment exposure is measured here."""
     title = "Camera position & ROI"
     instructions = (
         "<ol><li>Camera filter: <b>IR</b>. The IR backlight is switched <b>on</b>; the camera shows the <b>full sensor</b>.</li>"
@@ -476,6 +531,8 @@ class CameraPositionPage(Page):
         self._n = 0
 
     def enter(self):
+        """IR backlight on, projector black; in the worker: full sensor, then
+        :meth:`~CalibrationEngine.estimate_experiment_exposure`."""
         # IR mode = experiment conditions: the experiment exposure is (re-)estimated here, on the
         # backlit arena, and used for positioning, ROI and camera focus.
         self.E.rig.set_backlight(True)
@@ -483,12 +540,15 @@ class CameraPositionPage(Page):
         self.win.run(lambda: (self.E.full_sensor(), self.E.estimate_experiment_exposure()))
 
     def leave(self):
+        """If an ROI was chosen (``report['roi']``), restore it in the worker (:meth:`~CalibrationEngine.restore_roi`)."""
         # Leaving (forward or back) must never leave the camera on the full sensor once an
         # ROI has been chosen: every later step measures geometry in ROI coordinates.
         if self.E.report.get("roi"):
             self.win.run(self.E.restore_roi)
 
     def tick(self, frame):
+        """Every 6th frame, find the arena edge on a 4× downscaled frame; draw it (green), the ROI it
+        would get (cyan) and an arrow to the sensor centre, and show the offset in mm."""
         self._n += 1
         if self._n % 6 == 0:  # ~2 Hz edge detection on a 4x downscaled frame
             from . import legacy_method as L
@@ -520,6 +580,9 @@ class CameraPositionPage(Page):
         return vis
 
     def set_roi(self):
+        """In the worker: full sensor, :meth:`~CalibrationEngine.camera_position` (error if no edge),
+        record ``quality['camera_position']``, then :meth:`~CalibrationEngine.apply_roi` on the arena.
+        Complete once the ROI is set."""
         def work():
             self.E.full_sensor()
             pos = self.E.camera_position()
@@ -536,6 +599,7 @@ class CameraPositionPage(Page):
 
 
 class CameraFocusPage(Page):
+    """Step 3, Camera focus: sharpness meter on a clicked fly-sized object (IR backlight, experiment exposure)."""
     title = "Camera focus"
     instructions = (
         "Place a <b>fly-sized object</b> with fine detail (e.g. a dead fly) in the arena. <b>Click it</b> in the live view "
@@ -553,6 +617,7 @@ class CameraFocusPage(Page):
         self.smooth = Smoother(8)
 
     def enter(self):
+        """Projector black, IR backlight on, experiment exposure; listen to clicks on the live view."""
         # experiment conditions: projector dark (a white field left by step 4 would add to the IR
         # image whenever the camera is not on its IR filter), IR backlight on, experiment exposure
         self.E.show_white(0)
@@ -561,22 +626,27 @@ class CameraFocusPage(Page):
         self.win.view.clicked.connect(self.click)
 
     def leave(self):
+        """Stop listening to clicks on the live view."""
         try:
             self.win.view.clicked.disconnect(self.click)
         except Exception:
             pass
 
     def reset(self):
+        """Forget the best sharpness and the history."""
         self.best = 0.0
         self.hist = []
         self.smooth.clear()
 
     def click(self, x, y, b):
+        """Select a 120 px box around the click and reset the meter."""
         r = 60
         self.box = (x - r, y - r, x + r, y + r)
         self.reset()
 
     def tick(self, frame):
+        """8-frame rolling median of :meth:`~CalibrationEngine.focus_score` in the box, with a zoomed inset
+        top-left. Complete above 95 % of the best value seen."""
         vis = cv2.cvtColor(frame.astype(np.uint8), cv2.COLOR_GRAY2RGB)
         if self.box is None:
             return vis
@@ -600,6 +670,8 @@ class CameraFocusPage(Page):
 
 
 class ProjectorFocusPage(Page):
+    """Step 5, Projector focus: the legacy grid pattern on the projector, its sharpness measured
+    through the camera (30-frame rolling median, ~1 s)."""
     title = "Projector focus"
     instructions = (
         "The projector shows a fine grid (legacy focus pattern). Turn the <b>projector focus</b> to maximise the "
@@ -623,17 +695,21 @@ class ProjectorFocusPage(Page):
         self.hist: List[float] = []
 
     def reset(self):
+        """Forget the best sharpness and the history."""
         self.best = 0.0
         self.smooth.clear()
         self.hist = []
 
     def enter(self):
+        """IR backlight off, calibration exposure, the grid on the projector (``grid step`` px)."""
         self.E.rig.set_backlight(False)
         self.E.use_calibration_exposure()
         self.E.rig.show(self.E.grid_image(self.step.value()))
         self.reset()
 
     def tick(self, frame):
+        """:meth:`~CalibrationEngine.projector_focus_score` (a centre box of the frame if the camera arena
+        is not known yet), smoothed, with a flicker readout. Complete above 95 % of the best value seen."""
         if self.E.cc is None:
             h, w = frame.shape[:2]
             r = 0.3 * min(h, w)
@@ -659,6 +735,8 @@ class ProjectorFocusPage(Page):
 
 
 class ProjectorArenaPage(Page):
+    """Manual projector arena: only with ``--manual-arena``, before Arena edges. Auto (AprilTag) or
+    spin boxes, preview clicks, scroll and keys set the projector arena circle."""
     title = "Projector arena"
     instructions = (
         "<b>Recommended: press Auto.</b> It projects an AprilTag, maps the <b>physical arena edge</b> measured in "
@@ -696,6 +774,7 @@ class ProjectorArenaPage(Page):
         self.body.addWidget(self.preview)
 
     def enter(self):
+        """IR backlight off, calibration exposure; load the current circle into the spin boxes and project it. Always complete."""
         self.E.rig.set_backlight(False)
         self.E.use_calibration_exposure()
         for sp, v in zip(self.spins, (*self.E.pc, self.E.pr)):
@@ -706,6 +785,8 @@ class ProjectorArenaPage(Page):
         self.complete = True
 
     def auto(self):
+        """Run :meth:`~CalibrationEngine.bootstrap_projector_circle` in the worker, then load the circle and
+        record its source as auto."""
         def done(r):
             self._load()
             self.E.report["projector_arena_source"] = "auto: physical edge through AprilTag homography"  # registration re-derives it
@@ -722,6 +803,8 @@ class ProjectorArenaPage(Page):
         self.changed()
 
     def changed(self, *_):
+        """Set the projector circle from the spin boxes, project it (ring, or filled) and redraw the
+        preview. While the page is visible this records the source as ``manual``."""
         if self.E.report.get("projector_arena_source") is None or self.isVisible():
             self.E.report["projector_arena_source"] = "manual"  # registration will not overwrite it
         self.E.set_projector_circle((self.spins[0].value(), self.spins[1].value()), self.spins[2].value())
@@ -731,13 +814,16 @@ class ProjectorArenaPage(Page):
         self.preview.set_image(img, max_side=640)
 
     def click(self, x, y, b):
+        """Move the centre to the clicked preview point (projector px)."""
         self.spins[0].setValue(x)
         self.spins[1].setValue(y)
 
     def wheel(self, x, y, d):
+        """Change the radius by 2 px per scroll step."""
         self.spins[2].setValue(self.spins[2].value() + 2 * d)
 
     def keyPressEvent(self, ev):
+        """Arrow keys move the centre, +/= and - change the radius: 1 px, or 10 px with Shift."""
         k = ev.key()
         step = 10 if ev.modifiers() & QtCore.Qt.ShiftModifier else 1
         m = {QtCore.Qt.Key_Left: (0, -step), QtCore.Qt.Key_Right: (0, step), QtCore.Qt.Key_Up: (1, -step), QtCore.Qt.Key_Down: (1, step), QtCore.Qt.Key_Plus: (2, step), QtCore.Qt.Key_Equal: (2, step), QtCore.Qt.Key_Minus: (2, -step)}
@@ -747,6 +833,8 @@ class ProjectorArenaPage(Page):
 
 
 class EdgesPage(Page):
+    """Step 6, Arena edges: the coating edge (IR, automatic) and the machined rim fitted to the
+    operator's marker dots on the unwrapped rim image. Not ``live``: the view shows the rim."""
     title = "Arena edges"
     instructions = (
         "Two circles are measured every calibration:<br>"
@@ -781,6 +869,7 @@ class EdgesPage(Page):
         self.meta = None
 
     def enter(self):
+        """Listen to clicks on the view; measure if there is no rim image yet, else redraw it."""
         self.win.view.clicked.connect(self.on_click)
         if self.E.rim_image is None:
             self.measure()
@@ -789,12 +878,15 @@ class EdgesPage(Page):
         self.update_label()
 
     def leave(self):
+        """Stop listening to clicks on the view."""
         try:
             self.win.view.clicked.disconnect(self.on_click)
         except Exception:
             pass
 
     def measure(self):
+        """In the worker: :meth:`~CalibrationEngine.ir_coating_edge`, then
+        :meth:`~CalibrationEngine.capture_rim_image`; then redraw."""
         def work():
             self.E.ir_coating_edge()
             return self.E.capture_rim_image()
@@ -806,6 +898,8 @@ class EdgesPage(Page):
         self.win.run(work, done)
 
     def redraw(self):
+        """Show the unwrapped rim (:meth:`~CalibrationEngine.rim_mosaic`) with the clicked points, or the
+        fitted rim and its points once fitted."""
         if self.E.rim_image is None:
             return
         keep = self.E.machined_points
@@ -817,6 +911,8 @@ class EdgesPage(Page):
         self.win.view.caption = "unwrapped rim (projector lit): click each marker; orange = coating edge, green = fitted rim"
 
     def on_click(self, x, y, b):
+        """Left click adds a point (mosaic -> camera px), right click removes the last one. An edit after
+        a fit discards the fit (the step is no longer complete)."""
         if self.meta is None:
             return
         if b == 1:
@@ -833,6 +929,8 @@ class EdgesPage(Page):
         self.update_label()
 
     def find(self):
+        """Run :meth:`~CalibrationEngine.find_rim_marks` in the worker; the dots found replace the clicked
+        points and any fit is discarded."""
         def done(pts):
             self.pts = list(pts)
             self.E.machined = None
@@ -843,6 +941,8 @@ class EdgesPage(Page):
         self.win.run(self.E.find_rim_marks, done)
 
     def fit(self):
+        """:meth:`~CalibrationEngine.set_machined_edge` on the points (GUI thread; errors are logged). A
+        fit completes the step (in :meth:`update_label`)."""
         try:
             self.E.set_machined_edge(self.pts)
         except Exception as e:
@@ -852,6 +952,7 @@ class EdgesPage(Page):
         self.update_label()
 
     def clear(self):
+        """Remove the points and the fit; the camera arena circle goes back to the coating edge, if measured."""
         self.pts = []
         self.E.machined = None
         self.E.machined_points = None
@@ -861,6 +962,8 @@ class EdgesPage(Page):
         self.update_label()
 
     def use_coating(self):
+        """No marker lines: clear the rim and keep the coating edge as the arena (warning logged, noted in
+        the report). Completes the step."""
         if self.E.coating is None:
             self.win.log("measure the coating edge first")
             return
@@ -871,6 +974,7 @@ class EdgesPage(Page):
         self.update_label()
 
     def update_label(self):
+        """Show the coating edge, the number of points and the rim fit; complete once a rim is fitted."""
         E = self.E
         rows = []
         if E.coating is not None:
@@ -887,6 +991,7 @@ class EdgesPage(Page):
 
 
 class RegistrationPage(Page):
+    """Step 7, Pattern registration: projector arena, chessboard and ~650 dense dots, all automatic."""
     title = "Pattern registration"
     instructions = (
         "Fully automatic. Press <b>Run</b>:<br>"
@@ -909,9 +1014,12 @@ class RegistrationPage(Page):
         self.body.addWidget(self.legacy)
 
     def run_all(self):
+        """Run :meth:`~CalibrationEngine.register` in the worker (legacy 18 markers if ticked), then :meth:`done`."""
         self.win.run(lambda: self.E.register(legacy_markers=self.legacy.isChecked()), self.done)
 
     def done(self, r):
+        """Show the projector arena, the H_refined RMS, the dots measured and any edge gaps, and overlay
+        every 3rd dense dot on the view. Completes the step."""
         gaps = r.get("edge_gaps_deg") or []
         self.res.setText(
             f"<span style='color:{GOOD}'>projector arena &#10003; chessboard &#10003; dense dots &#10003;</span><br>"
@@ -925,6 +1033,7 @@ class RegistrationPage(Page):
             self.win.view.points = [(x, y, QtGui.QColor(0, 255, 255), "") for x, y in self.E.dense[1][::3]]
 
     def leave(self):
+        """Remove the dot overlay."""
         self.win.view.points = []
 
 
@@ -968,6 +1077,8 @@ def stability_plot(rows, w: int = 1400, h: int = 700) -> Optional[np.ndarray]:
 
 
 class VerifyPage(Page):
+    """Step 8, Maps & verification: build the dense map and run the verification suite; optional
+    stability test. Not ``live``: the view shows the results."""
     title = "Maps & verification"
     instructions = (
         "Builds the <b>dense</b> projector&rarr;camera map (thin-plate spline through the measured dots, smoothing chosen "
@@ -1016,6 +1127,8 @@ class VerifyPage(Page):
         self._stop = False
 
     def stability(self):
+        """Run :meth:`~CalibrationEngine.stability_test` in the worker for the chosen minutes (a check
+        every 30 s, white or dark in between, with a Stop button), then plot it. Needs a built map."""
         if "dense" not in self.E.maps and not self.E.maps:
             self.win.log("build the map first")
             return
@@ -1037,6 +1150,9 @@ class VerifyPage(Page):
                      label=f"Stability test ({self.st_min.value():g} min)", stop=lambda: setattr(self, "_stop", True))
 
     def run_(self):
+        """In the worker: :meth:`~CalibrationEngine.build_maps`, :meth:`~CalibrationEngine.verify`,
+        :meth:`~CalibrationEngine.verify_all`, then :meth:`~CalibrationEngine.adopt_derived_projector_circle`;
+        then :meth:`done`."""
         def work():
             self.E.build_maps(legacy=self.legacy.isChecked())
             self.E.verify()
@@ -1048,6 +1164,8 @@ class VerifyPage(Page):
         self.win.run(work, self.done)
 
     def done(self, r):
+        """Show the dense fit, the suite verdicts and the re-derived projector arena, then the held-out
+        image. Complete only if the suite passed."""
         suite, before, derived = r
         rows = []
         f = self.E.report.get("dense_fit")
@@ -1073,6 +1191,8 @@ class VerifyPage(Page):
         self.show("heldout_image", "held-out")
 
     def show(self, fn, name):
+        """Show the engine image ``fn`` (held-out, radial or chessboards) with its caption; logs if there
+        is no result yet. Note: this shadows ``QWidget.show``."""
         img = getattr(self.E, fn)()
         if img is None:
             self.win.log(f"no {name} result yet")
@@ -1084,6 +1204,8 @@ class VerifyPage(Page):
 
 
 class UniformityPage(Page):
+    """Step 9, Illumination uniformity (also the uniformity-only mode): measure, verify and refine
+    the flat-field correction; optional two-angle glare map. Optional, so always complete."""
     title = "Illumination uniformity"
     instructions = (
         "Filters: <b>switch the projector filter to none now</b> (as in experiments: the polariser would change the light "
@@ -1141,15 +1263,20 @@ class UniformityPage(Page):
         self.win.status_signal.emit(str(label), float(frac))
 
     def measure(self):
+        """Run :meth:`~CalibrationEngine.measure_uniformity` in the worker with the page's frames,
+        smoothing and target percentile, then show the result."""
         self.win.run(lambda: self.E.measure_uniformity(levels=self.levels, n_frames=self.frames.value(), smooth_mm=self.smooth.value(), target_percentile=self.pct.value(), progress=self._prog), self.show_res)
 
     def verify(self):
+        """Run :meth:`~CalibrationEngine.verify_uniformity` in the worker (needs a measurement), then show the result."""
         if self.E.uniformity is None:
             self.win.log("measure first")
             return
         self.win.run(lambda: self.E.verify_uniformity(n_frames=self.frames.value(), progress=self._prog), self.show_res)
 
     def refine(self):
+        """Run :meth:`~CalibrationEngine.refine_uniformity` (up to 3 rounds) in the worker (needs a
+        measurement), then show the result."""
         if self.E.uniformity is None:
             self.win.log("measure first")
             return
@@ -1157,6 +1284,8 @@ class UniformityPage(Page):
                      self.show_res)
 
     def show_res(self, res):
+        """Show per-channel CV before and after correction (per level, gradient, stray light) and the
+        verdict, and the before/after brightness figure in the view."""
         self.progress.setValue(100)
         lines = []
         per_level = getattr(res, "metrics_levels", None) or {}
@@ -1205,6 +1334,7 @@ class UniformityPage(Page):
 
 
 class SavePage(Page):
+    """Step 10, Save: store the calibration with notes, and optionally activate it."""
     title = "Save"
     instructions = ("Stores the calibration in the calibration store (one folder per calibration, with this session's log). "
                     "<b>Activate</b> makes it the one experiments use (with its camera ROI and exposure); otherwise it is kept as a "
@@ -1227,6 +1357,8 @@ class SavePage(Page):
         self.res = self.label("")
 
     def save(self):
+        """:meth:`~CalibrationEngine.save` in the GUI thread with the notes and the activate options
+        (failures are logged). Completes the step."""
         try:
             out = self.E.save(out=self.win.out, activate=self.activate.isChecked(), notes=self.notes.toPlainText(), root=self.win.root,
                               simulated=self.win.simulated, force_activate=self.force.isChecked())
@@ -1239,6 +1371,7 @@ class SavePage(Page):
 
 
 class FinishPage(Page):
+    """Step 11, Back to experiment mode: filters to experiment positions and the IR backlight on. Always complete."""
     title = "Back to experiment mode"
     instructions = (
         "<ol><li>Set the <b>camera</b> filter to <b>IR</b>.</li>"
@@ -1253,15 +1386,19 @@ class FinishPage(Page):
         self.complete = True
 
     def enter(self):
+        """Projector black."""
         self.E.show_white(0)
 
     def ir(self):
+        """Switch the IR backlight on (logs whether it is controlled) and set the experiment exposure."""
         self.win.log(f"IR backlight on: {'ok' if self.E.rig.set_backlight(True) else 'not controlled'}")
         self.E.use_experiment_exposure()
 
 
 # =========================================================================== verification mode
 class VSetupPage(Page):
+    """Verify: setup, the first page of the verify, edges and uniformity modes: loads the calibration
+    being checked (or updated) into the engine and checks the camera ROI."""
     title = "Verify: setup"
     instructions = (
         "Checks that the <b>active calibration</b> is still valid for the rig as it is now, without changing it: "
@@ -1274,6 +1411,8 @@ class VSetupPage(Page):
         self.res = self.label("")
 
     def enter(self):
+        """:meth:`~CalibrationEngine.load_for_verification` and :meth:`~CalibrationEngine.check_roi`;
+        records the calibration, its store id and the ROI verdict in ``win.vreport``. Always complete."""
         cal = self.win.active_cal
         self.E.load_for_verification(cal)
         r = self.E.check_roi(cal, self.E.cam_cfg)
@@ -1293,6 +1432,8 @@ def _verdict(r):
 
 
 class VArenaPage(Page):
+    """Verify: arena position. Under the IR backlight, compares the detected arena edge with the
+    calibration's coating circle (1 mm); also an IR auto-exposure button."""
     title = "Verify: arena position"
     instructions = "Camera filter <b>IR</b>; the IR backlight is switched on. The arena edge is detected and compared with the calibration (tolerance 1 mm)."
 
@@ -1303,11 +1444,14 @@ class VArenaPage(Page):
         self.res = self.label("")
 
     def enter(self):
+        """IR backlight on, projector black, experiment exposure."""
         self.E.rig.set_backlight(True)
         self.E.show_white(0)
         self.E.use_experiment_exposure()
 
     def run_(self):
+        """Run :meth:`~CalibrationEngine.check_arena` in the worker; stores ``vreport['arena']``. Completes
+        the step, pass or fail."""
         def done(r):
             self.win.vreport["arena"] = r
             self.res.setText(_verdict(r))
@@ -1316,6 +1460,7 @@ class VArenaPage(Page):
         self.win.run(lambda: self.E.check_arena(self.win.active_cal), done)
 
     def tick(self, frame):
+        """Overlay the calibration's arena circle (red) and, once checked, the detected edge (green)."""
         cal = self.win.active_cal
         self.win.view.circles = [(cal.arena_center_px[0], cal.arena_center_px[1], cal.arena_radius_px, QtGui.QColor(255, 60, 60))]
         r = self.win.vreport.get("arena", {})
@@ -1325,6 +1470,8 @@ class VArenaPage(Page):
 
 
 class VProjectionPage(Page):
+    """Verify: projection accuracy through the calibration's map (centred chessboard, held-out
+    lattice, radial grid, multi-scale chessboards). Not ``live``."""
     title = "Verify: projection accuracy"
     instructions = (
         "Projects through the active calibration: centred chessboard, <b>held-out dot lattice</b> (pass/fail: RMS 0.1 mm, "
@@ -1349,6 +1496,9 @@ class VProjectionPage(Page):
             self.win.view.set_image(img, full_size=(img.shape[1], img.shape[0]))
 
     def run_(self):
+        """Calibration exposure (GUI thread), then :meth:`~CalibrationEngine.check_projection` and
+        :meth:`~CalibrationEngine.verify_all` in the worker. Stores each in ``vreport`` (multi-scale only
+        as advisory: ``pass`` None) and completes the step."""
         def work():
             return self.E.check_projection(), self.E.verify_all()
 
@@ -1369,6 +1519,7 @@ class VProjectionPage(Page):
 
 
 class VUniformityPage(Page):
+    """Verify: corrected uniformity of the calibration. Optional, so always complete."""
     title = "Verify: uniformity"
     instructions = ("Projector filter as in experiments (none), camera on the polariser. Projects flat-field-corrected fields per channel "
                     "at 100/75/50/25/10 % and gradients across the arena, as the renderer shows them, and measures what is left "
@@ -1382,6 +1533,7 @@ class VUniformityPage(Page):
         self.complete = True
 
     def run_(self):
+        """Run :meth:`~CalibrationEngine.check_uniformity` in the worker; stores ``vreport['uniformity']``."""
         def done(r):
             self.win.vreport["uniformity"] = {k: v for k, v in r.items()}
             self.res.setText(_verdict(r))
@@ -1390,6 +1542,8 @@ class VUniformityPage(Page):
 
 
 class VReportPage(Page):
+    """Verify: report. The calibration is valid if roi, arena, projection and held-out were run and
+    no check failed."""
     title = "Verify: report"
     instructions = "Summary of all checks. <b>Save report</b> stores verify_&lt;time&gt;.json with the calibration it checked (calibration store)."
     live = False
@@ -1402,6 +1556,7 @@ class VReportPage(Page):
         self.complete = True
 
     def enter(self):
+        """Summarise ``vreport`` and set ``vreport['overall_pass']``; logs any required check not run."""
         rows = [f"<b>{k}</b>: {_verdict(v)}" for k, v in self.win.vreport.items() if isinstance(v, dict) and "message" in v]
         verdicts = {k: v.get("pass") for k, v in self.win.vreport.items() if isinstance(v, dict) and "pass" in v}
         required = ("roi", "arena", "projection", "heldout")
@@ -1414,6 +1569,8 @@ class VReportPage(Page):
         self.res.setText(head + "<br>".join(rows))
 
     def save(self):
+        """Write ``vreport`` to ``verify_<time>.json`` in the calibration's store folder (``<id>/verify/``,
+        recorded in the store), else a temp folder (simulated) or ``calibrations/verification``."""
         import json
 
         st = self.win.store
@@ -1440,6 +1597,7 @@ VERIFY_PAGES = (VSetupPage, VArenaPage, FilterPage, VProjectionPage, VUniformity
 
 
 class EdgeSavePage(Page):
+    """Edges mode (``--edges``), last page: save a new calibration with the re-measured edges, maps unchanged."""
     title = "Save arena edges"
     instructions = (
         "Stores a <b>new</b> calibration: the checked one with the measured machined rim (arena circle, scale) and coating "
@@ -1460,9 +1618,12 @@ class EdgeSavePage(Page):
         self.res = self.label("")
 
     def enter(self):
+        """Projector black."""
         self.E.show_white(0)
 
     def save(self):
+        """:meth:`~CalibrationEngine.save_edges` from the checked calibration (never activated on a
+        simulated rig; failures are logged). Completes the step."""
         try:
             out = self.E.save_edges(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked() and not self.win.simulated,
                                      root=self.win.root, force_activate=self.force.isChecked(), simulated=self.win.simulated)
@@ -1478,6 +1639,7 @@ EDGE_PAGES = (VSetupPage, FilterPage, EdgesPage, EdgeSavePage)
 
 
 class UniformitySavePage(Page):
+    """Uniformity mode (``--uniformity``), last page: save a new calibration with the new flat-field."""
     title = "Save flat-field"
     instructions = (
         "Stores a <b>new</b> calibration: the measured one with the new flat-field (maps and edges unchanged; the original "
@@ -1496,9 +1658,12 @@ class UniformitySavePage(Page):
         self.res = self.label("")
 
     def enter(self):
+        """Projector black."""
         self.E.show_white(0)
 
     def save(self):
+        """:meth:`~CalibrationEngine.save_uniformity` from the checked calibration (never activated on a
+        simulated rig; failures are logged). Completes the step."""
         try:
             out = self.E.save_uniformity(self.win.active_cal.source, out=self.win.out, activate=self.activate.isChecked() and not self.win.simulated,
                                           root=self.win.root, simulated=self.win.simulated)
@@ -1515,6 +1680,10 @@ UNIFORMITY_PAGES = (VSetupPage, FilterPage, UniformityPage, UniformitySavePage)
 
 # =========================================================================== window
 class CalibrationWindow(QtWidgets.QMainWindow):
+    """Wizard main window: step list, the current page with Back/Next, the live view and the log.
+
+    It owns the projector window and runs engine work in a :class:`Worker` behind a
+    :class:`BusyOverlay`. ``pages`` picks the mode (default: the full calibration)."""
     projector_signal = QtCore.Signal(object)
     log_signal = QtCore.Signal(str)
     progress_signal = QtCore.Signal(int)
@@ -1608,12 +1777,15 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.goto(0)
 
     def resizeEvent(self, ev):
+        """Keep the busy overlay covering the window."""
         super().resizeEvent(ev)
         if hasattr(self, "overlay"):
             self.overlay.setGeometry(self.rect())
 
     # ------------------------------------------------------------ projector
     def show_projector(self, img):
+        """Engine callback: show ``img`` on the projector and keep it as ``last_projector``. From the
+        worker it blocks until the GUI thread has shown it."""
         self.last_projector = img
         if threading.current_thread() is self._gui_thread:
             self._show_projector(img)
@@ -1626,6 +1798,8 @@ class CalibrationWindow(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------ navigation & work
     def goto(self, i):
+        """Show page ``i``: ``leave()`` the current page, clear the view overlays, ``enter()`` the new one.
+        Ignored out of range or while a worker runs."""
         if i < 0 or i >= len(self.pages) or (self.worker is not None and self.worker.isRunning()):
             return
         cur = self.stack.currentWidget()
@@ -1673,6 +1847,7 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.worker.start()
 
     def log(self, msg):
+        """Log a timestamped line (thread-safe): log file, log box, and the busy dialog or stdout."""
         self.log_signal.emit(time.strftime("%H:%M:%S ") + str(msg))  # thread-safe (queued to GUI thread)
 
     def _append_log(self, line):
@@ -1687,6 +1862,8 @@ class CalibrationWindow(QtWidgets.QMainWindow):
             print(line)
 
     def tick(self):
+        """Timer (70 ms): update the step ticks from ``complete`` and, on ``live`` pages, show the newest
+        camera frame through the page's :meth:`Page.tick`."""
         for i, p in enumerate(self.pages):
             it = self.steps.item(i)
             it.setText(("✓ " if p.complete else "   ") + p.title)
@@ -1721,5 +1898,6 @@ class CalibrationWindow(QtWidgets.QMainWindow):
             self._logfile.close()
 
     def closeEvent(self, ev):
+        """Run :meth:`shutdown`, then close."""
         self.shutdown()
         super().closeEvent(ev)

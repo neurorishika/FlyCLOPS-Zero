@@ -29,6 +29,7 @@ STAGES = ["camera", "tracker", "experiment", "renderer", "recorder_camera", "rec
 
 
 def alive(pid: int) -> bool:
+    """True if process ``pid`` exists and is not a zombie (reads ``/proc/<pid>/stat``)."""
     try:
         with open(f"/proc/{pid}/stat") as f:
             return f.read().split()[2] != "Z"
@@ -37,6 +38,7 @@ def alive(pid: int) -> bool:
 
 
 def decode_frames(path: str) -> int:
+    """Count the frames OpenCV can decode from the video at ``path``."""
     import cv2
 
     c = cv2.VideoCapture(path)
@@ -47,6 +49,10 @@ def decode_frames(path: str) -> int:
 
 
 def cell(stage: str, fault: str, at: float, base: str) -> dict:
+    """Run one matrix cell: a 60 s synthetic headless ``strip/gradient_motion`` session under ``base``
+    with ``FCZ_FAULT=<stage>:<fault>:<at>``, then check exit code, failure report, leftover
+    processes and ``/dev/shm`` rings, ``data.h5`` and both mp4s. Returns a result dict with
+    ``problems``; the session folder is deleted when the cell is clean (unless ``--keep``)."""
     d = tempfile.mkdtemp(prefix=f"{stage}_{fault}_", dir=base)
     env = dict(os.environ, FCZ_FAULT=f"{stage}:{fault}:{at}", QT_QPA_PLATFORM="offscreen")
     t0 = time.monotonic()
@@ -123,6 +129,8 @@ def cell(stage: str, fault: str, at: float, base: str) -> dict:
 
 
 def main() -> int:
+    """Run every ``--stages`` x ``--faults`` cell, print one line per cell and the clean count, and
+    optionally write all results to ``--json``. Returns 1 if any cell had problems."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--stages", default=",".join(STAGES))
     ap.add_argument("--faults", default="raise,stop,kill")

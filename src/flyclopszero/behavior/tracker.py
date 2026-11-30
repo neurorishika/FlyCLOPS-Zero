@@ -147,6 +147,8 @@ class _Track:
         self.reacquired = 0
 
     def init_at(self, m: np.ndarray, t: float) -> None:
+        """(Re)start the track at measurement ``m`` = (x, y, axis angle) in px at time ``t`` (s): zero velocity
+        with a large velocity variance, prior reset too, measurement history cleared."""
         self.kf.statePost = np.array([[m[0]], [m[1]], [0], [0]], np.float32)
         self.kf.errorCovPost = np.diag([1.0, 1.0, 300.0**2, 300.0**2]).astype(np.float32)  # unknown initial velocity
         # also the prior: a correct() in the same frame (re-acquisition) must not blend with
@@ -162,6 +164,8 @@ class _Track:
         self.pos = m[:2].copy()
 
     def predict(self, dt: float) -> np.ndarray:
+        """Kalman predict over the real interval ``dt`` (s), constant-velocity model with continuous white-noise
+        acceleration; returns the predicted position (x, y) in px."""
         F = np.eye(4, dtype=np.float32)
         F[0, 2] = F[1, 3] = dt
         self.kf.transitionMatrix = F

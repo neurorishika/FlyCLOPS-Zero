@@ -30,6 +30,7 @@ from ..utils.theme import ACCENT, BAD, DIM, GOOD, STYLE, WARN, app  # noqa: F401
 
 
 def fmt_s(s: Optional[float]) -> str:
+    """Seconds as ``m:ss`` (``h:mm:ss`` from one hour); ``"?"`` for ``None``."""
     if s is None:
         return "?"
     s = int(round(s))
@@ -55,9 +56,11 @@ class VocabCombo(QtWidgets.QComboBox):
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
 
     def value(self) -> str:
+        """The current text, stripped."""
         return self.currentText().strip()
 
     def set_value(self, v: Any) -> None:
+        """Set the text to ``str(v)`` (empty for ``None``); it need not be in the vocabulary."""
         self.setEditText("" if v is None else str(v))
 
     def set_vocab(self, values: List[str]) -> None:
@@ -72,6 +75,7 @@ class VocabCombo(QtWidgets.QComboBox):
         self.blockSignals(False)
 
     def is_new(self) -> bool:
+        """True if the text is non-empty and not a known vocabulary value (needs confirming)."""
         v = self.value()
         return bool(v) and v not in self.vocab
 
@@ -99,9 +103,11 @@ class Segmented(QtWidgets.QWidget):
         lay.addStretch(1)
 
     def value(self) -> str:
+        """The checked option (the first option if none is checked)."""
         return next((o for o, b in self.buttons.items() if b.isChecked()), next(iter(self.buttons)))
 
     def set_value(self, v: str) -> None:
+        """Check option ``v`` (the first option if ``v`` is unknown)."""
         self.buttons.get(v, next(iter(self.buttons.values()))).setChecked(True)
 
 
@@ -294,19 +300,27 @@ class MetadataFields(QtWidgets.QWidget):
         self.update_visibility()
 
     def combos_all(self) -> List[VocabCombo]:
+        """Every vocabulary combo of the form (both sexes, details included)."""
         return [self.genotype, self.genotype_f, self.manip, self.manip_f, self.experimenter, self.room, self.assay,
                 *self.det.values(), *self.det_f.values()]
 
     def refresh_vocab(self) -> None:
+        """Reload each combo's known values from ``vocab(field)``, keeping the current text."""
         for f, w in [("genotype", self.genotype), ("genotype", self.genotype_f), ("manipulation", self.manip), ("manipulation", self.manip_f),
                      ("experimenter", self.experimenter), ("room", self.room), ("assay_type", self.assay)] + list(self.det.items()) + list(self.det_f.items()):
             w.set_vocab(self.vocab(f))
 
     def today(self) -> str:
+        """The run's date (``YYYYMMDD``) from the applied metadata, else today; ages and DOBs
+        are computed against it."""
         return self._sys.get("date") or S.today()
 
     # ------------------------------------------------------------------ cohorts
     def set_cohorts(self, cs: List[Dict[str, Any]], show: bool = True) -> None:
+        """Fill the "Fly batch" combo with the cohorts ``cs`` (most recent first) plus
+        "+ New fly batch…", selecting the first (or "new" if there are none). Choosing a batch
+        fills genotype, manipulation, age and details; "new" clears genotype and age.
+        ``show=False`` hides the combo (review)."""
         self._cohorts = cs
         self.cohort.clear()
         for c in cs:
@@ -336,6 +350,8 @@ class MetadataFields(QtWidgets.QWidget):
         w.setValue(a if a is not None and a >= 0 else -1)
 
     def apply_cohort(self, c: Dict[str, Any]) -> None:
+        """Fill genotype, manipulation (blank = ``none``), age (from the DOB) and details of both
+        sexes, and "females differ", from cohort ``c`` (``schema.cohort_of``)."""
         was = self._loading
         self._loading = True
         sx = "female" if c.get("sex") == "female" else "male"
@@ -355,6 +371,9 @@ class MetadataFields(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ values
     def apply(self, pre: Dict[str, Any]) -> None:
+        """Load a run's ``pre`` metadata into the form (suggested for setup, recorded for
+        review). Fields the form does not show (dataset, experiment, loop, date, time, run
+        number, rig) are kept and returned by :meth:`collect`."""
         self._loading = True
         self._sys = {k: pre.get(k) for k in ("dataset", "experiment", "loop", "date", "time", "run_number", "rig_id", "_env_from")}
         self.sex.set_value(pre.get("sex", "male"))
@@ -379,6 +398,9 @@ class MetadataFields(QtWidgets.QWidget):
         self._changed()
 
     def collect(self) -> Dict[str, Any]:
+        """The form as ``pre`` metadata: DOBs derived from the ages, numbers parsed. Once date,
+        rig, loop and run number are set it is passed through ``schema.normalise_pre``
+        (``n_targets``, ``run_tag``, ages; fields of an absent sex blanked)."""
         sex = self.sex.value()
         differ = sex == "mixed" and self.differ.isChecked()
         today = self.today()
@@ -413,6 +435,8 @@ class MetadataFields(QtWidgets.QWidget):
         return S.normalise_pre(pre)
 
     def new_terms(self) -> List[tuple]:
+        """``(field, value)`` pairs of values not seen before (each once), for the confirmation
+        dialogs; the female fields only when females differ."""
         differ = self.sex.value() == "mixed" and self.differ.isChecked()
         combos = [("experimenter", self.experimenter), ("room", self.room), ("assay_type", self.assay),
                   ("genotype", self.genotype), ("manipulation", self.manip)] + list(self.det.items())
@@ -433,6 +457,8 @@ class MetadataFields(QtWidgets.QWidget):
         self.changed.emit()
 
     def update_visibility(self) -> None:
+        """Show the inputs that apply: one count or ♂/♀ counts by sex, the ♀ fields when
+        females differ, the Details box or its one-line summary, and the DOB next to each age."""
         sex = self.sex.value()
         mixed = sex == "mixed"
         differ = mixed and self.differ.isChecked()
@@ -471,6 +497,9 @@ class GroupDialog:
 
     @classmethod
     def ask(cls, parent, ds: Dataset, label: str, lab_vocab: List[str]) -> int:
+        """Ask (modal) about group ``label``, listing the dataset's groups, similar ones and
+        genotypes not in ``lab_vocab``. Returns ``ADD``, ``SWITCH`` or 0 (cancelled); the
+        caller adds the group."""
         close = difflib.get_close_matches(label, ds.groups, n=3, cutoff=0.6)
         box = QtWidgets.QMessageBox(parent)
         box.setIcon(QtWidgets.QMessageBox.Question)
@@ -687,6 +716,8 @@ class SetupPanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ data folder
     def set_recent_dirs(self, recent: List[str]) -> None:
+        """Fill the data-folder combo: the current folder first, then ``recent`` (8 at most),
+        and show its free space (red below 20 GB, orange below 100 GB)."""
         cur = self.root.path
         items = [cur] + [d for d in recent if d != cur]
         self.data_dir.blockSignals(True)
@@ -727,6 +758,8 @@ class SetupPanel(QtWidgets.QWidget):
         self.root_changed.emit(path)
 
     def vocab(self, f: str) -> List[str]:
+        """Known values of field ``f`` (most recent first): the data folder's runs, seeded with
+        the lab vocabulary and schema default. ``assay_type`` also gets the experiments' assays."""
         seeds = (self.lab.get("vocab") or {}).get(f, []) + ([S.DEFAULTS[f]] if S.DEFAULTS.get(f) else [])
         if f == "assay_type":  # system-derived from the experiments: never a "new term"
             seeds = seeds + sorted({e["assay"] for e in self.experiments.values()})
@@ -751,13 +784,17 @@ class SetupPanel(QtWidgets.QWidget):
         self._dataset_changed()
 
     def dataset_name(self) -> Optional[str]:
+        """Name of the selected dataset (``None`` if there are none)."""
         return self.ds_combo.currentData()
 
     def dataset(self) -> Optional[Dataset]:
+        """The selected ``Dataset``, or ``None``."""
         n = self.dataset_name()
         return self._datasets.get(n) if n else None
 
     def new_dataset(self) -> None:
+        """"New…" button: :class:`NewDatasetDialog` (preselecting the current dataset's
+        experiment); a created dataset is selected."""
         cur = self.dataset()
         d = NewDatasetDialog(self.root, list(self.experiments.values()), self.vocab, cur.experiment if cur else None, self)
         if d.exec_() and d.created is not None:
@@ -778,6 +815,8 @@ class SetupPanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ state
     def problems_list(self, pre: Dict[str, Any]) -> List[str]:
+        """What blocks Start: no dataset, its experiment missing, ``schema.validate_pre``
+        errors, or ``blocked`` (previous run still post-processing)."""
         ds = self.dataset()
         if ds is None:
             return ["choose or create a dataset"]
@@ -789,6 +828,8 @@ class SetupPanel(QtWidgets.QWidget):
         return errs
 
     def refresh(self) -> None:
+        """Update the dataset summary, the inline problems, the run tag and the group's
+        included-run count; enable Start only with no problems."""
         ds = self.dataset()
         exp = self.experiments.get(ds.experiment) if ds else None
         if ds is None:
@@ -916,9 +957,13 @@ class ReviewPanel(QtWidgets.QWidget):
         self.later_btn.clicked.connect(self.later.emit)
 
     def vocab(self, f: str) -> List[str]:
+        """Known values of field ``f`` in the data folder, seeded with the lab vocabulary."""
         return self.root.vocabulary(f, (self.lab.get("vocab") or {}).get(f, []))
 
     def load(self, meta: Dict[str, Any], facts: Optional[Dict[str, Any]] = None) -> None:
+        """Show a run for review: status, reason, duration and ``facts`` (label: value), its
+        ``pre`` in the fields, and a previous review if any. Otherwise the decision defaults to
+        include for a completed run, else reject ("run did not complete")."""
         self.meta = meta
         run = meta.get("run") or {}
         st = run.get("status", "?")
@@ -954,6 +999,9 @@ class ReviewPanel(QtWidgets.QWidget):
         self.refresh()
 
     def collect(self) -> tuple:
+        """``(pre, post)``: the corrected metadata (run tag kept) and the review. ``post``
+        records each changed field as ``corrections[field] = [old, new]``, merged with those of
+        an earlier review."""
         pre = self.fields.collect()
         pre["run_tag"] = self.meta["pre"].get("run_tag", pre.get("run_tag"))
         old = self.meta["pre"]
@@ -972,6 +1020,8 @@ class ReviewPanel(QtWidgets.QWidget):
         return pre, post
 
     def problems_list(self) -> List[str]:
+        """What blocks Save: ``validate_pre`` errors, a changed group (genotype / manipulation
+        are locked), "metadata checked" not ticked, a rejection without a reason, no reviewer."""
         if not self.meta:
             return ["no run"]
         pre, post = self.collect()
@@ -987,6 +1037,8 @@ class ReviewPanel(QtWidgets.QWidget):
         return errs
 
     def refresh(self) -> None:
+        """Enable category and reason only for reject; list the problems and enable Save only
+        with none."""
         rej = self.decision.value() == "reject"
         self.category.setEnabled(rej)
         self.reason.setEnabled(rej)

@@ -42,6 +42,8 @@ from flyclopszero.utils.config_loader import load_config, load_rig_config  # noq
 
 
 def experiment_catalogue():
+    """Describe every discovered experiment for the run console; an experiment that fails to load
+    is skipped with a warning."""
     out = []
     for e in discover(PROJECT_ROOT):
         try:
@@ -52,6 +54,7 @@ def experiment_catalogue():
 
 
 def n_targets_for(exp_id: str) -> int:
+    """The experiment's configured ``experiment.n_targets`` (1 if unset or the config fails to load)."""
     try:
         return int(load_config(exp_id, PROJECT_ROOT)["experiment"].get("n_targets", 1))
     except Exception:
@@ -59,6 +62,9 @@ def n_targets_for(exp_id: str) -> int:
 
 
 def pre_from_file(path: str, root: DataRoot, rig_cfg: dict, arena_mm: float, dataset: str = None, experiment: str = None, add_group: bool = False) -> dict:
+    """Build the pre-run metadata for a ``--metadata`` run: autofilled suggestions overlaid with the
+    JSON file, normalised and validated. A group new to the dataset is added to ``dataset.yaml``
+    only with ``add_group``; otherwise (or on invalid metadata) the script exits."""
     from flyclopszero.datasets.autofill import suggest_pre
 
     with open(path) as f:
@@ -93,6 +99,7 @@ def run_cli(run) -> int:
     hits = {"n": 0}
 
     def on_sigint(*_):
+        """SIGINT: first press requests an ordered stop, the second kills the run."""
         hits["n"] += 1
         if hits["n"] == 1:
             print("\nCtrl+C: stopping (data is being finalised; press again to force)")
@@ -102,6 +109,7 @@ def run_cli(run) -> int:
             run.kill()
 
     def on_term(signum, _frame):
+        """SIGTERM / SIGHUP: request an ordered stop (after SIGHUP, output goes to ``logs/supervisor.log``)."""
         # SIGTERM (kill, systemd, timeout) / SIGHUP (terminal closed): stop and finalise like
         # the first Ctrl+C. Without this the supervisor died at once: no ordered shutdown,
         # the IR backlight left on, orphaned stages holding the camera ring.
@@ -138,6 +146,10 @@ def run_cli(run) -> int:
 
 
 def main() -> int:
+    """Prune old test runs in ``_unassigned/``, then start a test run, a ``--metadata`` dataset run
+    (both supervised in the terminal by ``run_cli``) or the run console. With the Basler camera a
+    run also switches the IR backlight plug and LED panel (skipped for synthetic / replay cameras);
+    it renders to the projector unless ``--preview`` or ``--headless``."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("experiment", nargs="?", help="test runs: experiment id or legacy name (dataset runs use the dataset's experiment)")
     ap.add_argument("--dataset", help="dataset to preselect (console) or record into (--metadata)")

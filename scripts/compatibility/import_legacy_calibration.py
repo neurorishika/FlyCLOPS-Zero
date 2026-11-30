@@ -26,6 +26,9 @@ from flyclopszero.calibration.model import Calibration, compose_maps, save_calib
 
 
 def main() -> None:
+    """Read the legacy ``rig_config.json``, compose its maps (``--method``) into one projector->camera
+    map, and write a calibration ``.h5`` to ``output`` with the arena geometry, ROI, exposures and
+    legacy markers. Does not add it to the calibration store; no hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("rig_config")
     ap.add_argument("output")

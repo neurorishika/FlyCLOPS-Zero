@@ -104,14 +104,17 @@ class _StreamToLogger:
         self.level = level
 
     def write(self, buf: str) -> None:
+        """Log each non-empty line of ``buf`` at this stream's level (stdout/stderr redirected into the stage log)."""
         for line in buf.rstrip().splitlines():
             if line.strip():
                 self.logger.log(self.level, line.rstrip())
 
     def flush(self) -> None:
+        """No-op (the logger handlers flush themselves); present for the file-like interface."""
         pass
 
     def isatty(self) -> bool:
+        """Always False: not a terminal (stops libraries from emitting colour codes or progress bars)."""
         return False
 
 

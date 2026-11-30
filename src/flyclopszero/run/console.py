@@ -48,6 +48,8 @@ class LiveView(QtWidgets.QWidget):
         self._n, self._t0, self.fps = 0, time.monotonic(), 0.0
 
     def attach(self, run: RunSession) -> None:
+        """Start showing ``run``: subscribe to its tracker ``debug`` channel (ZMQ, latest only)
+        and open a reader on its ``stimulus`` ring if it has one. Detaches any previous run."""
         import zmq
 
         from ..core.bus import LatestSubscriber
@@ -62,6 +64,8 @@ class LiveView(QtWidgets.QWidget):
         self.update()
 
     def detach(self, caption: str = "") -> None:
+        """Close the debug subscription and stimulus reader; the last image stays on screen,
+        with ``caption`` if given."""
         if self.sub is not None:
             self.sub.close()
             self._zctx.term()
@@ -71,6 +75,8 @@ class LiveView(QtWidgets.QWidget):
             self.update()
 
     def poll(self) -> None:
+        """Take the newest debug JPEG and stimulus thumbnail, if any (non-blocking), update
+        the view rate (Hz, over ~2 s) and repaint. Called from the console's GUI timer."""
         import cv2
 
         if self.sub is not None:
@@ -98,6 +104,7 @@ class LiveView(QtWidgets.QWidget):
         self.update()
 
     def paintEvent(self, _):
+        """Draw the debug image scaled to fit, the stimulus inset top-right, and the caption."""
         p = QtGui.QPainter(self)
         p.fillRect(self.rect(), QtGui.QColor("#111"))
         if self.img is not None:
@@ -130,10 +137,13 @@ class Timeline(QtWidgets.QWidget):
         self.t: Optional[float] = None
 
     def set(self, segments, t):
+        """Show ``segments`` (dicts with ``name``, ``start``, ``duration`` in s) with the cursor at
+        experiment time ``t`` (``None``: no cursor)."""
         self.segments, self.t = segments or [], t
         self.update()
 
     def paintEvent(self, _):
+        """One colour per segment name, past segments darkened, total duration below."""
         p = QtGui.QPainter(self)
         r = self.rect().adjusted(1, 1, -1, -18)
         p.fillRect(r, QtGui.QColor("#2b2f33"))
@@ -164,6 +174,10 @@ class Timeline(QtWidgets.QWidget):
 
 
 class RunPanel(QtWidgets.QWidget):
+    """Run page: header, clock / remaining, progress bar, segment timeline, flies detected
+    n/N, per-stage pipeline health, log and the Stop button. ``stop_requested`` is emitted
+    once the operator confirms the stop dialog."""
+
     stop_requested = QtCore.Signal()
 
     def __init__(self, parent=None):
@@ -226,6 +240,8 @@ class RunPanel(QtWidgets.QWidget):
         lay.addWidget(self.stop)
 
     def reset(self, header: str, stages: List[str], clear_log: bool = True) -> None:
+        """Prepare for a new run: set the header, one health row per stage in ``stages``,
+        re-enable Stop and clear the clock and timeline (and the log unless ``clear_log`` is false)."""
         self.header.setText(header)
         if clear_log:
             self.log.clear()
@@ -254,11 +270,15 @@ class RunPanel(QtWidgets.QWidget):
             self.stop_requested.emit()
 
     def finalising(self, text: str) -> None:
+        """Run has ended: disable Stop (showing ``text``) and set the progress bar to busy."""
         self.stop.setEnabled(False)
         self.stop.setText(text)
         self.bar.setRange(0, 0)  # busy
 
     def update_from(self, run: RunSession) -> None:
+        """Refresh from ``run.progress()``, ``stage_status()`` and ``stage_health()``: clock,
+        remaining time, bar, timeline, current segment, flies detected (green when n = N) and
+        each stage's dot and status. The camera fps comes from the ring's write counter."""
         pr = run.progress()
         sched = pr.get("schedule") or []
         total = sum(s["duration"] for s in sched) or None
@@ -308,6 +328,8 @@ class _Worker(QtCore.QObject):
 
 
 def run_in_thread(fn: Callable, on_done: Callable) -> threading.Thread:
+    """Run ``fn()`` in a daemon thread and call ``on_done(result, error_text)`` in the GUI
+    thread (queued Qt signal) when it returns; ``error_text`` is the traceback or ``None``."""
     w = _Worker()
     w.done.connect(on_done)
 
@@ -324,6 +346,11 @@ def run_in_thread(fn: Callable, on_done: Callable) -> threading.Thread:
 
 
 class Console(QtWidgets.QMainWindow):
+    """The run console window: a stack of the setup, run and review pages on the left and the
+    live view on the right. A 100 ms timer polls the ``RunSession``. While ``busy`` is set
+    (finalising or post-processing) a new run cannot start and the window cannot close.
+    ``log_line`` carries log text from any thread to the run page's log."""
+
     log_line = QtCore.Signal(str)
 
     def __init__(self, root: DataRoot, experiments: List[Dict[str, Any]], rig_id: str, arena_mm: float,
@@ -378,6 +405,7 @@ class Console(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ helpers
     def say(self, text: str) -> None:  # any thread
+        """Print ``text`` and append it to the run log and status bar (safe from any thread)."""
         print(text, flush=True)
         self.log_line.emit(str(text))
 
@@ -386,6 +414,7 @@ class Console(QtWidgets.QMainWindow):
         self.statusBar().showMessage(text.splitlines()[-1] if text else "", 10000)
 
     def page(self, w: QtWidgets.QWidget) -> None:
+        """Show the setup, run or review page ``w``."""
         self.stack.setCurrentIndex([self.setup, self.runp, self.review].index(w))
 
     # ------------------------------------------------------------------ data folder / simulator
@@ -394,6 +423,8 @@ class Console(QtWidgets.QMainWindow):
         return [v] if isinstance(v, str) else list(v)
 
     def set_data_root(self, path: str) -> None:
+        """Data folder chosen on the setup page: use ``DataRoot(path)`` for new runs and
+        reviews, and remember it in QSettings (``data_dir``, up to 8 recent folders)."""
         self.root = DataRoot(path)
         self.review.root = self.root
         recent = [path] + [d for d in self._recent() if d != path]
@@ -403,6 +434,9 @@ class Console(QtWidgets.QMainWindow):
         self.say(f"data folder: {path}")
 
     def open_simulator(self, req: Dict[str, Any]) -> None:
+        """Simulate… button: open a simulator window (``sim.viewer.open_window``) for the
+        dataset's experiment with the form's fly count, metadata and balancing history.
+        Errors are shown in a dialog."""
         from ..sim.viewer import open_window
 
         try:
@@ -416,6 +450,9 @@ class Console(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ run lifecycle
     def start_run(self, pre: Dict[str, Any]) -> None:
+        """Start button: close any simulator windows, ``prepare_run`` the session from the
+        form's ``pre`` metadata, switch to the run page, ``RunSession.start`` the stages and
+        attach the live view. Ignored while ``busy``; failures are shown in a dialog."""
         if self.busy:
             return
         for w in self.sims:  # simulations use CPU: close them before a real run
@@ -442,11 +479,15 @@ class Console(QtWidgets.QMainWindow):
         self.live.attach(r)
 
     def stop_run(self) -> None:
+        """Operator stop: ``RunSession.request_stop`` if the run is still running; the stages
+        drain and the run ends through the normal finish path."""
         if self.run is not None and self.run.status == "running":
             self.say("operator stop: finalising data…")
             self.run.request_stop()
 
     def tick(self) -> None:
+        """Timer step: ``RunSession.poll`` (starts ``finish_run`` when the run ends), poll the
+        live view, and refresh the run page every 0.25 s."""
         r = self.run
         if r is not None and r.status == "running":
             if not r.poll():
@@ -459,6 +500,9 @@ class Console(QtWidgets.QMainWindow):
                 self.runp.update_from(r)
 
     def finish_run(self) -> None:
+        """Run ended: mark the console busy, detach the live view and run
+        ``RunSession.finish`` (ordered shutdown, summary) in a worker thread. When it is done,
+        a dataset run opens the review page; a test run goes straight back to setup."""
         r = self.run
         self.busy = "finalising data (videos are being flushed)…"
         self.runp.finalising("Finalising data…")
@@ -490,11 +534,16 @@ class Console(QtWidgets.QMainWindow):
         self.page(self.review)
 
     def save_review(self, pre: Dict[str, Any], post: Dict[str, Any]) -> None:
+        """Review saved: write the corrected ``pre`` and the decision ``post`` into the
+        session's metadata.json (``apply_review``), then continue as :meth:`after_review`."""
         F.apply_review(self.run.session_dir, pre, post)
         self.say(f"review saved: {post['decision']}")
         self.after_review(post)
 
     def after_review(self, post) -> None:
+        """After the review (or "Review later", ``post`` = ``None``): for a dataset run, rebuild
+        its runs.csv; return to the setup page (reloaded, Start blocked) and run
+        ``RunSession.postprocess`` (legacy export, overlay video) in a worker thread."""
         r = self.run
         if r is not None and r.ds is not None:
             r.ds.write_index()
@@ -513,6 +562,8 @@ class Console(QtWidgets.QMainWindow):
         self.statusBar().showMessage(f"ready · last session {self.run.session_dir if self.run else ''}")
 
     def closeEvent(self, ev: QtGui.QCloseEvent) -> None:
+        """Refuse to close during a run (offers to stop it) or while ``busy``; otherwise close
+        the simulator windows too."""
         if self.run is not None and self.run.status == "running":
             if QtWidgets.QMessageBox.question(self, "Run in progress", "A run is in progress. Stop it and finalise the data?") == QtWidgets.QMessageBox.Yes:
                 self.stop_run()
@@ -529,6 +580,9 @@ class Console(QtWidgets.QMainWindow):
 
 def main(root: DataRoot, experiments, rig_id: str, arena_mm: float, n_targets_for, overrides, lab=None, dataset=None,
          banner: str = "", autotest: Optional[Dict[str, Any]] = None) -> int:
+    """Open the run console (``scripts/run_experiment.py``) and run the Qt event loop; returns
+    its exit code. Ctrl+C stops a running run, or quits. ``autotest`` drives one run
+    offscreen (tests)."""
     app = F.app()
     win = Console(root, experiments, rig_id, arena_mm, n_targets_for, overrides, lab, dataset, banner)
     signal.signal(signal.SIGINT, lambda *_: (win.stop_run() if win.run is not None and win.run.status == "running" else app.quit()))

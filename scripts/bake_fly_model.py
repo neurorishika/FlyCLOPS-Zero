@@ -23,6 +23,8 @@ DEFAULT_SESSIONS = "/home/rutalab/chidera/*/*darkness*/data.h5"
 
 
 def main() -> int:
+    """Fit a fly model from the given sessions (default: the legacy darkness recordings) with
+    ``flyclopszero.sim.bake.bake`` and save it as JSON to ``--out``. No hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sessions", nargs="*", help=f"session folders / data.h5 files (default: {DEFAULT_SESSIONS})")
     ap.add_argument("--name", default="darkness baseline (legacy recordings)")

@@ -33,6 +33,9 @@ from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def main() -> int:
+    """Track every frame of the session's ``camera.mp4`` with ``FlyTracker``, match our positions to
+    legacy's at each legacy-tracked frame, and print the result dict as JSON (also written to
+    ``--json``). Reads the session's ``data.h5``; no hardware."""
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
     ap.add_argument("--n-targets", type=int, default=None)

@@ -39,6 +39,8 @@ QListWidget#steps::item:selected {{ background: {ACCENT}; color: black; }}
 
 
 def app(argv: Optional[List[str]] = None) -> QtWidgets.QApplication:
+    """The running QApplication; if none exists, create it from ``argv`` with the Fusion
+    style, the dark palette and ``STYLE``. An existing application is returned unchanged."""
     a = QtWidgets.QApplication.instance()
     if a is None:
         a = QtWidgets.QApplication(list(argv) if argv is not None else [])

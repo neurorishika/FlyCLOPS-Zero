@@ -26,6 +26,8 @@ from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def main() -> int:
+    """Run the experiment (or the ``--dataset``'s) with model flies: headless to the end with a
+    printed summary (``--no-ui``), or in the ``SimWindow`` viewer. No hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("experiment", nargs="?", help="experiment id or legacy name")
     ap.add_argument("--dataset", help="simulate this dataset's experiment")
@@ -75,6 +77,7 @@ def main() -> int:
         w.toggle()
 
         def done():
+            """Autotest end: show the summary tab, save a screenshot to ``--autotest``, exit."""
             w.tabs.setCurrentIndex(1)
             w._update_panels(force=True)
             w.grab().save(args.autotest)

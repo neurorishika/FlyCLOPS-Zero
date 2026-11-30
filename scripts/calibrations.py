@@ -56,6 +56,8 @@ def _last_verify(e) -> str:
 
 
 def cmd_list(st: CalibrationStore, args) -> None:
+    """``list``: print the store's entries newest first (active and candidate only unless ``--all``),
+    marking the active one with ``*`` and showing the last verification."""
     active = st.active_id()
     rows = [e for e in reversed(st.entries()) if args.all or e["status"] in ("active", "candidate")]
     if not rows:
@@ -73,6 +75,7 @@ def cmd_list(st: CalibrationStore, args) -> None:
 
 
 def cmd_show(st: CalibrationStore, args) -> None:
+    """``show``: print one entry (default: the active one) as JSON, its file path and its folder contents."""
     e = st.get(args.id or "active")
     print(json.dumps(e, indent=1))
     print(f"\nfile: {st.path(e['id'])}  ({_age(e['created'])}; {_last_verify(e)})")
@@ -82,6 +85,8 @@ def cmd_show(st: CalibrationStore, args) -> None:
 
 
 def cmd_activate(st: CalibrationStore, args) -> None:
+    """``activate``: make the entry the active calibration in the store (the previous one becomes
+    ``superseded``); experiments use it from the next run. ``config.yaml`` is not edited."""
     cid = st.activate(args.id)
     e = st.get(cid)
     print(f"active: {cid} (ROI {e.get('roi_offset')}, experiment exposure {e.get('experiment_exposure_us')} us); used from the next run")
@@ -127,6 +132,10 @@ def _parent_name(name: str):
 
 
 def cmd_migrate(st: CalibrationStore, args) -> None:
+    """``migrate``: one-off move of the repo's ``calibrations/`` folder into the store. Real ``.h5`` files are
+    stored (status from ``NOTES``, parents first) with their wizard logs and verification reports;
+    simulated files, ``history/`` copies and unmatched reports are moved to ``_attic/``. ``--dry-run``
+    only prints the plan."""
     src = os.path.join(ROOT, args.src) if not os.path.isabs(args.src) else args.src
     dry = args.dry_run
     attic = os.path.join(st.root, "_attic")
@@ -217,6 +226,8 @@ def cmd_migrate(st: CalibrationStore, args) -> None:
 
 
 def main() -> int:
+    """Parse the sub-command and run it on the calibration store from ``config.yaml`` (``rig.state_dir``).
+    Only reads and writes the store; no hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("list")

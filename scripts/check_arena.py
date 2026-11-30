@@ -23,6 +23,9 @@ from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def main():
+    """Grab ``--frames`` camera frames (or read ``--image``), take their max, detect the arena edge
+    and print its offset from the calibration's coating edge; ``--save`` writes an overlay image.
+    Opens the Basler camera unless ``--image`` is given. Returns 0, 1 (no image/edge) or 2 (> 1 mm off)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--frames", type=int, default=30)
     ap.add_argument("--image", help="use an image file instead of the camera")

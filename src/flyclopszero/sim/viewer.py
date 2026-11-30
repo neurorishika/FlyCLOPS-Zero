@@ -27,6 +27,9 @@ FLY_COLOURS = [(255, 235, 59), (0, 230, 118), (255, 64, 129), (24, 255, 255), (2
 
 
 class SeekTimeline(Timeline):
+    """The run console's segment timeline, clickable: a click emits ``seek`` with the
+    experiment time (s) under the cursor."""
+
     seek = QtCore.Signal(float)
 
     def __init__(self, parent=None):
@@ -35,6 +38,7 @@ class SeekTimeline(Timeline):
         self.setToolTip("click to jump to that time")
 
     def mousePressEvent(self, ev):
+        """Emit ``seek`` with the time at the clicked x position (if the schedule has length)."""
         total = sum(s["duration"] for s in self.segments)
         if total > 0:
             r = self.rect().adjusted(1, 1, -1, -18)
@@ -42,6 +46,10 @@ class SeekTimeline(Timeline):
 
 
 class SimWindow(QtWidgets.QWidget):
+    """Simulator window for one experiment: the arena view plus clock, controls, timeline,
+    fly table, per-segment summary and events (module doc). It owns one ``SimRun``, which a
+    33 ms ``QTimer`` advances in the GUI thread. Changing the fly count or seed restarts it."""
+
     def __init__(self, exp_id: str, model: FlyModel, n_flies: Optional[int] = None, seed: int = 0, arena_radius_mm: float = 75.0,
                  metadata: Optional[Dict[str, Any]] = None, order_history: Optional[List[List[str]]] = None, title_note: str = ""):
         super().__init__()
@@ -141,6 +149,8 @@ class SimWindow(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ control
     def restart(self, keep_playing: bool = False) -> None:
+        """Start a new ``SimRun`` at t = 0 with the current fly count and seed (Restart button,
+        fly count / seed changed), clear the events and error, and redraw."""
         n = self.n.value() if self.run is not None else self._n_init
         self.run = SimRun(n_flies=n, seed=self.seed.value(), **self.kw)
         self.n.blockSignals(True)
@@ -155,6 +165,7 @@ class SimWindow(QtWidgets.QWidget):
         self._update_panels(force=True)
 
     def toggle(self) -> None:
+        """Play / Pause button. On a finished run it restarts and plays ("Run again")."""
         if self.run.finished:
             self.restart(keep_playing=True)
         else:
@@ -163,12 +174,17 @@ class SimWindow(QtWidgets.QWidget):
         self._update_panels(force=True)
 
     def jump(self, t: float) -> None:
+        """Timeline click: fast-forward to experiment time ``t`` without drawing (a time in
+        the past restarts the run first, paused)."""
         if t < self.run.t:
             self.restart(keep_playing=False)
         self.seek_to = t
 
     # ------------------------------------------------------------------ loop
     def tick(self) -> None:
+        """Timer step: advance the simulation (to a pending jump, or by wall time × speed;
+        "max" as far as the time budget allows), update the rate readout, redraw the arena
+        and refresh the panels."""
         r = self.run
         now = time.monotonic()
         wall = now - self._last_wall
@@ -264,12 +280,16 @@ class SimWindow(QtWidgets.QWidget):
                 f"<table cellpadding=3 border=1 style='border-collapse:collapse'><tr><th></th>{head}</tr>{rows}</table>")
 
     def resizeEvent(self, ev):
+        """Redraw the arena at the new size."""
         super().resizeEvent(ev)
         if self.run is not None:
             self._render()
 
 
 def open_window(exp_id: str, model_path: Optional[str] = None, **kw) -> SimWindow:
+    """Create and show a :class:`SimWindow` for ``exp_id`` with the fly model at
+    ``model_path`` (default ``DEFAULT_MODEL``); ``kw`` go to ``SimWindow``. Used by the run
+    console's Simulate… button."""
     from .engine import DEFAULT_MODEL
 
     w = SimWindow(exp_id, FlyModel.load(model_path or DEFAULT_MODEL), **kw)

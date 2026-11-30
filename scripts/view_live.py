@@ -26,6 +26,8 @@ from flyclopszero.core.bus import LatestSubscriber  # noqa: E402
 
 
 def main():
+    """Attach to the newest (or ``--session``) running session via its ``logs/addresses.json`` and
+    show its tracker debug image in an OpenCV window until q / Esc. Touches no hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--session", default=None)
     ap.add_argument("--data-dir", default=None, help="default: config.yaml data_dir")

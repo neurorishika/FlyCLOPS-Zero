@@ -33,6 +33,9 @@ from flyclopszero.utils.config_loader import load_rig_config  # noqa: E402
 
 
 def main() -> int:
+    """Parse the sub-command and run it on the data root (``--data-dir`` or ``config.yaml: data_dir``).
+    Writes only under the data root (``dataset.yaml``, ``runs.csv``, session files and permissions);
+    ``review`` opens the post-run form (Qt). No hardware."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)

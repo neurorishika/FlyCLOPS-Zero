@@ -59,6 +59,8 @@ TOL_GRADIENT_CV_CHANNEL = {"blue": 0.02}
 
 
 def tol_gradient(channel: str) -> float:
+    """Gradient pass limit (CV per drive band) for ``channel``: ``TOL_GRADIENT_CV`` unless
+    ``TOL_GRADIENT_CV_CHANNEL`` relaxes it (blue, temporarily)."""
     return TOL_GRADIENT_CV_CHANNEL.get(channel, TOL_GRADIENT_CV)
 # Below ~50 % drive the stray light (real rig 2026-11-30: ~2.5 % of full drive, uneven across the
 # arena) is a large share of a gradient's light, so those bands measure the stray light, not the
@@ -129,6 +131,9 @@ class FlatField:
 
     @classmethod
     def from_calibration(cls, cal, dither: bool = True) -> Optional["FlatField"]:
+        """The flat-field stored in a ``Calibration``, by its ``flatfield_mode``: ``"lut"``
+        (``flatfield_gain`` + ``flatfield_response``) or ``"powerlaw"`` (``flatfield`` +
+        ``flatfield_gamma``, never dithered). ``None`` if the calibration has no flat-field."""
         m = getattr(cal, "flatfield_mode", None)
         if m == "lut":
             return cls(gain=cal.flatfield_gain, response=cal.flatfield_response, mode="lut", dither=dither)
@@ -174,6 +179,11 @@ class FlatField:
 
 @dataclass
 class UniformityResult:
+    """What :func:`measure` computes from the captured sweep (arrays in projector pixels):
+    ``profile`` = ``s``, ``correction`` = linear-light gain ``g = target / s``, ``lut`` = the
+    response tables ``R``. ``metrics_after`` is filled by :func:`verify`. ``gamma`` is a
+    power-law slope fitted for display only. ``flatfield()`` gives the :class:`FlatField`."""
+
     gamma: np.ndarray  # (3,)
     profile: np.ndarray  # (ph, pw, 3) relative intensity at full level (median 1 inside arena)
     correction: np.ndarray  # (ph, pw, 3) multiplicative linear-light gain in [0, 1]
@@ -191,12 +201,16 @@ class UniformityResult:
 
 
 def arena_mask_projector(p2c: np.ndarray, cam_center, cam_radius, fraction: float = 0.95) -> np.ndarray:
+    """Projector-pixel mask (from the ``proj_to_cam`` map ``p2c``) of pixels that map to a
+    valid camera pixel within ``fraction`` of the arena circle (camera px centre and radius)."""
     ok = p2c[..., 0] >= 0
     d = np.hypot(p2c[..., 0] - cam_center[0], p2c[..., 1] - cam_center[1])
     return ok & (d < fraction * cam_radius)
 
 
 def to_projector(cam_img: np.ndarray, p2c: np.ndarray) -> np.ndarray:
+    """Resample a camera image into projector pixels through ``p2c`` (projector px -> camera
+    px, bilinear; invalid pixels become 0)."""
     return cv2.remap(cam_img.astype(np.float32), p2c[..., 0], p2c[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
 
 
@@ -284,6 +298,8 @@ def extend_outside(corr: np.ndarray, mask: np.ndarray, sigma: float) -> np.ndarr
 
 
 def stats(profile: np.ndarray, mask: np.ndarray) -> dict:
+    """Uniformity of ``profile`` inside ``mask``: ``cv`` (std / mean), the 1st and 99th
+    percentiles ``p1`` / ``p99`` and their ratio ``min_over_max``."""
     v = profile[mask]
     return {
         "cv": float(np.std(v) / np.mean(v)),
@@ -322,6 +338,8 @@ class FieldCapture:
         return f / self.flat if self.flat is not None else f
 
     def dark(self, exposure_us: float, n: Optional[int] = None) -> np.ndarray:
+        """Dark frame at ``exposure_us`` (captured from the rig with a black projector image,
+        then the previous image restored), cached per exposure."""
         key = round(float(exposure_us), 1)
         if key not in self._dark:
             w, h = self.rig.projector_size

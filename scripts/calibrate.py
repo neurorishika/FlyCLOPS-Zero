@@ -25,6 +25,10 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 
 def main() -> int:
+    """Open the calibration wizard window (full calibration, ``--verify``, ``--edges`` or
+    ``--uniformity`` pages) on the real rig or a simulated one; ``--smoke`` and ``--autotest``
+    drive it automatically and save screenshots. Real rig: Basler camera, projector window on
+    ``display.sync_display`` and the IR backlight plug. Returns the Qt exit code (1: no projector screen)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--simulate", action="store_true")
     ap.add_argument("--previous", default=None, help="calibration .h5 offering starting values (default: active calibration)")
@@ -65,6 +69,8 @@ def main() -> int:
             return 1
 
     def engine_factory(display, log):
+        """Build the ``CalibrationEngine`` on a ``SimulatedRig`` or on the ``RealRig`` (camera, projector
+        window ``display``, IR backlight plug if enabled); called by the window."""
         if sim:
             rig = SimulatedRig(projector_size=proj_size, glare_angle=35.0)
             rig.cam_defocus = 2.5  # start out of focus so the focus step has something to do
@@ -95,6 +101,7 @@ def main() -> int:
         store = None
 
     def resolve(ref):  # store id / "active" / file path
+        """Calibration file for a store id, ``"active"`` or a path (without a store: the path or config.yaml's)."""
         if store is not None:
             return store.resolve(ref)
         if ref is None and cfg["rig"].get("calibration_error"):
@@ -126,15 +133,18 @@ def main() -> int:
         os.makedirs(args.smoke, exist_ok=True)
 
         def snap(name):
+            """Save a screenshot of the wizard window to ``<--smoke>/<name>.png``."""
             app.processEvents()
             win.grab().save(os.path.join(args.smoke, f"{name}.png"))
 
         def smoke_end():
+            """Smoke test end: screenshot, projector to black, quit."""
             snap("2_after_visibility")
             win.E.show_white(0)
             app.quit()
 
         def smoke_vis():
+            """Smoke test: screenshot the filter page, run the projector visibility check, end 6 s later."""
             snap("1_filters")
             win.pages[FILTER].vis()
             QtCore.QTimer.singleShot(6000, smoke_end)
@@ -150,10 +160,12 @@ def main() -> int:
         steps = []
 
         def shot(name):
+            """Save a screenshot of the wizard window to ``<--autotest>/<name>.png``."""
             app.processEvents()
             win.grab().save(os.path.join(args.autotest, f"{name}.png"))
 
         def wait_worker(then):
+            """Call ``then`` once the window's background worker has finished (polled every 100 ms)."""
             def poll():
                 if win.worker is not None and win.worker.isRunning():
                     QtCore.QTimer.singleShot(100, poll)
@@ -163,6 +175,7 @@ def main() -> int:
             QtCore.QTimer.singleShot(100, poll)
 
         def step(i=0):
+            """Run autotest step ``i``, chaining to the next; quit after the last."""
             if i >= len(steps):
                 print("autotest done; saved:", win.saved)
                 app.quit()
@@ -178,20 +191,24 @@ def main() -> int:
             return win.pages[idx(cls)]
 
         def s_setup(nxt):
+            """Autotest: setup page screenshot."""
             win.goto(idx(G.SetupPage))
             shot("01_setup")
             nxt()
 
         def s_position(nxt):
+            """Autotest: camera position page; estimate the experiment exposure, set the ROI, screenshots."""
             win.goto(idx(G.CameraPositionPage))
             wait_worker(lambda: (win.run(E.estimate_experiment_exposure), wait_worker(lambda: QtCore.QTimer.singleShot(1200, lambda: (shot("02a_position"), page(G.CameraPositionPage).set_roi(), wait_worker(lambda: (shot("02b_roi_set"), nxt())))))))
 
         def s_focus(nxt):
+            """Autotest: camera focus page; click the simulated focus object and bring the simulated camera into focus."""
             win.goto(idx(G.CameraFocusPage))
             oc = E.rig.focus_object - np.array(E.rig.roi_offset)
             page(G.CameraFocusPage).click(oc[0], oc[1], 1)
 
             def improve(k=0):
+                """Lower the simulated camera defocus in steps, then screenshot and continue."""
                 E.rig.cam_defocus = max(0.0, 2.5 - k * 0.5)
                 if k < 6:
                     QtCore.QTimer.singleShot(250, lambda: improve(k + 1))
@@ -201,18 +218,22 @@ def main() -> int:
             improve()
 
         def s_filters(nxt):
+            """Autotest: filters & glare page; remove the simulated glare, auto exposure, screenshots."""
             win.goto(idx(G.FilterPage))
             QtCore.QTimer.singleShot(300, lambda: (shot("04a_glare"), setattr(E.rig, "glare_angle", 0.0), page(G.FilterPage).auto(), wait_worker(lambda: (shot("04b_exposed"), nxt()))))
 
         def s_pfocus(nxt):
+            """Autotest: projector focus page; defocus then refocus the simulated projector, screenshot."""
             win.goto(idx(G.ProjectorFocusPage))
             E.rig.proj_defocus = 2.0
             QtCore.QTimer.singleShot(400, lambda: (setattr(E.rig, "proj_defocus", 0.0), QtCore.QTimer.singleShot(400, lambda: (shot("05_projector_focus"), nxt()))))
 
         def s_edges(nxt):
+            """Autotest: arena edges page; find the rim marks automatically and fit the machined rim."""
             win.goto(idx(G.EdgesPage))  # coating (IR, automatic) + machined rim (Find marks)
 
             def clicks():
+                """Use the found rim marks as the operator's clicks, fit, screenshot, continue."""
                 pg = page(G.EdgesPage)
                 pg.pts = list(E.find_rim_marks())
                 pg.fit()
@@ -221,11 +242,13 @@ def main() -> int:
             wait_worker(clicks)
 
         def s_reg(nxt):
+            """Autotest: registration page; run the whole registration, screenshot."""
             win.goto(idx(G.RegistrationPage))
             page(G.RegistrationPage).run_all()
             wait_worker(lambda: (shot("07_registration"), nxt()))
 
         def s_ver(nxt):
+            """Autotest: maps & verification page; run the verification suite, screenshot held-out / radial / chessboards."""
             win.goto(idx(G.VerifyPage))
             page(G.VerifyPage).run_()
             pg = page(G.VerifyPage)
@@ -233,6 +256,7 @@ def main() -> int:
                                  pg.show("multiboard_image", "chessboards"), shot("08c_chessboards"), nxt()))
 
         def s_uni(nxt):
+            """Autotest: uniformity page; a shortened measurement (8 levels, 3 frames), verify, screenshot."""
             pg = page(G.UniformityPage)
             win.goto(idx(G.UniformityPage))
             pg.frames.setValue(3)
@@ -241,12 +265,14 @@ def main() -> int:
             wait_worker(lambda: (pg.verify(), wait_worker(lambda: (shot("09_uniformity"), nxt()))))
 
         def s_save(nxt):
+            """Autotest: save page; save the simulated calibration (never into the store), screenshot."""
             win.goto(idx(G.SavePage))
             page(G.SavePage).save()
             shot("10_save")
             nxt()
 
         def s_finish(nxt):
+            """Autotest: finish page screenshot."""
             win.goto(idx(G.FinishPage))
             shot("11_finish")
             nxt()
@@ -254,31 +280,37 @@ def main() -> int:
         steps = [s_setup, s_position, s_focus, s_filters, s_pfocus, s_edges, s_reg, s_ver, s_uni, s_save, s_finish]
         if args.verify:
             def v_setup(nxt):
+                """Verify autotest: setup page screenshot."""
                 win.goto(0)
                 shot("v1_setup")
                 nxt()
 
             def v_arena(nxt):
+                """Verify autotest: arena page; auto exposure, arena check, screenshot."""
                 win.goto(1)
                 wait_worker(lambda: (win.run(E.auto_exposure_scene), wait_worker(lambda: (win.pages[1].run_(), wait_worker(lambda: (shot("v2_arena"), nxt()))))))
 
             def v_filters(nxt):
+                """Verify autotest: filters page; remove the simulated glare, auto exposure."""
                 win.goto(2)
                 E.rig.glare_angle = 0.0
                 win.pages[2].auto()
                 wait_worker(nxt)
 
             def v_proj(nxt):
+                """Verify autotest: projection checks, screenshot."""
                 win.goto(3)
                 win.pages[3].run_()
                 wait_worker(lambda: (shot("v4_projection"), nxt()))
 
             def v_uni(nxt):
+                """Verify autotest: uniformity checks, screenshot."""
                 win.goto(4)
                 win.pages[4].run_()
                 wait_worker(lambda: (shot("v5_uniformity"), nxt()))
 
             def v_report(nxt):
+                """Verify autotest: save the verification report (JSON), screenshot, print ``overall_pass``."""
                 win.goto(5)
                 win.pages[5].save()
                 shot("v6_report")
