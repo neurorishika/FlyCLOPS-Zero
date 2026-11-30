@@ -409,7 +409,7 @@ This step measures the **two arena circles**. Understanding them matters:
 
 <figure markdown="span">
   ![Machined rim versus coating edge](../assets/figures/arena_two_circles.png){ loading=lazy width="520" }
-  <figcaption>The two circles. The arena is machined acrylic with a sprayed, non-diffuse coating that is a little smaller than the machined edge.</figcaption>
+  <figcaption>The two circles. The arena is machined, with a sprayed, non-diffuse coating that is a little smaller than the machined edge.</figcaption>
 </figure>
 
 <figure markdown="span">

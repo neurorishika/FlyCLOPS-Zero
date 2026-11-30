@@ -63,6 +63,14 @@ camera saw the flies — fast enough to react to each fly as it walks.
 
     [:octicons-arrow-right-24: Troubleshooting](user-guide/troubleshooting.md)
 
+-   :material-tools:{ .lg .middle } **The physical rig**
+
+    ---
+
+    CAD drawings, schematics, part numbers and the bill of materials: arena, camera, projector, filters, mounting.
+
+    [:octicons-arrow-right-24: Hardware](hardware/index.md)
+
 -   :material-flask-outline:{ .lg .middle } **Experiments**
 
     ---

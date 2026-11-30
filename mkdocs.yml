@@ -145,6 +145,13 @@ nav:
       - Your data files: user-guide/data-outputs.md
       - Troubleshooting: user-guide/troubleshooting.md
       - FAQ: user-guide/faq.md
+  - Hardware:
+      - hardware/index.md
+      - Arena: hardware/arena.md
+      - Camera: hardware/camera.md
+      - Projector: hardware/projector.md
+      - Filter wheels: hardware/filters.md
+      - Cage & mounting: hardware/mounting.md
   - Experiments:
       - experiments/index.md
       - Trail family: experiments/trail.md

@@ -1,0 +1,52 @@
+item,level,name,quantity,part_number,description,vendor,material,mass,source_element,element_id,part_id
+1,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFD
+2,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFH
+3,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFL
+4,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFP
+5,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFT
+6,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFX
+7,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFb
+8,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFf
+9,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFj
+10,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFn
+11,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFr
+12,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFv
+13,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JFz
+14,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JF3
+15,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JF7
+16,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,JF/
+17,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFDB
+18,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFHB
+19,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFLB
+20,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFPB
+21,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFTB
+22,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFXB
+23,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFbB
+24,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFfB
+25,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFjB
+26,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFnB
+27,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFrB
+28,0,IP02765201,1.0,,,,,,Basler ace 2 GigE,4d216bbd5ae897a148af27f7,KFvB
+29,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFD
+30,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFH
+31,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFL
+32,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFP
+33,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFT
+34,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFX
+35,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFb
+36,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFf
+37,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFj
+38,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFn
+39,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFr
+40,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFv
+41,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JFz
+42,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JF3
+43,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JF7
+44,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,JF/
+45,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFDB
+46,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFHB
+47,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFLB
+48,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFPB
+49,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFTB
+50,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFXB
+51,0,lm25sc_1,1.0,,,,,,lm25sc,ea38744f142e34d5aada0a98,KFbB

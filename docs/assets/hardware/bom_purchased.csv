@@ -1,0 +1,38 @@
+subsystem,parent,cad_name,source_element,vendor,vendor_pn,quantity,bodies,material,mass
+Arena,Arena,Arena Plate,Arena Parts,,,1.0,1,Acetal (Delrin),0.563 lb
+Arena,Arena,Body,Arena Parts,,,1.0,1,PLA,0.945 lb
+Arena,Arena,Glass,Arena Parts,,,1.0,1,Glass,0.619 lb
+Arena,Arena,Led Array Cap,Arena Parts,,,1.0,1,,
+Arena,Arena,Led Array Support,Arena Parts,,,1.0,1,PLA,0.87 lb
+Arena,Arena,LED Base,Arena Parts,,,1.0,1,Acrylic,0.531 lb
+Arena,Arena,LED Array 1,Arena Parts,,,1.0,1,,
+Arena,Arena,LED Array 2,Arena Parts,,,1.0,1,,
+Arena Cage,Arena Cage,6573-E0W,RM1G-Step,Thorlabs,RM1G,4.0,1,,
+Arena Cage,Arena Cage,MB18 - Aluminium Breadboard 457.2 x 457.2 x 12.7mm_MB3030_M-1,MB18-Step,Thorlabs,MB18,1.0,1,Aluminum,15.244 lb
+Arena Cage,Arena Cage,3161-E0W,XE25L36-Step,Thorlabs,XE25L36,4.0,1,,
+Arena Cage,Arena Cage,3161-E0W_CUT,XE25L36-Step,Thorlabs,XE25L36,4.0,1,,
+Camera,Camera,IP02765201,Basler ace 2 GigE,,,1.0,28,,
+Camera,Camera,lm25sc_1,lm25sc,,,1.0,23,,
+FreeTranslate3D Camera Mount,FreeTranslate3D Camera Mount,8623-E0W-CUT1,XT34RL2-Step,Thorlabs,XT34RL2,1.0,1,,
+FreeTranslate3D Camera Mount,FreeTranslate3D Camera Mount,8623-E0W-CUT2,XT34RL2-Step,Thorlabs,XT34RL2,1.0,1,,
+FreeTranslate3D Camera Mount,34mm Mount,TTN007220-E0W,BA2R-Step,Thorlabs,BA2R,4.0,3,,
+FreeTranslate3D Camera Mount,FreeTranslate3D Camera Mount,8623-E0W-CUT3,XT34RL2-Step,Thorlabs,XT34RL2,1.0,1,,
+FreeTranslate3D Camera Mount,Dovetail Clamp,6716-E0W,XT34C2-Step,Thorlabs,XT34C2,4.0,4,,
+FreeTranslate3D Camera Mount,FreeTranslate3D Camera Mount,6722-E0W,XT34RA2-Step,Thorlabs,XT34RA2,2.0,1,,
+FreeTranslate3D Camera Mount,Dovetail Rotation,6723-E0W,XT34RD-Step,Thorlabs,XT34RD,1.0,9,,
+FreeTranslate3D Camera Mount,FreeTranslate3D Camera Mount,6721-E0W-CUT1,XT34DP-500-Step,Thorlabs,XT34DP-500,1.0,1,,
+FreeTranslate3D Camera Mount,FreeTranslate3D Camera Mount,105055,Basler ace2 heat sink v01,,,1.0,1,,
+FreeTranslate3D Camera Mount,Camera Dovetail Clamp,24723-E0W,XT34HP-Step,Thorlabs,XT34HP,1.0,9,,
+Projector Assembly,Projector Assembly,Adapter,Adapter,,,1.0,1,,
+Projector Assembly,Projector Assembly,0341-E0W,TR12-Step,Thorlabs,TR12,2.0,1,,
+Projector Assembly,Projector Assembly,0336-E0W,TR3-Step,Thorlabs,TR3,6.0,1,,
+Projector Assembly,90deg Adaptor,0311-E0W,RA90-Step,Thorlabs,RA90,4.0,3,,
+Projector Assembly,Projector,424-101-150,E4500MKI RGBIRUVBGOX424-101-150,,,1.0,41,,
+RotaryFilter50mm,RotaryFilter50mm,Part 1,Rotary_Filter_Mount_50mm,,,1.0,1,PLA,0.072 lb
+RotaryFilter50mm,RotaryFilter50mm,Part 2,Rotary_Filter_Mount_50mm,,,1.0,1,PLA,0.055 lb
+RotaryFilter50mm,RotaryFilter50mm,Part 3,Rotary_Filter_Mount_50mm,,,1.0,1,,
+RotaryFilter50mm,RotaryFilter50mm,Part 4,Rotary_Filter_Mount_50mm,,,1.0,1,,
+RotaryFilter25mm,RotaryFilter25mm,Part 1,Rotary_Filter_Mount_25mm,,,1.0,1,PLA,0.013 lb
+RotaryFilter25mm,RotaryFilter25mm,Part 2,Rotary_Filter_Mount_25mm,,,1.0,1,PLA,0.027 lb
+RotaryFilter25mm,RotaryFilter25mm,Part 3,Rotary_Filter_Mount_25mm,,,1.0,1,,
+RotaryFilter25mm,RotaryFilter25mm,Part 4,Rotary_Filter_Mount_25mm,,,1.0,1,,

@@ -1,0 +1,5 @@
+item,level,name,quantity,part_number,description,vendor,material,mass,source_element,element_id,part_id
+1,0,Part 1,1.0,,,,PLA,0.013 lb,Rotary_Filter_Mount_25mm,623e9a248379ffb54314ff67,JFD
+2,0,Part 2,1.0,,,,PLA,0.027 lb,Rotary_Filter_Mount_25mm,623e9a248379ffb54314ff67,JFH
+3,0,Part 3,1.0,,,,,,Rotary_Filter_Mount_25mm,623e9a248379ffb54314ff67,JID
+4,0,Part 4,1.0,,,,,,Rotary_Filter_Mount_25mm,623e9a248379ffb54314ff67,JJD

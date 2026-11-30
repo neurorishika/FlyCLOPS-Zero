@@ -21,6 +21,9 @@ Source: `src/flyclopszero/calibration/` (`model.py`, `procedure.py`, `rig.py`, `
 
 ## Coordinate frames
 
+A drawn version of these frames with this rig's numbers (sensor, ROI, arena mm, projector px and `proj_to_cam`) is in
+[Hardware → Projector](../hardware/projector.md#specifications) (`docs/assets/hardware/schematics/coordinate_frames.svg`).
+
 | Frame | Units | Origin / axes | Used by |
 |---|---|---|---|
 | Camera px | px of the 2048² ROI | OpenCV pixel centres (pixel *i* centred at *i*), x right, y down | tracker, calibration |
@@ -98,6 +101,9 @@ stimulus by −0.5/\(k\) camera px (−1 px in x and y at `canvas_scale` 0.5).
 `tests/test_core.py::test_gl_renderer_matches_cpu_reference` guards it.
 
 ## The two arena circles
+
+A to-scale top view of both circles on the camera sensor and ROI is in [Hardware → Arena](../hardware/arena.md#the-two-arena-circles);
+the physical arena (pocket Ø 150 mm in the CAD) is described there too.
 
 !!! user "In plain words"
     The arena has a machined edge (75 mm, marked with dots) and a sprayed coating that ends ~2.4 mm

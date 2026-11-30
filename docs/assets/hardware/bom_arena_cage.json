@@ -1,0 +1,62 @@
+{
+ "assembly": "Arena Cage",
+ "element_id": "d13438687a1c68fc2e826f42",
+ "rows": [
+  {
+   "item": "1",
+   "level": 0,
+   "name": "6573-E0W",
+   "quantity": 4.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": null,
+   "mass": null,
+   "source_element": "RM1G-Step",
+   "element_id": "bcd37dac3609e68d1d31e507",
+   "part_id": "JFD"
+  },
+  {
+   "item": "2",
+   "level": 0,
+   "name": "MB18 - Aluminium Breadboard 457.2 x 457.2 x 12.7mm_MB3030_M-1",
+   "quantity": 1.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": "Aluminum",
+   "mass": "15.244 lb",
+   "source_element": "MB18-Step",
+   "element_id": "daa9f7a9418bc21b7b4b3b94",
+   "part_id": "JFD"
+  },
+  {
+   "item": "3",
+   "level": 0,
+   "name": "3161-E0W",
+   "quantity": 4.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": null,
+   "mass": null,
+   "source_element": "XE25L36-Step",
+   "element_id": "8eaeb40a6ca587c483a7daa0",
+   "part_id": "JFD"
+  },
+  {
+   "item": "4",
+   "level": 0,
+   "name": "3161-E0W_CUT",
+   "quantity": 4.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": null,
+   "mass": null,
+   "source_element": "XE25L36-Step",
+   "element_id": "8eaeb40a6ca587c483a7daa0",
+   "part_id": "JJD"
+  }
+ ]
+}

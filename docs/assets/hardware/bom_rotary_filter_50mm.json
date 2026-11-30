@@ -1,0 +1,62 @@
+{
+ "assembly": "RotaryFilter50mm",
+ "element_id": "4872213e3d39d7638ba58964",
+ "rows": [
+  {
+   "item": "1",
+   "level": 0,
+   "name": "Part 1",
+   "quantity": 1.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": "PLA",
+   "mass": "0.072 lb",
+   "source_element": "Rotary_Filter_Mount_50mm",
+   "element_id": "df1b6478a264f047706ccd6a",
+   "part_id": "JFD"
+  },
+  {
+   "item": "2",
+   "level": 0,
+   "name": "Part 2",
+   "quantity": 1.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": "PLA",
+   "mass": "0.055 lb",
+   "source_element": "Rotary_Filter_Mount_50mm",
+   "element_id": "df1b6478a264f047706ccd6a",
+   "part_id": "JFH"
+  },
+  {
+   "item": "3",
+   "level": 0,
+   "name": "Part 3",
+   "quantity": 1.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": null,
+   "mass": null,
+   "source_element": "Rotary_Filter_Mount_50mm",
+   "element_id": "df1b6478a264f047706ccd6a",
+   "part_id": "JID"
+  },
+  {
+   "item": "4",
+   "level": 0,
+   "name": "Part 4",
+   "quantity": 1.0,
+   "part_number": null,
+   "description": null,
+   "vendor": null,
+   "material": null,
+   "mass": null,
+   "source_element": "Rotary_Filter_Mount_50mm",
+   "element_id": "df1b6478a264f047706ccd6a",
+   "part_id": "JJD"
+  }
+ ]
+}

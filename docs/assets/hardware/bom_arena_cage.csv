@@ -1,0 +1,5 @@
+item,level,name,quantity,part_number,description,vendor,material,mass,source_element,element_id,part_id
+1,0,6573-E0W,4.0,,,,,,RM1G-Step,bcd37dac3609e68d1d31e507,JFD
+2,0,MB18 - Aluminium Breadboard 457.2 x 457.2 x 12.7mm_MB3030_M-1,1.0,,,,Aluminum,15.244 lb,MB18-Step,daa9f7a9418bc21b7b4b3b94,JFD
+3,0,3161-E0W,4.0,,,,,,XE25L36-Step,8eaeb40a6ca587c483a7daa0,JFD
+4,0,3161-E0W_CUT,4.0,,,,,,XE25L36-Step,8eaeb40a6ca587c483a7daa0,JJD

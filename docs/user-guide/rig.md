@@ -27,6 +27,15 @@ flowchart LR
     PC -- "DisplayPort / HDMI" --> MON["Operator monitor<br/>(run console)"]
 ```
 
+The physical parts (CAD drawings, part numbers, bill of materials) are in the [Hardware](../hardware/index.md)
+section. The connection schematic below shows the same links with their software settings.
+
+<figure markdown="span">
+  ![Connection schematic](../assets/hardware/schematics/connections.svg){ loading=lazy width="900" }
+  <figcaption>What is connected to the rig PC, and through which setting. Solid: direct cable; purple dashed: network;
+  orange: mains power through the smart plug. Sources for every link: [Hardware → Connections](../hardware/index.md#connections).</figcaption>
+</figure>
+
 ## Filter positions
 
 Both the camera and the projector have filters that you **turn by hand**. Getting these right is
@@ -143,14 +152,14 @@ the most common thing to forget.
 ## Arena
 
 !!! user "In plain words"
-    A round dish of machined acrylic, **75 mm radius**, with a sprayed coating on its floor. The
+    A round dish machined from white Delrin ([details](../hardware/arena.md)), **75 mm radius**, with a sprayed coating on its floor. The
     coating stops a little short of the machined edge. The **machined rim** (marked with marker
     lines) defines the size and centre of the arena; the **coating edge** is where the projector
     is calibrated and where stimuli are cut off.
 
 | Circle | What it is | Used for | This rig |
 |---|---|---|---|
-| machined rim | edge of the acrylic, visible with the projector lit and the backlight off | scale (75 mm), centre, tracking area | r ≈ 968 px |
+| machined rim | machined edge of the dish, visible with the projector lit and the backlight off | scale (75 mm), centre, tracking area | r ≈ 968 px |
 | coating edge | edge of the sprayed coating = edge seen under IR | stimulus mask, arena check | r ≈ 937 px ≈ 72.6 mm |
 
 !!! safety "Safety"

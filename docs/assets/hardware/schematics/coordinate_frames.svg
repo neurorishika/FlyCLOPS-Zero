@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" font-family="Roboto, Helvetica, Arial, sans-serif">
+  <title>Coordinate frames: sensor px, camera (ROI) px, arena mm, projector px</title>
+  <style>
+    .bg{fill:#fafafa;stroke:#d0d0d0}
+    .t{fill:#212121;font-size:13px}
+    .s{fill:#555;font-size:11px}
+    .h{fill:#212121;font-size:14px;font-weight:600}
+    .box{fill:#ffffff;stroke:#757575;stroke-width:1.5}
+    .roi{fill:#ffffff;stroke:#673ab7;stroke-width:2}
+    .rim{fill:none;stroke:#2e7d32;stroke-width:1.8}
+    .coat{fill:none;stroke:#ef6c00;stroke-width:1.6}
+    .ax{stroke:#212121;stroke-width:1.4;marker-end:url(#a)}
+    .map{stroke:#673ab7;stroke-width:2;fill:none;marker-end:url(#ap)}
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#212121"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#673ab7"/></marker>
+  </defs>
+  <rect class="bg" x="1" y="1" width="998" height="558" rx="10"/>
+
+  <!-- 1. sensor -->
+  <g transform="translate(30,50)">
+    <text class="h" x="0" y="-14">① Sensor px</text>
+    <rect class="box" x="0" y="0" width="206" height="172"/>
+    <rect class="roi" x="21.7" y="0.7" width="170.7" height="170.7" stroke-dasharray="6 3"/>
+    <line class="ax" x1="0" y1="0" x2="40" y2="0"/><line class="ax" x1="0" y1="0" x2="0" y2="40"/>
+    <text class="s" x="0" y="190">2472 × 2064 px, origin top-left</text>
+    <text class="s" x="0" y="204">ROI = sensor (260, 8) … (2307, 2055)</text>
+  </g>
+  <text class="t" x="250" y="140">−(260, 8)</text>
+  <line class="ax" x1="248" y1="150" x2="318" y2="150"/>
+
+  <!-- 2. camera ROI px -->
+  <g transform="translate(330,50)">
+    <text class="h" x="0" y="-14">② Camera px (ROI frame)</text>
+    <rect class="roi" x="0" y="0" width="172" height="172"/>
+    <circle class="rim" cx="85.6" cy="86.1" r="81.3"/>
+    <circle class="coat" cx="85.8" cy="86.0" r="78.7"/>
+    <line class="ax" x1="0" y1="0" x2="40" y2="0"/><line class="ax" x1="0" y1="0" x2="0" y2="40"/>
+    <text class="s" x="0" y="190">2048 × 2048 px — tracker output (x/y_px)</text>
+    <text class="s" x="0" y="204">rim centre (1019.8, 1024.7), r 968.1 px</text>
+  </g>
+  <text class="t" x="520" y="122">(p − c) × 0.0775</text>
+  <text class="s" x="520" y="136">mm per px = 75 / 968.1</text>
+  <line class="ax" x1="518" y1="150" x2="618" y2="150"/>
+
+  <!-- 3. arena mm -->
+  <g transform="translate(630,50)">
+    <text class="h" x="0" y="-14">③ Arena mm (experiments)</text>
+    <circle class="rim" cx="86" cy="86" r="81"/>
+    <circle class="coat" cx="86" cy="86" r="78.4"/>
+    <line class="ax" x1="86" y1="86" x2="140" y2="86"/><line class="ax" x1="86" y1="86" x2="86" y2="140"/>
+    <circle cx="86" cy="86" r="2.5" fill="#212121"/>
+    <text class="s" x="144" y="90">x</text><text class="s" x="90" y="152">y</text>
+    <text class="s" x="0" y="190">origin = rim centre, x right, y down</text>
+    <text class="s" x="0" y="204">rim r = 75 mm · coating r ≈ 72.6 mm</text>
+    <text class="s" x="0" y="218">Calibration.px_to_mm / mm_to_px</text>
+  </g>
+
+  <!-- 4. projector px -->
+  <g transform="translate(330,330)">
+    <text class="h" x="0" y="-14">④ Projector px (what the projector shows)</text>
+    <rect class="box" x="0" y="0" width="256" height="160"/>
+    <circle class="coat" cx="105.7" cy="80.8" r="68.9"/>
+    <line class="ax" x1="0" y1="0" x2="40" y2="0"/><line class="ax" x1="0" y1="0" x2="0" y2="40"/>
+    <text class="s" x="0" y="178">1280 × 800 px at 59.81 Hz (config display:)</text>
+    <text class="s" x="0" y="192">arena circle ≈ (528.7, 404.0), r 344.6 px</text>
+  </g>
+
+  <!-- proj_to_cam -->
+  <path class="map" d="M 590 410 C 700 410, 760 360, 740 290"/>
+  <text class="t" x="604" y="440" fill="#673ab7">proj_to_cam (backward map)</text>
+  <text class="s" x="604" y="456">for every projector px: the camera px it lands on</text>
+  <text class="s" x="604" y="470">(−1 = outside the calibrated area)</text>
+  <text class="s" x="604" y="490">renderer: scene (mm) → camera-space canvas</text>
+  <text class="s" x="604" y="504">(1024², canvas_scale 0.5) → shader samples the</text>
+  <text class="s" x="604" y="518">canvas at proj_to_cam(q) for each projector px q</text>
+  <text class="s" x="40" y="400">The projector does not share axes with the camera:</text>
+  <text class="s" x="40" y="414">on this rig its image is turned ~180° relative to the</text>
+  <text class="s" x="40" y="428">camera and ≈ 0.37 projector px per camera px</text>
+  <text class="s" x="40" y="442">(H_refined diagonal −0.364, −0.368). Only the</text>
+  <text class="s" x="40" y="456">calibration map relates ④ to ②.</text>
+  <text class="s" x="40" y="476">Numbers: active calibration 20261130-115414-ff</text>
+  <text class="s" x="40" y="490">(h5 attrs arena_*, coating_*, projector_arena_*,</text>
+  <text class="s" x="40" y="504">H_refined), config.yaml camera: / display:.</text>
+</svg>

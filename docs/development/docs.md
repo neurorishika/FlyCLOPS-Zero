@@ -52,7 +52,7 @@ is harmless (signatures are just not re-formatted).
 | `docs/technical/` | technical guide, one page per subsystem |
 | `docs/reference/` | command line, configuration keys, data files, events, Python API |
 | `docs/development/` | this section |
-| `docs/assets/` | favicon, `screenshots/<tool>/`, `real/`, `experiments/`, `figures/` and `diagrams/` images |
+| `docs/assets/` | favicon, `screenshots/<tool>/`, `real/`, `experiments/`, `figures/`, `diagrams/` and `hardware/` (CAD exports, `schematics/*.svg`) images |
 | `docs/tools/` | scripts that remake the real-footage screenshots and figures (below) |
 | `docs/agent/` | engineering notes for coding agents (`AGENTS.md`); excluded from the site (`exclude_docs`) |
 | `docs/includes/abbreviations.md` | abbreviations appended to every page (hover tooltips); add terms here, not on pages |
@@ -169,6 +169,7 @@ if not.
 | `docs/tools/calib_rig_uniformity_screens.py` | `assets/screenshots/calib_rig/*.png` (the `calibrate.py --uniformity` pages on the **real rig**) | the rig itself, as above |
 | `docs/tools/calib_real_screens.py` | `assets/screenshots/calib_real/*.png` (wizard steps 1–3 on a real IR frame) | a real `camera.mp4` with flies, a frame number and the ROI offset it was recorded with |
 | `docs/tools/real_experiment_frames.py` | `assets/experiments/real/<family>__<name>[__<variant>].png` | the legacy session root (`<day>/<session>/` folders holding `<legacy_name>.py` + `overlay_output.mp4`) |
+| `docs/tools/onshape_export.py` | `assets/hardware/*.png` (CAD shaded views), `bom_*.json/csv`, `bom_purchased.csv`, `geometry.json`, `manifest.json` for the [Hardware](../hardware/index.md) pages | the lab's Onshape document "FlyCLOPS" (read-only API keys from `~/.bashrc`); see [Onshape CAD export](#onshape-cad-export) |
 
 ```bash title="Commands used for the current images (repo root)"
 # 1. run console on a real recording (3 OrcoCsChr females, 2026-02-12), into a scratch data folder
@@ -205,6 +206,39 @@ python docs/tools/real_experiment_frames.py /home/rutalab/chidera
     - **The projector steps of the wizard cannot be captured with real images offscreen.** To replace the rehearsal-mode
       screenshots in `assets/screenshots/calib/`, take screenshots of each page during a real calibration and save them under
       the same file names.
+
+## Onshape CAD export
+
+!!! user "In plain words"
+    The pictures and part lists on the [Hardware](../hardware/index.md) pages come from the lab's 3D model of the rig in
+    Onshape (an online CAD program). One script downloads them again whenever the model changes. It only **reads** the
+    model; it cannot change it.
+
+```bash title="Re-export the CAD figures and BOMs (repo root)"
+bash -ic 'source ~/.bashrc >/dev/null 2>&1; ~/mambaforge/envs/flyclops-zero/bin/python docs/tools/onshape_export.py'
+# options: --views-only, --bom-only, --manifest-only, --size 1200x900
+```
+
+!!! tech "Under the hood"
+    - **Credentials**: the environment variables `ONSHAPE_ACCESS_KEY` and `ONSHAPE_SECRET_KEY` (exported in `~/.bashrc`
+      on the rig PC; `bash -ic` loads them). The script never prints, logs or writes them. Never paste them into docs,
+      commits or issues.
+    - **Read-only**: every request is an HTTP GET to `https://cad.onshape.com/api/v6` (enforced in `_get`). It exports the
+      default **workspace** (`did a6e12e30899b591128fba797`, `wid da58a65acfeee9fbd8c68898`), not a named version, and
+      records the workspace microversion and modification date in `docs/assets/hardware/manifest.json`. Update the
+      microversion quoted on the Hardware pages when you re-export after a CAD change.
+    - **What it calls**: `documents/.../currentmicroversion` and `elements`; `assemblies/.../shadedviews` and
+      `partstudios/.../shadedviews` (PNG, flattened onto white so black parts stay visible in the dark theme);
+      `assemblies/.../bom?indented=true&multiLevel=true`; the Rig assembly definition plus
+      `parts/.../boundingboxes?includeHidden=true` (per-part bounding boxes, transformed into the Rig frame);
+      `parts/.../massproperties` for Arena Parts. Onshape rate-limits bursts (HTTP 429); the script waits and retries.
+    - **Outputs**: `<slug>_<view>.png` (iso/front/top/right as listed in `ELEMENTS`), `bom_<slug>.json/.csv`,
+      `bom_purchased.csv` (STEP bodies merged into physical items, Thorlabs part numbers from the `<PN>-Step` element
+      names), `geometry.json`, `manifest.json`.
+    - The **schematics** in `docs/assets/hardware/schematics/*.svg` are hand-made SVGs (the editable originals), not
+      exported; check them with `inkscape X.svg --export-type=png --export-filename=/tmp/X.png` after editing.
+    - Purchase-record fields on the Hardware pages (vendor links, historical prices) are typed into the Markdown; there
+      is no script for them.
 
 ## API reference (mkdocstrings)
 

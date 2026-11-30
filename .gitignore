@@ -26,3 +26,6 @@ calibrations/verification/
 
 # MkDocs build output
 site/
+
+# Claude Code personal settings
+.claude/settings.local.json

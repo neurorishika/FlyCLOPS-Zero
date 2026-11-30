@@ -37,7 +37,7 @@ flowchart LR
 ## The rig
 
 **Arena**
-: The round dish the flies walk in, **75 mm radius** (150 mm across). It is machined acrylic with
+: The round dish the flies walk in, **75 mm radius** (150 mm across). It is machined white Delrin ([Hardware → Arena](../hardware/arena.md)) with
   a sprayed coating on it. There are two circles that matter:
 
   - the **machined rim**, the true edge of the dish. This sets the size (75 mm) and the centre that

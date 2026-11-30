@@ -1,0 +1,142 @@
+{
+ "document": "FlyCLOPS",
+ "document_id": "a6e12e30899b591128fba797",
+ "workspace": "Main",
+ "workspace_id": "da58a65acfeee9fbd8c68898",
+ "microversion": "d809141324229e388a81b106",
+ "document_modified_at": "2026-04-28T17:21:36.259+00:00",
+ "workspace_modified_at": "2026-04-28T17:21:44.422+00:00",
+ "exported_at": "2026-11-30T20:54:47+00:00",
+ "drawing_elements": [],
+ "elements": {
+  "rig": {
+   "type": "assemblies",
+   "id": "aee9eb1a9e2853c944b3c872",
+   "name": "Rig"
+  },
+  "arena": {
+   "type": "assemblies",
+   "id": "c6ca69ac5eab7f5ce4b7aec6",
+   "name": "Arena"
+  },
+  "arena_cage": {
+   "type": "assemblies",
+   "id": "d13438687a1c68fc2e826f42",
+   "name": "Arena Cage"
+  },
+  "camera": {
+   "type": "assemblies",
+   "id": "7fbee013fcca841e6e754642",
+   "name": "Camera"
+  },
+  "camera_mount": {
+   "type": "assemblies",
+   "id": "d078bce784f33bf8edc4bd91",
+   "name": "FreeTranslate3D Camera Mount"
+  },
+  "camera_dovetail_clamp": {
+   "type": "assemblies",
+   "id": "0c1ca47aa6ef07b5a1fc8f5a",
+   "name": "Camera Dovetail Clamp"
+  },
+  "projector": {
+   "type": "assemblies",
+   "id": "6422645d80ee1c7ccfa8699d",
+   "name": "Projector"
+  },
+  "projector_assembly": {
+   "type": "assemblies",
+   "id": "704828cfbdd05689c72fae67",
+   "name": "Projector Assembly"
+  },
+  "adaptor_90deg": {
+   "type": "assemblies",
+   "id": "6b3678481431c376eb1d21e3",
+   "name": "90deg Adaptor"
+  },
+  "dovetail_rotation": {
+   "type": "assemblies",
+   "id": "6f24830a04d5bb45a5cc4ae1",
+   "name": "Dovetail Rotation"
+  },
+  "dovetail_clamp": {
+   "type": "assemblies",
+   "id": "c16b83e7493ad11d34633f9f",
+   "name": "Dovetail Clamp"
+  },
+  "rotary_filter_25mm": {
+   "type": "assemblies",
+   "id": "c8ec38b3ab270b34183cdf1a",
+   "name": "RotaryFilter25mm"
+  },
+  "rotary_filter_50mm": {
+   "type": "assemblies",
+   "id": "4872213e3d39d7638ba58964",
+   "name": "RotaryFilter50mm"
+  },
+  "mount_34mm": {
+   "type": "assemblies",
+   "id": "993ea911feabf8a91eb0ccd1",
+   "name": "34mm Mount"
+  },
+  "arena_parts": {
+   "type": "partstudios",
+   "id": "b6551c951d725b57cc7e6cbc",
+   "name": "Arena Parts"
+  },
+  "adapter": {
+   "type": "partstudios",
+   "id": "1695ee76d313d69ccaf59bad",
+   "name": "Adapter"
+  }
+ },
+ "files": [
+  "adapter_iso.png",
+  "adaptor_90deg_iso.png",
+  "arena_cage_iso.png",
+  "arena_front.png",
+  "arena_iso.png",
+  "arena_parts_iso.png",
+  "arena_parts_top.png",
+  "arena_top.png",
+  "bom_arena.csv",
+  "bom_arena.json",
+  "bom_arena_cage.csv",
+  "bom_arena_cage.json",
+  "bom_camera.csv",
+  "bom_camera.json",
+  "bom_camera_mount.csv",
+  "bom_camera_mount.json",
+  "bom_projector_assembly.csv",
+  "bom_projector_assembly.json",
+  "bom_purchased.csv",
+  "bom_rig.csv",
+  "bom_rig.json",
+  "bom_rotary_filter_25mm.csv",
+  "bom_rotary_filter_25mm.json",
+  "bom_rotary_filter_50mm.csv",
+  "bom_rotary_filter_50mm.json",
+  "camera_dovetail_clamp_iso.png",
+  "camera_front.png",
+  "camera_iso.png",
+  "camera_mount_front.png",
+  "camera_mount_iso.png",
+  "camera_mount_top.png",
+  "dovetail_clamp_iso.png",
+  "dovetail_rotation_iso.png",
+  "geometry.json",
+  "mount_34mm_iso.png",
+  "projector_assembly_front.png",
+  "projector_assembly_iso.png",
+  "projector_assembly_right.png",
+  "projector_iso.png",
+  "rig_front.png",
+  "rig_iso.png",
+  "rig_right.png",
+  "rig_top.png",
+  "rotary_filter_25mm_iso.png",
+  "rotary_filter_25mm_top.png",
+  "rotary_filter_50mm_front.png",
+  "rotary_filter_50mm_iso.png"
+ ]
+}
