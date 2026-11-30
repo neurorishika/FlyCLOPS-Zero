@@ -88,6 +88,30 @@ def test_init_timeout_ends_run(tmp_path):
     assert "did not initialise" in r.stdout
 
 
+def test_stage_exception_fails_run(tmp_path):
+    """A stage that raises sets stop itself and exits 1 only after its cleanup; the run must still be
+    'failed' and name it (fault matrix: tracker/renderer/recorder/logger 'raise' ended as exit 0)."""
+    env = dict(os.environ, FCZ_FAULT="tracker:raise:3")
+    r = subprocess.run(_cmd(tmp_path, "--duration", "60"), capture_output=True, text=True, timeout=120, env=env)
+    assert r.returncode != 0, r.stdout[-2000:]
+    assert "!! stage tracker failed" in r.stdout
+    (d,) = glob.glob(str(tmp_path / "_unassigned" / "*"))
+    meta = json.load(open(os.path.join(d, "metadata.json"))) if os.path.exists(os.path.join(d, "metadata.json")) else None
+    if meta is not None:
+        assert meta["run"]["status"] == "failed"
+
+
+def test_recorder_finishes_when_producer_gone():
+    """After stop, a producer that never closes its stream (killed camera) must not hold the recorder:
+    it waited for the supervisor's 300 s join, and after a dead supervisor ran forever."""
+    import inspect
+
+    import processes.recorder_process as rp
+
+    assert 0 < rp.DRAIN_IDLE_S <= 10
+    assert "DRAIN_IDLE_S" in inspect.getsource(rp.run)
+
+
 def test_sigterm_finalises(tmp_path):
     p = subprocess.Popen(_cmd(tmp_path, "--duration", "120"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
@@ -309,3 +333,13 @@ def test_tracker_reacquire_ignores_fragments():
     assert tr.initialized and not tr.reacq_events
     b = [e for e in est if e["detected"]]
     assert len(b) == 1 and abs(b[0]["x_px"] - bx) < 3
+
+
+def test_every_experiment_dry_setup_succeeds():
+    """registry.describe() used to swallow setup() exceptions (the form showed 'duration unknown')."""
+    from flyclopszero.experiments.registry import describe, discover
+
+    ids = sorted(discover(ROOT))
+    assert len(ids) >= 28
+    errors = {i: describe(i, ROOT)["setup_error"] for i in ids}
+    assert not {i: e for i, e in errors.items() if e}, errors

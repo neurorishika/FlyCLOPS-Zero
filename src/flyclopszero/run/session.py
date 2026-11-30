@@ -36,6 +36,9 @@ from ..utils.config_loader import load_config, set_dotted
 
 STAGE_ORDER = ["camera", "experiment", "tracker", "renderer", "recorder_stimulus", "recorder_camera"]
 JOIN_TIMEOUT = {"recorder_camera": 300, "recorder_stimulus": 120}
+# At shutdown a stage still beating (draining, flushing ffmpeg) gets its full JOIN_TIMEOUT; one
+# whose heartbeat is this stale is stuck (stopped, deadlocked) and is reaped without waiting it out.
+SHUTDOWN_STALL_S = 15.0
 
 
 CODE_PATHS = ("src", "processes", "experiments", "scripts", "config.yaml")
@@ -201,6 +204,7 @@ def prepare_run(exp_id: str, overrides: Dict[str, Any], root: DataRoot, pre: Opt
                            method=cfg["rig"].get("calibration_method"))
     if cfg["camera"].get("type", "basler") == "basler":
         cal.check_camera_roi(cfg["camera"])
+    cfg["_calibration_sha1"] = cal.sha1  # every stage checks it loaded this exact file
     ds = None
     if pre is not None:
         ds = root.dataset(pre["dataset"])
@@ -434,6 +438,18 @@ class RunSession:
             p.join(5)
             self.killed.append(n)
 
+    def _join(self, n: str, p, timeout: float) -> None:
+        """Wait for stage ``n`` up to ``timeout`` s, or until its heartbeat is SHUTDOWN_STALL_S stale."""
+        ctx = self.ctx
+        i = ctx.stage_names.index(n) if n in ctx.stage_names else None
+        t_end = time.monotonic() + timeout
+        while p.is_alive() and time.monotonic() < t_end:
+            p.join(0.5)
+            hb = ctx.heartbeat[i] if i is not None else 0.0
+            if p.is_alive() and hb > 0 and time.monotonic() - hb > SHUTDOWN_STALL_S:
+                self.say(f"  {n}: no heartbeat for {time.monotonic() - hb:.0f}s")
+                break
+
     def finish(self) -> Dict[str, Any]:
         """Ordered shutdown, hardware off, summary, run status in metadata.json.
         Blocks (recorders may need minutes to flush); call from a worker thread in a UI."""
@@ -450,14 +466,24 @@ class RunSession:
                 p = self.procs.get(n)
                 if p is None:
                     continue
-                p.join(JOIN_TIMEOUT.get(n, 15))
+                self._join(n, p, JOIN_TIMEOUT.get(n, 15))
                 self._reap(n, p)
                 self.say(f"  {n} exited ({p.exitcode})")
             ctx.logger_stop.set()
             if "logger" in self.procs:
-                self.procs["logger"].join(60)
+                self._join("logger", self.procs["logger"], 60)
                 self._reap("logger", self.procs["logger"])
                 self.say(f"  logger exited ({self.procs['logger'].exitcode})")
+            # A stage that raised sets stop itself and is still in its cleanup when the list above is
+            # taken (it exits 1 only later): re-check every exit code once all have been joined.
+            terminated = [n for n in ctx.stage_names if n in self.procs and n not in stopped_by and n not in self.killed
+                          and self.procs[n].exitcode not in (None, 0)]
+            for n in terminated:
+                self.exit_code = 1
+                self.say(f"!! stage {n} failed (exit code {self.procs[n].exitcode}); see {self.session_dir}/logs/{n}.log")
+            failed = [n for n in stopped_by + terminated if n in self.procs]
+            if failed and not self.failure:
+                self.failure = f"stage {failed[0]} failed (exit code {self.procs[failed[0]].exitcode}); see logs/{failed[0]}.log"
             if self.killed:
                 self.exit_code = 1
                 msg = f"stages killed at shutdown: {', '.join(self.killed)}"

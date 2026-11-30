@@ -169,6 +169,10 @@ class FrameRing:
 class LatestReader:
     """Follows the newest frame, skipping any backlog (control-path semantics)."""
 
+    # Control path: poll every 100 us. Measured pickup (frame written -> reader awake, 108 fps):
+    # 500 us poll p50 0.39 / p95 0.65 ms; 100 us p50 0.18 / p95 0.27 ms; 50 us barely better.
+    POLL_S = 0.0001
+
     def __init__(self, ring: FrameRing):
         self.ring = ring
         self.last_index = -1
@@ -176,7 +180,7 @@ class LatestReader:
         self._buf = np.empty(ring.spec.shape, dtype=ring.spec.dtype)
 
     def next(self, timeout: float = 1.0) -> Tuple[Optional[np.ndarray], Optional[FrameMeta]]:
-        if not self.ring.wait_for(self.last_index + 1, timeout):
+        if not self.ring.wait_for(self.last_index + 1, timeout, poll_s=self.POLL_S):
             return None, None
         newest = self.ring.write_count - 1
         if newest > self.last_index + 1:

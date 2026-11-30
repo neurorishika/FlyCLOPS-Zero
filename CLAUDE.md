@@ -96,6 +96,9 @@ Each session folder contains:
 - switches the IR backlight (Kasa plug) and LED panel;
 - shuts down in order (Ctrl+C, SIGTERM and SIGHUP all take this path; after SIGHUP its messages go to `logs/supervisor.log`);
 - if the supervisor itself dies (SIGKILL, crash), each stage's parent watch stops it and the logger closes `data.h5` after a 10 s grace, so nothing is orphaned and the camera ring leaves `/dev/shm`;
+- at shutdown, a stage that still sends heartbeats gets its full join timeout (recorders: 300/120 s), and one with no heartbeat for 15 s (`SHUTDOWN_STALL_S`) is terminated, then killed. Exit codes are re-checked after the joins, so a stage that raised always fails the run, even if it was still cleaning up when shutdown began;
+- refuses to start a stage that loaded a different calibration file than the supervisor (`load_run_calibration`, sha1 check);
+- **fault matrix** (`scripts/fault_matrix.py`, ~6 min, synthetic): each stage × {exception in loop, SIGSTOP, SIGKILL} mid-run (`FCZ_FAULT=<stage>:<raise|stop|kill>:<s>`, `core/runtime.py`). Each cell must end failed, name the stage, leave no process or `/dev/shm` ring, and leave `data.h5` and both mp4s readable. 21/21 clean (2026-11-30). Before that: a stopped or killed camera kept its recorder alive forever (it waited for a stream close that never came) and orphaned it with ffmpeg after the supervisor died; an exception in tracker, renderer, recorders or logger ended the run as exit 0;
 - prints a latency/drop summary.
 
 ```
@@ -108,7 +111,7 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
 
 **Frames: `core/shm.py`, `FrameRing`**
 - A fixed-size shared-memory ring (default 128 × 4 MB). Each slot has a seqlock carrying `frame_id`, `t_cam_ns` and `t_host_ns`.
-- `LatestReader` (control path) always takes the newest frame and counts the frames it skips.
+- `LatestReader` (control path) always takes the newest frame and counts the frames it skips. It polls every 100 µs (`POLL_S`): pick-up delay p50/p95 0.18/0.27 ms, vs 0.39/0.65 ms at 500 µs. Legacy replay at 108 fps, quiet machine, 2 runs each: frame → flip p50 12.0–12.2 → 11.8–11.9 ms, p95 16.2–16.3 → 15.9–16.2 ms; skipped frames (25–26) and missed vblanks unchanged.
 - `SequentialReader` (recorders) takes every frame and counts any lost to overwrite.
 - Memory is bounded by construction. This is what fixed the old "memory overflow".
 
@@ -133,6 +136,8 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
 - **`experiment_process`**
   - Loads the experiment through `experiments/registry.py` and calls `update(t, flies) -> Scene`. Passes run metadata and the balancing history in `ExperimentContext`, and writes `experiment_result.json`.
   - Runs on every tracking result, with a ≥60 Hz fallback timer, so the stimulus never freezes.
+  - `experiment_frames` rows carry `t_cam_ns`/`t_host_ns` of the frame used. The summary reports `fly_state_age_ms`: the age of the fly positions (since exposure start) when the experiment acted on them.
+  - Scenes are small: at most 163 kB (closed-loop trail, thick variant), packed in ≤ 0.12 ms.
   - The clock starts when tracking initialises. With `n_targets: 0` it waits for an empty arena.
   - If tracking has not initialised after `experiment.init_timeout_s` (default 300 s; 0 = wait forever), the run ends as **failed** (`init_timeout`, "k of n flies detected"). Before this, a wrong fly count waited forever.
   - The lasso kernel (numba) is warmed up in `TrailTask.__init__`, before ready. Its first call costs ~0.1 s even from the cache, and used to land on the first engagement.
@@ -142,6 +147,7 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
   2. A full-screen shader samples the canvas through the `proj_to_cam` map texture, applying the arena mask and gain.
   3. A 512² thumbnail is written to the stimulus ring.
   - Late-latching (`display.late_latch_ms`), vsync, and `__GL_SYNC_DISPLAY_DEVICE=DP-1`.
+  - Stale-scene watchdog: no new scene for `display.stale_scene_ms` (250) → `scene_stale` event, render rows flagged `stale`, and the last scene kept (`stale_scene_policy: freeze`) or the projector blanked (`blank`). Then `scene_fresh` when scenes resume.
   - `display.finish_after_flip` (on): `glFinish` after the swap, so `t_flip` is the real vblank. Without it, flip "returned" 0.03 ms after submit; the vblank comes 4.74 ms later (p5–p99 4.47–5.19). The latency figures before 2026-11-28 were therefore ~4.5 ms too low.
   - Late-latch trade-off measured on the real rig: 5 ms → p50 16.4 ms, 0–1 missed vblanks/min; 3 ms → 14.5 ms, 1–5/min; 2 ms → 13.5 ms, 6–7/min. Kept at 5.
   - `display.preview` puts a window on the operator screen; `display.headless` renders offscreen.
@@ -149,12 +155,14 @@ Frames go through `core/shm.py` and small messages through `core/bus.py`.
   - Raw frames are piped to ffmpeg `h264_nvenc` (constqp).
   - ffmpeg starts on the first frame, with the device-reported fps.
   - Each frame is copied out of the ring and its slot re-checked before it goes to ffmpeg. A frame overwritten during the copy is not written (counted in `lost`). Before, torn pixels could reach the video.
+  - After stop, a producer that writes nothing for 3 s (`DRAIN_IDLE_S`) is taken as gone. The backlog is still drained first.
   - Fragmented mp4 (`recording.<name>.fragmented`, keyframe every ~1 s): a killed ffmpeg still leaves a playable file. A plain mp4 without its moov atom was unreadable. cv2 frame count and seeking are exact on a cleanly closed file.
 - **`logger_process`**
   - `core/tables.py` provides the HDF5 tables: buffered writes, flush every 1 s.
     - The dtype comes from the first block, using the widest type per field (bool < int < float; `None` waits ≤ 5 s for a type); strings are variable-length.
     - A value that doesn't fit (or a key added later) is written as the fill value, and its original goes to the `_rejected` table as JSON. Rows are never dropped. `summary.json: rows_rejected`.
     - Before: the first row fixed the dtype. 0 then 0.75 was stored as 0, and None then a string killed the logger.
+    - gzip level 1 + shuffle: 16.4 → 3.1 MB per minute of a 3-fly run, for ~72 ms of logger CPU per minute.
     - HDF5 1.8 (v108) file format. With `libver="latest"`, a SIGKILLed logger left the file unopenable (stale "open for write" flag; 16/16 trials); with v108, 0/20. The summary repairs such a file with `h5clear -s`.
 
 **Experiments** (details: [experiments/README.md](experiments/README.md))

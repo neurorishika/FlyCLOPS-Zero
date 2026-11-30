@@ -47,9 +47,9 @@ def main(ctx: ProcessContext) -> None:
     def log_event(event: str, /, **data):
         stream.send("events", {"t_ns": now_ns(), "source": NAME, "event": event, "data": json.dumps(data, default=str)})
 
-    from flyclopszero.calibration.model import load_calibration
+    from flyclopszero.calibration.model import load_run_calibration
 
-    cal = load_calibration(cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
+    cal = load_run_calibration(cfg)
     ectx = ExperimentContext(
         config=ecfg,
         full_config=cfg,
@@ -165,7 +165,9 @@ def main(ctx: ProcessContext) -> None:
                     "verts": scene.pack(),
                 }
             )
-            frow = {"seq": seq, "frame_id": frame_id, "fresh": fresh, "t": t, "t_logic_ns": t_logic, "n_vertices": len(scene) * 3}
+            frow = {"seq": seq, "frame_id": frame_id, "fresh": fresh, "t": t, "t_logic_ns": t_logic, "n_vertices": len(scene) * 3,
+                    # the tracked frame this update used: fly-state age = t_logic - exposure (camera clock, synced in summary)
+                    "t_cam_ns": last_msg["t_cam_ns"] if last_msg else -1, "t_host_ns": last_msg["t_host_ns"] if last_msg else -1}
             frow.update(exp.frame_record(t))
             stream.send("experiment_frames", frow)
             for fly in fly_list:

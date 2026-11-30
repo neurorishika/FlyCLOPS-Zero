@@ -140,6 +140,18 @@ def _sha1(path: str) -> str:
     return h.hexdigest()
 
 
+def load_run_calibration(cfg: dict) -> Calibration:
+    """The run's calibration in a stage process. Refuses a file that differs from the one the
+    supervisor loaded (``cfg["_calibration_sha1"]``): e.g. the wizard activated a new
+    calibration while a run was starting, so stages would disagree on geometry."""
+    cal = load_calibration(cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
+    want = cfg.get("_calibration_sha1")
+    if want and cal.sha1 != want:
+        raise RuntimeError(f"calibration {cfg['rig']['calibration']} changed since the run was prepared "
+                           f"(sha1 {cal.sha1[:12]} != {want[:12]}); not starting")
+    return cal
+
+
 def load_calibration(path: str, method: Optional[str] = None, camera_size=(2048, 2048)) -> Calibration:
     """Load a calibration file.
 

@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from flyclopszero.behavior.tracker import FlyTracker, TrackerParams
-from flyclopszero.calibration.model import load_calibration
+from flyclopszero.calibration.model import load_run_calibration
 from flyclopszero.core.bus import LatestPublisher, StreamSender
 from flyclopszero.core.runtime import ProcessContext, StageStats, init_stage, now_ns
 from flyclopszero.core.shm import FrameRing, LatestReader
@@ -51,7 +51,7 @@ def main(ctx: ProcessContext) -> None:
     tcfg = dict(cfg.get("tracker", {}))
     tcfg["n_targets"] = int(cfg["experiment"].get("n_targets", tcfg.get("n_targets", 1)))
     params = TrackerParams.from_config(tcfg)
-    cal = load_calibration(cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
+    cal = load_run_calibration(cfg)
     ring = FrameRing(ctx.rings["camera"])
     shape = ring.spec.shape
     mask_margin = float(tcfg.get("arena_mask_margin_mm", 2.0)) * cal.px_per_mm

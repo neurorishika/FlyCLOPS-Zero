@@ -129,7 +129,7 @@ def describe(exp_id: str, repo_root: Optional[str] = None) -> dict:
     cls = load_experiment_class(exp_id, repo_root)
     doc = (inspect.getdoc(sys.modules[cls.__module__]) or "").strip().split("\n\n")[0]
     legacy = legacy_names(exp_id, repo_root)
-    duration = schedule = None
+    duration = schedule = setup_error = None
     try:  # dry setup (no flies, empty balancing history) for the planned schedule
         import tempfile
 
@@ -142,10 +142,14 @@ def describe(exp_id: str, repo_root: Optional[str] = None) -> dict:
         exp.setup()
         if exp.schedule is not None:
             duration, schedule = exp.schedule.total, exp.schedule.describe()
-    except Exception:
-        pass
+    except Exception as e:  # shown in the catalogue instead of a silent "duration unknown"
+        import logging
+
+        setup_error = f"{type(e).__name__}: {e}"
+        logging.getLogger("registry").warning("dry setup of %s failed: %s", exp_id, setup_error, exc_info=True)
     return {
         "duration_s": duration,
+        "setup_error": setup_error,
         "schedule": schedule,
         "id": exp_id,
         "legacy": legacy,

@@ -21,6 +21,12 @@ from flyclopszero.core.bus import StreamSender
 from flyclopszero.core.runtime import ProcessContext, StageStats, init_stage, now_ns
 from flyclopszero.core.shm import FrameRing, SequentialReader
 
+# After stop, a producer that writes nothing for this long is taken as gone (killed / stalled:
+# it will never close its stream). Pending frames read immediately, so the backlog still drains.
+# Without this a recorder whose camera died waited for the supervisor's 300 s join, and after a
+# dead supervisor it ran forever (fault matrix, camera:stop).
+DRAIN_IDLE_S = 3.0
+
 
 def _ffmpeg_cmd(out_path: str, w: int, h: int, pix_fmt: str, fps: float, rcfg: dict):
     codec = rcfg.get("codec", "h264_nvenc")
@@ -80,14 +86,20 @@ def run(ctx: ProcessContext, name: str) -> None:
     buf = None
     stage = f"recorder_{name}"
     ctx.set_ready(stage)
+    t_last_frame = time.monotonic()
     try:
         while True:
-            if ctx.stop.is_set() and ring.stream_closed and reader.backlog() <= 0:
-                break
+            if ctx.stop.is_set() and reader.backlog() <= 0:
+                if ring.stream_closed:
+                    break
+                if time.monotonic() - t_last_frame > DRAIN_IDLE_S:
+                    log.warning("producer wrote nothing for %.0f s after stop and never closed its stream; finishing", DRAIN_IDLE_S)
+                    break
             view, meta = reader.next_view(timeout=0.2)
             ctx.beat(stage)
             if view is None:
                 continue
+            t_last_frame = time.monotonic()
             tic = time.perf_counter()
             if proc is None:
                 proc = start_ffmpeg()
@@ -139,9 +151,13 @@ def run(ctx: ProcessContext, name: str) -> None:
                 proc.stdin.close()
             except Exception:
                 pass
-            try:
-                rc = proc.wait(timeout=120)
-            except subprocess.TimeoutExpired:
+            t_end = time.monotonic() + 120
+            while rc is None and time.monotonic() < t_end:  # keep beating: flushing is not a stall
+                try:
+                    rc = proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    ctx.beat(stage)
+            if rc is None:
                 log.error("ffmpeg did not finish in 120 s; killing")
                 proc.kill()
         errlog.close()

@@ -90,6 +90,13 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
                     off = np.interp(tcam, sync["cam_ns"], sync["offset_ns"])
                     out["exposure_start_to_host_ms"] = _pct((tf["t_host_ns"][okc] - (tcam + off)) / 1e6)
                     out["camera_clock"] = {"rtt_us": sync["rtt_us"], "drift_ppm": sync["drift_ppm"]}
+                    if "experiment_frames" in tables and "t_cam_ns" in tables["experiment_frames"].dtype.names:
+                        ef = tables["experiment_frames"][()]
+                        okf = ef["t_cam_ns"] > 0
+                        tce = ef["t_cam_ns"][okf].astype(np.float64)
+                        offe = np.interp(tce, sync["cam_ns"], sync["offset_ns"])
+                        # how old the fly positions were when the experiment decided (exposure start -> update)
+                        out["fly_state_age_ms"] = _pct((ef["t_logic_ns"][okf] - (tce + offe)) / 1e6)
         if "render" in tables:
             r = tables["render"][()]
             started = r["t_host_ns"] > 0
@@ -137,6 +144,8 @@ def summarize_session(session_dir: str) -> Dict[str, Any]:
     lines.append(f"tracker: {out.get('tracker_frames', 0)} frames, skipped {out.get('tracker_skipped', 0)} | frame->tracked ms: {fmt(out.get('tracking_ms'))}")
     lines.append(f"render: {out.get('render_frames', 0)} flips, missed vblanks {out.get('missed_vblanks', 0)} | flip interval ms: {fmt(out.get('flip_interval_ms'))}")
     lines.append(f"latency frame-available->flip ms: {fmt(out.get('frame_to_flip_ms'))}")
+    if out.get("fly_state_age_ms"):
+        lines.append(f"fly state age at experiment update (exposure start -> update) ms: {fmt(out['fly_state_age_ms'])}")
     if out.get("exposure_start_to_host_ms"):
         lines.append(f"camera exposure start->frame available ms: {fmt(out['exposure_start_to_host_ms'])} (clock sync {out['camera_clock']})")
     lines.append(

@@ -45,6 +45,8 @@ class ProcessContext:
     # ---------------------------------------------------------------- helpers
     def beat(self, name: str) -> None:
         self.heartbeat[self.stage_names.index(name)] = time.monotonic()
+        if _FAULT is not None and _FAULT[0] == name and time.monotonic() >= _FAULT[1]:
+            _inject_fault(name)
 
     def set_status(self, name: str, text: str) -> None:
         arr = self.status.get(name)
@@ -93,6 +95,29 @@ class _StreamToLogger:
 
     def isatty(self) -> bool:
         return False
+
+
+# Fault injection for tests (scripts/fault_matrix.py): FCZ_FAULT="<stage>:<raise|stop|kill>:<seconds>"
+# makes that stage raise / SIGSTOP / SIGKILL itself that long after it started. Inert otherwise.
+_FAULT = None
+
+
+def _arm_fault(name: str) -> None:
+    global _FAULT
+    spec = os.environ.get("FCZ_FAULT", "")
+    parts = spec.split(":")
+    if len(parts) == 3 and parts[0] == name:
+        _FAULT = (name, time.monotonic() + float(parts[2]), parts[1])
+
+
+def _inject_fault(name: str) -> None:
+    global _FAULT
+    kind = _FAULT[2]
+    _FAULT = None
+    logging.getLogger(name).error("FCZ_FAULT: injecting %s", kind)
+    if kind == "raise":
+        raise RuntimeError(f"FCZ_FAULT injected exception in {name}")
+    os.kill(os.getpid(), signal.SIGSTOP if kind == "stop" else signal.SIGKILL)
 
 
 def init_stage(ctx: ProcessContext, name: str) -> logging.Logger:
@@ -153,6 +178,7 @@ def init_stage(ctx: ProcessContext, name: str) -> logging.Logger:
         except Exception as e:  # pragma: no cover - platform / limits dependent
             logger.warning("SCHED_FIFO %s not applied: %s", prio, e)
     _start_parent_watch(ctx, name, logger)
+    _arm_fault(name)
     return logger
 
 

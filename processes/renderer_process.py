@@ -14,12 +14,13 @@ Modes (``display:`` config):
 from __future__ import annotations
 
 import gc
+import json
 import os
 import time
 
 import numpy as np
 
-from flyclopszero.calibration.model import load_calibration
+from flyclopszero.calibration.model import load_run_calibration
 from flyclopszero.core.bus import LatestSubscriber, StreamSender
 from flyclopszero.core.runtime import ProcessContext, StageStats, init_stage, now_ns
 from flyclopszero.core.shm import FrameRing
@@ -34,7 +35,7 @@ def main(ctx: ProcessContext) -> None:
 
     cfg = ctx.config
     dcfg = cfg.get("display", {})
-    cal = load_calibration(cfg["rig"]["calibration"], method=cfg["rig"].get("calibration_method"))
+    cal = load_run_calibration(cfg)
     headless = bool(dcfg.get("headless", False))
     preview = bool(dcfg.get("preview", False))
     pw, ph = cal.projector_size
@@ -99,6 +100,13 @@ def main(ctx: ProcessContext) -> None:
     # glFinish after the swap: returns once the flip has happened, so t_flip is the
     # vblank rather than the moment the swap was queued (and late latch keys off it).
     finish_after_flip = bool(dcfg.get("finish_after_flip", True))
+    # Stale-scene watchdog: the experiment publishes >= 60 Hz, so an older scene means it has
+    # stalled. Event scene_stale / scene_fresh; policy "freeze" (keep showing, legacy-like) or
+    # "blank" (draw nothing until fresh scenes arrive).
+    stale_ns = int(float(dcfg.get("stale_scene_ms", 250)) * 1e6)
+    stale_policy = str(dcfg.get("stale_scene_policy", "freeze"))
+    stale = False
+    blank_verts = Scene().pack()
     stats = StageStats(log, NAME)
     scene_meta = {"seq": -1, "frame_id": -1, "t_cam_ns": -1, "t_host_ns": -1, "t_track_ns": -1, "t_logic_ns": -1}
     render_idx = 0
@@ -126,6 +134,18 @@ def main(ctx: ProcessContext) -> None:
             if msg is not None:
                 rend.set_vertices(Scene.unpack(msg["verts"]))
                 scene_meta = msg
+                if stale:
+                    stale = False
+                    log.warning("scene fresh again (seq %d)", msg["seq"])
+                    stream.send("events", {"t_ns": now_ns(), "source": NAME, "event": "scene_fresh", "data": str(msg["seq"])})
+            elif not stale and scene_meta.get("t_logic_ns", -1) > 0 and now_ns() - scene_meta["t_logic_ns"] > stale_ns:
+                stale = True
+                age_ms = (now_ns() - scene_meta["t_logic_ns"]) / 1e6
+                log.error("scene stale: last scene %.0f ms old (seq %d); policy %s", age_ms, scene_meta["seq"], stale_policy)
+                stream.send("events", {"t_ns": now_ns(), "source": NAME, "event": "scene_stale",
+                                       "data": json.dumps({"seq": scene_meta["seq"], "age_ms": round(age_ms, 1), "policy": stale_policy})})
+                if stale_policy == "blank":
+                    rend.set_vertices(Scene.unpack(blank_verts))
             tic = time.perf_counter()
             rend.render_canvas()
             rend.render_projector(target)
@@ -161,6 +181,7 @@ def main(ctx: ProcessContext) -> None:
                     "t_logic_ns": scene_meta.get("t_logic_ns", -1),
                     "t_submit_ns": t_submit,
                     "t_flip_ns": t_flip,
+                    "stale": stale,
                 },
             )
             if stim_ring is not None:
