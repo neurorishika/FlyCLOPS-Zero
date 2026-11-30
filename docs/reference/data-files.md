@@ -31,9 +31,8 @@ not copied from the code.
 │   ├── OrcoCsChr/                       a group folder (genotype × manipulation)
 │   │   └── 20261130_RU1_bh_co_r01_fcz1_0m_3f/   one session (run tag)
 │   └── OrcoCsChr__ATR/                  group "OrcoCsChr [ATR]"
-├── _unassigned/                         test runs, no metadata.json
-│   └── 20261130_115612_trail-closed_loop_trail-blueback_trail/
-└── _attic/                              (this rig) set aside by the 2026-11-30 move from <repo>/data
+└── _unassigned/                         test runs, no metadata.json
+    └── 20261130_115612_trail-closed_loop_trail-blueback_trail/
 ```
 
 ### Session folder contents
@@ -365,7 +364,6 @@ print(s["config"]["experiment"])
 │   ├── wizard.log                      the wizard session that made it (if any)
 │   └── verify/verify_<YYYYMMDD_HHMMSS>.json   calibrate.py --verify reports against it
 ├── logs/                               all real-rig wizard and stability-test logs
-├── _attic/                             set aside by the 2026-11-30 migration (delete by hand)
 └── .incoming/                          staging while a file is being stored
 ```
 

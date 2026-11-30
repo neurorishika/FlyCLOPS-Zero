@@ -1,7 +1,7 @@
 # processes
 
 !!! user "In plain words"
-    During a run, the rig is six small programs working side by side: one reads the camera, one finds the flies,
+    During a run, the rig is seven small programs working side by side: one reads the camera, one finds the flies,
     one runs the experiment, one draws on the projector, two record videos, and one writes the data file. These are
     their entry points. The supervisor starts them; you never start them by hand.
 
@@ -15,10 +15,10 @@
 | Module | Stage | Reads | Writes |
 |---|---|---|---|
 | `camera_process` | camera | Basler / synthetic / replay | camera `FrameRing` (every frame); `upstream_gap`, `camera_stopped` events; `logs/camera_info.json`, `logs/camera_clock.json` |
-| `tracker_process` | tracker | camera ring (`LatestReader`) | ZMQ *latest* fly estimates; `tracking`, `tracker_frames` rows; debug image |
+| `tracker_process` | tracker | camera ring (`LatestReader`) | ZMQ *latest* fly estimates; `tracking`, `tracker_frames` rows; `tracking_initialized`, `arena_check`, `track_reacquired` events; debug image |
 | `experiment_process` | experiment | fly estimates (≥ 60 Hz fallback timer) | ZMQ *latest* scene; `experiment`, `experiment_frames`, `events` rows; `experiment_result.json` |
-| `renderer_process` | renderer | newest scene | projector flip; `render` rows; stimulus ring (512² thumbnails) |
-| `recorder_process` | recorder_camera, recorder_stimulus | a ring (`SequentialReader`) | `camera.mp4` / `stimulus.mp4`; `video_*` rows (each recorder is skipped when `recording.<name>.enabled: false`) |
+| `renderer_process` | renderer | newest scene | projector flip; `render` rows; `scene_stale` / `scene_fresh` events; stimulus ring (512² thumbnails) |
+| `recorder_process` | recorder_camera, recorder_stimulus | a ring (`SequentialReader`) | `camera.mp4` / `stimulus.mp4`; `video_*` rows; `recording_done` event (each recorder is skipped when `recording.<name>.enabled: false`) |
 | `logger_process` | logger | all *stream* rows | `data.h5` |
 
 Stage behaviour, timing and failure modes are described in the Technical guide:

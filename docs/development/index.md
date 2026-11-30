@@ -94,6 +94,7 @@ Package-by-package description: [Python API](../reference/api/index.md). Run-tim
 |---|---|
 | `tests/test_core.py` | rings (latest/sequential, overwrite), scene tessellation and geometry, `Schedule`, tracker accuracy on synthetic frames, `TableFile`, `set_dotted`, GL renderer vs CPU reference, flat-field shader vs CPU (all 256 codes) |
 | `tests/test_calibration.py` | calibration engine on the simulated rig (end to end, dense registration, verification suite), uniformity at every drive level, power-law file conversion, wizard and verify GUI autotests |
+| `tests/test_calibration_store.py` | calibration store: immutable entries, one active, lineage, lookups; runs use the active calibration with its ROI and exposure; the engine saves into the store; the console's calibration status line |
 | `tests/test_config.py` | config schema, experiment YAML validation, strict `--set`, every key the code reads is listed |
 | `tests/test_datasets.py` | run tag, dataset store and balancing, autofill, `prepare_run` dataset rules, forms offscreen, a `--metadata` run, run console autotest |
 | `tests/test_experiments.py` | every experiment runs its schedule, trail lasso and task state machine, layout and names, balanced orders, source snapshot |
@@ -180,8 +181,8 @@ Step by step, with a template: [Writing a new experiment](../experiments/writing
     - Simulated calibrations (`--simulate`, `--autotest`) are never activated and never enter the store (they go to
       `/tmp/flyclops-calibrations-sim/` or `--out`; their logs to `/tmp/flyclops-calibration-logs/`). Tests use
       temporary stores, and `test_gui_autotest` checks that nothing new appears in the repository's `calibrations/`.
-    - The migration of 2026-11-30 left simulated files and test leftovers in the store's `_attic/`, to be deleted by
-      hand. See [Managing calibrations](../user-guide/calibrations.md).
+    - The migration of 2026-11-30 set simulated files and test leftovers aside in the store's `_attic/`; that folder
+      has since been deleted. See [Managing calibrations](../user-guide/calibrations.md).
 
 How calibration works: [Calibration internals](../technical/calibration.md). How to do one:
 [Calibration wizard](../user-guide/calibration-wizard.md).

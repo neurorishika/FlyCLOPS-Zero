@@ -26,7 +26,7 @@ flowchart LR
     `experiment_setup.json`, and only then tells the supervisor it is ready.
 
 !!! tech "Under the hood"
-    1. `init_stage(ctx, "experiment")` (logging to `logs/experiment.log`, parent watch, fault injection).
+    1. `init_stage(ctx, "experiment")` (logging to `logs/experiment.log`, CPU affinity / nice / SCHED_FIFO from `realtime:`, parent watch, fault injection).
     2. ZMQ sockets: `LatestSubscriber(estimates)`, `LatestPublisher(scene)`, `StreamSender(log)`.
     3. `load_run_calibration(cfg)`: the session's copy of the calibration (`calibration.h5`, sha1 checked); only
        `cal.arena_radius_mm` is used here.

@@ -11,7 +11,7 @@
 !!! tech "Under the hood — at a glance"
     - **Source:** `src/flyclopszero/behavior/tracker.py`, `processes/tracker_process.py`, `scripts/view_live.py`, `scripts/check_arena.py`, `scripts/tracker_parity.py`
     - **API reference:** [behavior](../reference/api/behavior.md), [processes](../reference/api/processes.md)
-    - **Config sections:** `experiment:`, `calibration:`, `tracker:` — see [Configuration keys](../reference/configuration.md)
+    - **Config sections:** `experiment:`, `rig:` (`rig.calibration`), `tracker:`, `realtime:` (CPU pinning, SCHED_FIFO) — see [Configuration keys](../reference/configuration.md)
     - The sections below give the algorithms, parameters, failure modes and measured numbers.
 
 Source: `src/flyclopszero/behavior/tracker.py` (`FlyTracker`, `TrackerParams`), `processes/tracker_process.py`.

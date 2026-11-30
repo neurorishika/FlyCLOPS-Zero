@@ -109,7 +109,7 @@ types). Large arrays never travel over ZMQ.
 | channel | publisher | subscriber | content |
 |---|---|---|---|
 | `estimates` | tracker | experiment | `frame_id`, `ring_index`, `t_cam_ns`, `t_host_ns`, `t_track_ns`, `initialized`, `n_detected`, `flies` (list of per-fly dicts) |
-| `scene` | experiment | renderer | `seq`, `frame_id`, `t_cam_ns`, `t_host_ns`, `t_track_ns`, `t_logic_ns`, `started`, `verts` (packed float32 `(n, 6)` triangle list: x_mm, y_mm, r, g, b, a) |
+| `scene` | experiment | renderer | `seq`, `frame_id`, `t_cam_ns`, `t_host_ns`, `t_track_ns`, `t_logic_ns`, `started`, `verts` (packed float32 `(3 × n_triangles, 6)` vertex list: x_mm, y_mm, r, g, b, a) |
 | `debug` | tracker | run console, `scripts/view_live.py` | `frame_id`, `jpeg` (live-view image) |
 
 A slow consumer can therefore never build a backlog, and the newest state always wins. Scenes are small: at most

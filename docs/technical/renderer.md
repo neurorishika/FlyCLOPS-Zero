@@ -11,7 +11,7 @@
 !!! tech "Under the hood — at a glance"
     - **Source:** `processes/renderer_process.py`, `src/flyclopszero/projection/gl_renderer.py`, `scripts/convert_flatfield.py`
     - **API reference:** [processes](../reference/api/processes.md), [projection](../reference/api/projection.md)
-    - **Config sections:** `display:`, `camera:`, `calibration:` — see [Configuration keys](../reference/configuration.md)
+    - **Config sections:** `display:`, `camera:`, `rig:` (`rig.calibration`), `realtime:` (CPU pinning, SCHED_FIFO) — see [Configuration keys](../reference/configuration.md)
     - The sections below give the algorithms, parameters, failure modes and measured numbers.
 
 Source: `processes/renderer_process.py`, `src/flyclopszero/projection/gl_renderer.py` (`GLRenderer`).

@@ -41,14 +41,14 @@ Other boxes you will meet:
 !!! warning
     Something that commonly goes wrong.
 
-The site has four main tabs:
+The site's main tabs (besides Home):
 
 | Tab | For | What is in it |
 |---|---|---|
 | **Getting started** | everyone, first day | this page, [key concepts](concepts.md), [installation](installation.md), [a first run without hardware](first-run.md) |
 | **Technician guide** | daily operators | [the rig](../user-guide/rig.md), [daily checklist](../user-guide/daily-checklist.md), [run console](../user-guide/run-console.md), [calibration](../user-guide/calibration-wizard.md), [troubleshooting](../user-guide/troubleshooting.md), [FAQ](../user-guide/faq.md) |
 | **Experiments** | operators and scientists | what each experiment shows the flies, and [how to write a new one](../experiments/writing.md) |
-| **Technical guide** / **Reference** | maintainers | how the code works, every config key, every file and table |
+| **Technical guide** / **Reference** / **Development** | maintainers | how the code works, every config key, every file and table, how to change the code and these docs |
 
 ## I want to…
 

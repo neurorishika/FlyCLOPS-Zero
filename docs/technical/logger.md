@@ -10,7 +10,7 @@
 !!! tech "Under the hood — at a glance"
     - **Source:** `processes/logger_process.py`, `src/flyclopszero/core/tables.py`, `src/flyclopszero/analysis/summary.py`
     - **API reference:** [processes](../reference/api/processes.md), [core](../reference/api/core.md), [analysis](../reference/api/analysis.md)
-    - **Config sections:** `display:`, `logging:` — see [Configuration keys](../reference/configuration.md)
+    - **Config sections:** `logging:`, `realtime:` (CPU pinning) — see [Configuration keys](../reference/configuration.md)
     - The sections below give the algorithms, parameters, failure modes and measured numbers.
 
 Source: `processes/logger_process.py`, `src/flyclopszero/core/tables.py` (`TableFile`, `Table`),

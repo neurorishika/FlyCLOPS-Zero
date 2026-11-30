@@ -13,7 +13,7 @@
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `scripts/calibrate.py`, `scripts/calibrations.py`, `scripts/compatibility/import_legacy_calibration.py`
-    - **Config sections:** `rig:`, `uniformity:`, `camera:`, `hardware:` — see [Configuration keys](../reference/configuration.md)
+    - **Config sections:** `rig:`, `camera:`, `display:` (`refresh_hz`), `hardware:` — see [Configuration keys](../reference/configuration.md)
     - The sections below give the algorithms, parameters, failure modes and measured numbers.
 
 Source: `src/flyclopszero/calibration/` (`model.py`, `procedure.py`, `rig.py`, `legacy_method.py`,
@@ -34,7 +34,8 @@ Only `Calibration` converts between them (project rule: experiments never see px
 \qquad s = \frac{R_{\mathrm{mm}}}{R_{\mathrm{px}}} = \texttt{mm\_per\_px}
 \]
 
-with \(R_{\mathrm{mm}}\) = `arena_radius_mm` (`rig.arena_radius_mm`, 75 mm) and \(R_{\mathrm{px}}\),
+with \(R_{\mathrm{mm}}\) = `arena_radius_mm` (75 mm: `CalibrationEngine(arena_mm=75.0)`, editable on the
+Arena edges page; not a config key) and \(R_{\mathrm{px}}\),
 \(\mathbf{c}_{\mathrm{arena}}\) = the **machined rim** circle in camera px. Real rig 2026-11-30:
 \(R_{\mathrm{px}}\) = 968.1, \(s\) = 0.07747 mm/px.
 
@@ -106,7 +107,7 @@ stimulus by −0.5/\(k\) camera px (−1 px in x and y at `canvas_scale` 0.5).
 ![Machined rim and coating edge](../assets/figures/arena_two_circles.png){ width="460" loading=lazy }
 ![Real rim and coating circles](../assets/real/real_arena_two_circles.png){ loading=lazy }
 
-*Real rig, 2026-11-30: rim fit through 10 marker points (cyan) r 968.1 px; coating edge r 937.1 px (72.6 mm), centres 0.15 mm apart.*
+*Real rig, 2026-11-30: rim fit through 10 marker points (cyan) r 968.1 px; coating edge r 937.1 px (72.6 mm), centres 0.19 mm apart.*
 
 | | machined rim | coating edge |
 |---|---|---|
@@ -115,7 +116,7 @@ stimulus by −0.5/\(k\) camera px (−1 px in x and y at `canvas_scale` 0.5).
 | defines | `arena_radius_mm`, mm origin, tracking area | stimulus mask, arena check, pattern placement in registration/verification, uniformity region |
 | real rig 2026-11-30 | r 968.1 px, 10 marks, fit RMS 0.232 mm | r 937.1 px = 72.60 mm, centre 0.19 mm off |
 
-Using the IR edge as 75 mm gives a 2–3 % scale error (the 2026-11-27 calibration `_184613` had 3.3 %;
+Using the IR edge as 75 mm gives a ~3 % scale error (75 / 72.6; the 2026-11-27 calibration `_184613` had 3.3 %;
 legacy's clicked circle was r 940, close to the IR edge). `arena_definition` records which circle the
 arena is: `machined rim (marker lines)` or `coating edge (machined rim not measured)`.
 
@@ -182,7 +183,7 @@ verification result can never sit next to data it was not computed from.
 |---|---|---|
 | set on | step 2 (`estimate_experiment_exposure`) | step 4 (`auto_exposure`) |
 | scene | IR backlight, camera IR filter | projected white, polarisers, backlight off |
-| target | median of the lit 80 % = `camera.ir_target_level` (143) | median lit level 180, p-predicted ≤ 225 |
+| target | median of the lit 80 % = `camera.ir_target_level` (143) | median lit level 180, predicted median after snapping ≤ 225 |
 | limit | ≤ `camera.max_exposure_us` (9200 µs, keeps ~108 fps) | **whole number of projector frames** |
 | used for | position, ROI, camera focus, IR edge, finish page; written to `camera.exposure_us` | every projector measurement (`projector_mode()`) |
 | stored | attr `experiment_exposure_us` | attr `calibration_exposure_us` (reused by `--verify`) |
@@ -311,7 +312,7 @@ stimulus experiences. `verify_all()` returns `pass` = held-out **and** radial.
 
 | Check | Function | Pattern | Pass | Simulator floor (true map error 0.012 mm) |
 |---|---|---|---|---|
-| Held-out lattice | `heldout_check` | 0.6 mm dots, rings every 5 mm offset by half a spacing, angular phase chosen farthest from the fitted dots, only targets ≥ 1.5 mm from every fitted dot, out to the coating edge − 1 mm − dot radius | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, missing + (> 0.3 mm) ≤ max(1, 1 %) of targets | 0.023 mm, tracks the true error centre to edge |
+| Held-out lattice | `heldout_check` | dots of radius 0.6 mm, rings every 5 mm offset by half a spacing, angular phase chosen farthest from the fitted dots, only targets ≥ 1.5 mm from every fitted dot, out to the coating edge − 1 mm − dot radius | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, missing + (> 0.3 mm) ≤ max(1, 1 %) of targets | 0.023 mm, tracks the true error centre to edge |
 | Radial grid | `radial_grid_check` | rings every 5 mm about the arena centre, a ring 1 mm inside the coating edge (measured: an outward error on the edge itself would leave the coating and vanish), the machined rim (drawn, not measured), spokes every 30° | overall RMS ≤ 0.15 mm, p95 ≤ 0.3 mm, edge ring \|mean\| ≤ 0.15 mm with ≥ 30 samples | 0.036 mm |
 | Multi-scale chessboards | `multiboard_check` | 19 anti-aliased boards: centre 6 × 6 at 5 mm, 6 at 42 mm (3 mm squares), 12 at edge − 9.5 mm (2 mm squares), each detected in its own crop | advisory: RMS ≤ 0.15 mm, worst per-board median ≤ 0.3 mm, ≥ 18 boards | 0.059 mm |
 | Centred chessboard | `verify` (`camera_space_chessboard`) | 12 × 12 AA board inscribed in 0.9 × the arena circle | `--verify`: RMS ≤ 0.15 mm, max ≤ 0.3 mm | 0.065 mm |
@@ -495,9 +496,11 @@ geometry run; the parent file itself is unchanged.
 **Active at the time of writing:** `20261130-115414-ff` (was `calibration_20261130_111311_ff_20261130_115414.h5`),
 the flat-field-only update (`--uniformity`, 11:54) of the full wizard run `20261130-111311-full`. The
 geometry below is that run's (wizard log `calibration_20261130_105147.log`); the 11:36 `--verify` row
-checked the earlier uniformity update `20261130-113202-ff` (same geometry). The active entry has not been
-verified yet. Its flat-field: corrected CV ≤ 0.54 % at every level and colour; gradients red 0.96 %,
-green 0.94 %, blue 1.62 % (over the 1.5 % limit, accepted by the operator for now); stray light 2.4–2.8 %.
+checked the earlier uniformity update `20261130-113202-ff` (same geometry). The active entry was verified
+at 14:00 (uniformity FAIL: blue gradient 1.63 % > 1.5 %) and 14:42 (PASS, with blue's gradient limit
+relaxed to 2 %, `TOL_GRADIENT_CV_CHANNEL`). Its flat-field: corrected CV ≤ 0.54 % at every level and colour;
+gradients red 0.96 %, green 0.94 %, blue 1.62 % (over the 1.5 % limit, accepted by the operator for now);
+stray light 2.4–2.8 %.
 
 | Quantity | Value |
 |---|---|

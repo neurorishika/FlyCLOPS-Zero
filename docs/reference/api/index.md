@@ -55,7 +55,7 @@ flowchart LR
 - **[analysis](analysis.md)**: summary, legacy export, overlay video.
 - **[io](io.md)**: IR backlight plug and LED panel.
 - **[utils](utils.md)**: config loading and validation, GUI theme.
-- **[processes](processes.md)**: the six pipeline stage entry points.
+- **[processes](processes.md)**: the pipeline stage entry points (six modules, seven processes).
 
 </div>
 

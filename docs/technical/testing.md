@@ -18,7 +18,7 @@ cd /mnt/sda1/Rishika/FlyCLOPS-Zero
 ~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests -m "not slow"   # quick loop, ~1.5 min
 ~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests/test_datasets.py # one file
 ~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests -k balanced      # by name
-~/mambaforge/envs/flyclops-zero/bin/python -m pytest --collect-only -q tests   # list the 132 tests
+~/mambaforge/envs/flyclops-zero/bin/python -m pytest --collect-only -q tests   # list the 138 tests
 ```
 
 Example (real output, 2026-11-30):
@@ -29,7 +29,7 @@ $ python -m pytest -q tests/test_config.py tests/test_datasets.py::test_run_tag_
 8 passed in 4.08s
 
 $ python -m pytest -q tests -m "not slow" --collect-only | tail -1
-126/132 tests collected (6 deselected) in 0.52s
+132/138 tests collected (6 deselected) in 0.52s
 ```
 
 !!! tip "Good result"
@@ -102,12 +102,12 @@ $ python -m pytest -q tests -m "not slow" --collect-only | tail -1
 | `test_run_robustness.py` | supervisor failure modes on the synthetic camera: init timeout, stage exception, recorder after a killed producer, SIGTERM, SIGKILLed supervisor, dropped rows, debug image size, table dtype promotion, BlockID unwrap, tracker re-acquisition, dry `setup()` of every experiment | `test_init_timeout_ends_run`, `test_stage_exception_fails_run`, `test_recorder_finishes_when_producer_gone`, `test_sigterm_finalises`, `test_supervisor_killed_stages_exit`, `test_dropped_rows_reported`, `test_debug_image_size` (×3), `test_tables_promote_and_quarantine`, `test_tables_wait_for_untyped_field`, `test_block_id_unwrap`, `test_tracker_reacquires_after_occlusion` (×2), `test_tracker_reacquire_ignores_fragments`, `test_every_experiment_dry_setup_succeeds` |
 | `test_calibration.py` | circle fit, legacy ring interpolation and calibration reproduction, simulated end to end (CLI and engine), the wizard GUI and `--verify` autotests, ROI, focus scores, dense registration and verification suite, uniformity at every drive level, old power-law flat-fields, level-dependent patterns, projector warm-up, frames in flight | `test_fit_circle`, `test_ring_interpolation_count`, `test_reproduces_legacy_calibration`, `test_simulated_calibration_end_to_end`, `test_engine_simulated_end_to_end`, `test_gui_autotest`, `test_camera_position_and_roi`, `test_focus_scores_monotonic`, `test_dense_registration_and_verification_suite`, `test_uniformity_correct_at_every_drive_level`, `test_old_powerlaw_flatfield_is_caught_and_converted`, `test_uniformity_flags_a_level_dependent_pattern`, `test_registration_waits_for_cool_projector`, `test_real_rig_capture_skips_frames_in_flight` |
 | `test_calibration_store.py` | the calibration store (`calibration/store.py`): immutable read-only entries, one active, parents, statuses and refusals, lookups by id / prefix / file / old repo path / sha1; the config glue (runs use the active calibration with its own ROI and exposure); the wizard engine saving into the store (staged file moved in with its log; simulated saves never stored); the run console's Calibration line (good / warn / bad) | `test_store_lifecycle`, `test_config_uses_the_active_calibration_with_its_roi_and_exposure`, `test_engine_saves_into_the_store`, `test_console_calibration_status` |
-| `test_datasets.py` | run tag, `normalise_pre`, dataset store, balancing history, autofill, `prepare_run` enforcing the dataset and group (and making the session's own `calibration.h5` copy, sha1 checked, that every stage loads), panels offscreen, `--metadata` run, **run console end to end** | `test_run_tag_and_normalise`, `test_dataset_store_and_balancing`, `test_counts_for_balancing`, `test_autofill`, `test_prepare_run_enforces_dataset`, `test_panels_offscreen`, `test_metadata_run_into_dataset`, `test_run_console_autotest` |
+| `test_datasets.py` | run tag, `normalise_pre`, dataset store, balancing history, autofill, `prepare_run` enforcing the dataset and group (and making the session's own `calibration.h5` copy, sha1 checked, that every stage loads), panels offscreen, `--metadata` run, **run console end to end**, review lock on finished sessions, pruning old test runs in `_unassigned/` | `test_run_tag_and_normalise`, `test_dataset_store_and_balancing`, `test_counts_for_balancing`, `test_autofill`, `test_prepare_run_enforces_dataset`, `test_panels_offscreen`, `test_metadata_run_into_dataset`, `test_run_console_autotest`, `test_finished_session_is_locked`, `test_prune_unassigned_test_runs` |
 | `test_simulator.py` | baked model sanity, `FlySim`, bake round trip, every experiment in `SimRun`, error capture, rasteriser, simulator window | `test_baked_model_is_sane`, `test_flysim_stays_in_arena_and_moves`, `test_bake_round_trip`, `test_every_experiment_simulates` (×28), `test_engine_reports_experiment_errors`, `test_rasterize_disk_and_gradient`, `test_simulator_window_autotest` |
 | `test_legacy_parity.py` | recorded legacy sessions replayed through the new paradigm code (see [Legacy parity](legacy-parity.md)) | `test_legacy_session_replay` (×4), `test_legacy_strip_surround_replay` |
 | `test_led.py` | LED panel client start-up over SSH, with a local fake client | `test_starts_client_when_not_running`, `test_running_client_is_not_restarted_and_failures_are_reported`, `test_remote_command_is_detached_and_non_interactive` |
 
-Total: 132 tests (parametrised cases counted individually).
+Total: 138 tests (parametrised cases counted individually).
 
 ### GUI autotests
 

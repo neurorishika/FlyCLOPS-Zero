@@ -177,7 +177,7 @@ Rings ("trails") of light the flies can follow; lassos guide a fly onto the ring
 | [`trail/expanding_trail/blueback_slow`](trail.md#expanding-trail) | `closed_loop_trail_blueback_nolasso_dynamic` | open | 16 min | magenta ring on blue growing 5 → 60 mm over 10 min |
 | [`trail/expanding_trail/noblueback_slow`](trail.md#expanding-trail) | `closed_loop_trail_noblueback_nolasso_dynamic` | open | 16 min | red ring on black growing 5 → 60 mm over 10 min |
 | [`trail/expanding_trail/fast`](trail.md#expanding-trail) | `open_loop_trail_nolasso_dynamic` | open | 16 min | magenta ring on blue growing 5 → 75 mm every 10 s |
-| [`trail/expanding_trail/fast_multi`](trail.md#expanding-trail) | `open_loop_trail_nolasso_dynamic_mult` | open | 4 min | overlapping expanding magenta rings on blue |
+| [`trail/expanding_trail/fast_multi`](trail.md#expanding-trail) | `open_loop_trail_nolasso_dynamic_mult` | open | 4 min 1 s | overlapping expanding magenta rings on blue |
 | [`trail/background_alternation`](trail.md#background-alternation) | `closed_loop_trail_alternation_nolasso` | open | 22 min | 10 min red 3 mm ring on black, then 10 min magenta 5 mm ring on blue |
 | [`trail/blindness_alternation`](trail.md#blindness-alternation) | `blindness_trail_alternation` | closed | 6 min | ring with lassos, magenta-on-blue and red-on-black blocks of 60 s, twice |
 | [`trail/trail_surround_alternation/blueback`](trail.md#trail-surround-alternation) | `trail_alternation_surround_blueback` | mixed | 22 min | 10 min visible magenta ring on blue, then 10 min surround disk |

@@ -592,6 +592,13 @@ non-negative counts; for each present sex a genotype and a DOB not after the run
     synthetic camera is a rehearsal that **does** record into the chosen dataset (the console
     shows a banner).
 
+    Pruning: at each start (not `--autotest`), `scripts/run_experiment.py` calls
+    `store.prune_unassigned` on `_unassigned/`: finished, unnamed test runs older than
+    `config.yaml: unassigned_keep_days` (14) lose `data.h5`, `data_legacy.h5`, the
+    `calibration.h5` copy and the videos; summary, `session.json`, logs and the snapshot stay, and
+    `PRUNED.json` lists what was removed. Runs given `--name` are kept whole. By hand:
+    `scripts/datasets.py prune-unassigned [--days D] [--dry-run]`.
+
 ---
 
 ## `--metadata pre.json`: dataset run without UI
@@ -671,6 +678,8 @@ python scripts/datasets.py show NAME                            # runs + counter
 python scripts/datasets.py review NAME [SESSION] [--all]        # review dialog(s)
 python scripts/datasets.py archive NAME | unarchive NAME
 python scripts/datasets.py reindex NAME                         # rebuild runs.csv
+python scripts/datasets.py lock SESSION_DIR | unlock SESSION_DIR  # recorded files read-only / writable again
+python scripts/datasets.py prune-unassigned [--days D] [--dry-run]  # drop bulky files of old test runs
 ```
 
 `--experimenter` and `--room` given to `create` become the dataset's `defaults`.
@@ -682,8 +691,8 @@ python scripts/datasets.py reindex NAME                         # rebuild runs.c
 `tests/test_datasets.py`: `test_run_tag_and_normalise`, `test_dataset_store_and_balancing`,
 `test_counts_for_balancing`, `test_autofill`, `test_prepare_run_enforces_dataset`,
 `test_panels_offscreen`, `test_metadata_run_into_dataset` (synthetic run with `--metadata`; the
-group must be confirmed) and `test_run_console_autotest` (the console end to end on the synthetic
-camera). See [Testing & fault matrix](testing.md).
+group must be confirmed), `test_run_console_autotest` (the console end to end on the synthetic
+camera), `test_finished_session_is_locked` and `test_prune_unassigned_test_runs`. See [Testing & fault matrix](testing.md).
 
 ## See also
 

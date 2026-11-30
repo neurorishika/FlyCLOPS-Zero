@@ -13,12 +13,13 @@
     a fly on the left sees a different stimulus from a fly on the right. The **flat-field correction**
     measures this unevenness and dims the brighter parts, so that a given drive level gives the **same
     light everywhere** in the arena, at **every** level (not just at full brightness). It only ever dims;
-    the whole arena ends up as bright as its dimmest part (about 86–89 % of the peak on this rig).
+    the whole arena ends up as bright as its dimmest part (about 91–93 % of the peak with the active
+    calibration).
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `src/flyclopszero/calibration/uniformity.py`, `src/flyclopszero/projection/gl_renderer.py`, `scripts/convert_flatfield.py`
     - **API reference:** [calibration](../reference/api/calibration.md), [projection](../reference/api/projection.md)
-    - **Config sections:** `uniformity:`, `display:`, `rig:` — see [Configuration keys](../reference/configuration.md)
+    - **Config sections:** `display:` (`flatfield`, `dither`, `gain`), `rig:` — see [Configuration keys](../reference/configuration.md)
     - The sections below give the algorithms, parameters, failure modes and measured numbers.
 
 Source: `src/flyclopszero/calibration/uniformity.py`, engine wrappers in `procedure.py`
@@ -64,7 +65,7 @@ i.e. the same light everywhere for every input level, as long as the model holds
 
 <figure markdown="span">
   ![Brightness pattern and gain map](../assets/figures/uniformity_gain_map.png){ loading=lazy width="800" }
-  <figcaption>Real rig, 2026-11-30, projector space. Top: <code>uniformity_profile</code> (as measured, glare included). Bottom: <code>flatfield_gain</code>; minimum gains red 0.860, green 0.870, blue 0.891.</figcaption>
+  <figcaption>Real rig, 2026-11-30, projector space. Top: <code>uniformity_profile</code> (as measured, glare included). Bottom: <code>flatfield_gain</code>; minimum gains red 0.860, green 0.870, blue 0.891 (those of the update <code>20261130-113202-ff</code>; the active <code>20261130-115414-ff</code> has 0.910, 0.919, 0.934).</figcaption>
 </figure>
 
 ## Measurement
@@ -246,7 +247,8 @@ compares (≤ 1 code everywhere, > 99.9 % exact).
 The blue exception (operator, 2026-11-30) exists because blue's brightness pattern changes with drive level on this projector (~1 % at 60 %), so one gain map leaves its gradient at ~1.6 %. Remove it once the follow-ups in `docs/agent/open-items.md` are done (projector picture modes off, or a drive-dependent correction).
 
 Message format: `PASS | corrected CV red: 100% 0.14%, …, gradient 0.16% | green: …` or
-`FAIL: blue 75% CV 1.21% > 1%; blue gradient CV 1.72% > 1.5% | …`.
+`FAIL: blue 75% CV 1.21% > 1% | …` (a gradient failure reads `red gradient CV …% > 1.5%`; blue's limit
+prints as `> 2%`).
 
 ### Closed-loop refinement
 
@@ -278,18 +280,23 @@ checks the table model passes at every level.
 
 ## Results on the real rig (2026-11-30)
 
+Active calibration `20261130-115414-ff`:
+
 | | red | green | blue |
 |---|---|---|---|
 | uncorrected CV, min/max | 2.4 %, 0.91 | 1.9 %, 0.92 | 1.6 %, 0.93 |
 | response measured down to | 4 % | 4 % | 4 % |
 | separable (worst) | yes (0.26 % at 20 %) | yes (0.14 % at 13 %) | **no** (1.06–1.08 % at 60 %) |
-| corrected CV at 100/75/50/25/10 % (`--verify` 11:36) | 0.42/0.15/0.19/0.11/0.37 % | 0.26/0.38/0.12/0.15/0.30 % | 0.30/**1.21**/0.58/0.19/0.35 % |
-| gradient CV | 1.40 % | 1.36 % | **1.72 %** |
+| corrected CV at 100/75/50/25/10 % | 0.34/0.54/0.53/0.32/0.53 % | 0.29/0.27/0.33/0.38/0.48 % | 0.32/0.36/0.52/0.41/0.45 % |
+| gradient CV | 0.96 % | 0.94 % | **1.62 %** (limit 1.5 %; 2 % for blue for now) |
 | stray light | 2.58 % | 2.38 % | 2.83 % |
-| minimum gain | 0.860 | 0.870 | 0.891 |
+| minimum gain | 0.910 | 0.919 | 0.934 |
 
+The earlier update `20261130-113202-ff` (`--verify` 11:36: blue 75 % CV **1.21 %**, gradients
+1.40/1.36/**1.72 %**; minimum gains 0.860/0.870/0.891) failed. `--verify` of the active entry: 14:00 FAIL
+(blue gradient 1.63 % > 1.5 %), 14:42 PASS (blue limit 2 %).
 Earlier (2026-11-28 wizard): CV before → after red 3.06 → 0.29 %, green 1.90 → 0.26 %, blue 1.43 → 0.25 %.
-Open items: blue fails at 75 % and on the gradient (non-separable blue pattern; check projector picture
+Open items: blue's gradient is over 1.5 % (non-separable blue pattern; check projector picture
 modes), and a **photometer** spot-check has not been done.
 
 ## Caveats

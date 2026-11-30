@@ -2,7 +2,7 @@
 
 !!! user "In plain words"
     The part that runs an experiment from start to end: it makes the session folder, switches the IR backlight and
-    LED panel, starts the six stage programs, watches that they stay healthy, shuts them down in the right order and
+    LED panel, starts the seven stage programs, watches that they stay healthy, shuts them down in the right order and
     writes the summary. The run console window (the green-and-dark GUI you use every day) is also here; it is just a
     friendlier front end to the same code. How to use it: [Run console](../../user-guide/run-console.md).
 
@@ -55,7 +55,7 @@ The end of its output (the summary and events are printed by the supervisor):
 ```text
   event experiment:segment {"index": 2, "name": "burn_in", "params": {}}
   event experiment:experiment_finished {"t": 8.002060054, "reason": "schedule_complete"}
-  event camera:camera_stopped frames=85 gaps=0
+  event camera:camera_stopped frames=845 gaps=0
 ========================================================================
 run completed (schedule_complete)
 completed /tmp/demo_data/_unassigned/20261130_120735_strip-gradient_motion

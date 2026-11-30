@@ -49,8 +49,8 @@ sequenceDiagram
     S->>S: prepare_run: config, calibration (sha1), session folder, experiment snapshot
     S->>S: start: create shm rings, session.json, IR backlight + LED panel
     S->>L: spawn logger, wait ≤10 s for ready
-    S->>St: spawn tracker, experiment, renderer, recorders
     S->>C: spawn camera
+    S->>St: spawn tracker, experiment, renderer, recorders
     St-->>S: set_ready (each)
     C->>C: open camera, set_ready, wait_all_ready(≤120 s)
     C->>C: clock sync, stream frames
@@ -233,7 +233,7 @@ runs (`--metadata`) are then reviewed automatically (`auto_review`: include if c
 `reviewed_by: auto`).
 
 **Process exit code** of `scripts/run_experiment.py`: `0` = no stage failed; `1` = failure (stage failure,
-stall, kill, hardware or start-up error); `2` = configuration error (unknown key).
+stall, kill, hardware or start-up error); `2` = usage or configuration error (unknown config key, unknown experiment, test-run-only flags in a dataset run).
 
 ## Signals
 

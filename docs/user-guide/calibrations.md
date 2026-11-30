@@ -27,8 +27,8 @@ cd /mnt/sda1/Rishika/FlyCLOPS-Zero
 ├── 20261130-115414-ff/           a uniformity update of 20261130-111311-full (its parent)
 ├── …
 ├── logs/                         all real-rig wizard and stability-test logs
-├── _attic/                       set aside by the migration: delete by hand
-└── .incoming/                    staging while a calibration is being stored
+├── _attic/                       set aside by the migration: delete by hand (if still there)
+└── .incoming/                    staging while a calibration is being stored (created when needed)
 ```
 
 - **Ids** are `<YYYYMMDD-HHMMSS>-<kind>`, e.g. `20261130-115414-ff`. Any unique beginning of an id
@@ -84,8 +84,8 @@ python scripts/calibrations.py add FILE --kind K [--parent ID] [--notes TEXT] [-
 python scripts/calibrations.py migrate [--from calibrations] [--dry-run]   # one-off (done 2026-11-30)
 ```
 
-```text title="python scripts/calibrations.py list (real rig, 2026-11-30, shortened)"
-* 20261130-115414-ff           active     2026-11-30T11:54  ff=lut      parent=20261130-111311-full     never verified
+```text title="python scripts/calibrations.py list --all (real rig, 2026-11-30, shortened)"
+* 20261130-115414-ff           active     2026-11-30T11:54  ff=lut      parent=20261130-111311-full     verified 2026-11-30: PASS
     flat-field, all levels <= 0.54 % CV; blue gradient 1.62 % (> 1.5 %) accepted for now
   20261130-113202-ff           superseded 2026-11-30T11:32  ff=lut      parent=20261130-111311-full     verified 2026-11-30: FAIL
     flat-field after 3 refine rounds: blue 75 % CV 1.21 % (refine kept the last round)
@@ -145,7 +145,11 @@ Common tasks:
  "calibration_exposure_us": 16719.6,
  "method": "dense",
  "flatfield": "lut",
- "verifications": [],
+ "arena_radius_px": 968.1,
+ "coating_radius_px": 937.08,
+ "simulated": false,
+ "verifications": [{"time": "2026-11-30T14:00:40", "overall_pass": false, "…": "…"},
+                   {"time": "2026-11-30T14:42:40", "overall_pass": true, "…": "…"}],
  "history": [{"time": "2026-11-30T13:11:34", "event": "stored", "status": "active"}, {"…": "…"}]
 }
 ```
@@ -163,7 +167,7 @@ and the uniformity message. All fields: [Data files → Calibration store](../re
   accept a store id or a file.
 - **`_attic/`** holds what the migration set aside: simulated calibrations, test leftovers from the old
   `history/`, identical history copies, and simulated logs and reports. Nothing in it is used; look
-  through it and delete it by hand.
+  through it and delete it by hand (on the rig it is already gone).
 
 | Id | What it is |
 |---|---|

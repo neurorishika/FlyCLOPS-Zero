@@ -1,7 +1,7 @@
 # core
 
 !!! user "In plain words"
-    The plumbing that lets the six stage programs share work: a fixed-size memory area where camera images are
+    The plumbing that lets the seven stage programs share work: a fixed-size memory area where camera images are
     passed along, a message system for small things like fly positions, the code that writes `data.h5`, and the
     shared start/stop/heartbeat signals. If a run is slow or loses frames, the cause is usually found here or in the
     stage that uses it.

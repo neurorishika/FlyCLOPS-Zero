@@ -19,7 +19,7 @@ The docs packages are installed in the `flyclops-zero` env. From the repo root:
 ~/mambaforge/envs/flyclops-zero/bin/mkdocs build
 ```
 
-A full build takes about 75 s on the rig PC, most of it rendering the [Python API](../reference/api/index.md)
+A full build takes about 7 s on the rig PC (2026-11-30), most of it rendering the [Python API](../reference/api/index.md)
 pages. `mkdocs.yml` sets `strict: false`, so warnings do not stop the build; check them before committing:
 
 ```bash title="Warnings worth fixing"
@@ -52,7 +52,9 @@ is harmless (signatures are just not re-formatted).
 | `docs/technical/` | technical guide, one page per subsystem |
 | `docs/reference/` | command line, configuration keys, data files, events, Python API |
 | `docs/development/` | this section |
-| `docs/assets/` | favicon and `screenshots/<tool>/` images |
+| `docs/assets/` | favicon, `screenshots/<tool>/`, `real/`, `experiments/`, `figures/` and `diagrams/` images |
+| `docs/tools/` | scripts that remake the real-footage screenshots and figures (below) |
+| `docs/agent/` | engineering notes for coding agents (`AGENTS.md`); excluded from the site (`exclude_docs`) |
 | `docs/includes/abbreviations.md` | abbreviations appended to every page (hover tooltips); add terms here, not on pages |
 | `docs/stylesheets/extra.css` | the `user` / `tech` / `safety` admonitions and the level badges |
 | `docs/javascripts/mathjax.js` | MathJax setup for `\( \)` / `\[ \]` |
@@ -156,14 +158,15 @@ if not.
 
 !!! user "In plain words"
     Pictures labelled **"On the real rig"** and the run-console screenshots with real flies are made from real recordings
-    and the real calibration, not from the simulator. Three scripts in `docs/tools/` remake them; they only **read**
-    recordings and calibration files and never touch the hardware.
+    and the real calibration, not from the simulator. The scripts in `docs/tools/` remake them; most only **read**
+    recordings and calibration files, but `calib_rig_screens.py` and `calib_rig_uniformity_screens.py` drive the real rig.
 
 | Script | Makes | Inputs |
 |---|---|---|
 | `docs/tools/console_real_screens.py` | `assets/screenshots/console_real/*.png` (setup → run → review → next) | a real `camera.mp4` with flies, replayed with `--replay`, plus the calibration and ROI it was recorded with |
 | `docs/tools/real_figures.py` | `assets/real/*.png` (two arena circles, dense dots, projector grid, flies under IR, camera vs stimulus, overlay) | a real calibration `.h5`, a real IR `camera.mp4` with the **same ROI**, a real `camera.mp4` with flies, and a session folder with videos |
 | `docs/tools/calib_rig_screens.py` | `assets/screenshots/calib_rig/*.png` (wizard steps 1, 2, 4–8, 10, 11 on the **real rig**) | the rig itself (camera, projector on DP-1, IR plug), filters on calibration positions, empty arena; ~5–10 min; never presses Save |
+| `docs/tools/calib_rig_uniformity_screens.py` | `assets/screenshots/calib_rig/*.png` (the `calibrate.py --uniformity` pages on the **real rig**) | the rig itself, as above |
 | `docs/tools/calib_real_screens.py` | `assets/screenshots/calib_real/*.png` (wizard steps 1–3 on a real IR frame) | a real `camera.mp4` with flies, a frame number and the ROI offset it was recorded with |
 | `docs/tools/real_experiment_frames.py` | `assets/experiments/real/<family>__<name>[__<variant>].png` | the legacy session root (`<day>/<session>/` folders holding `<legacy_name>.py` + `overlay_output.mp4`) |
 

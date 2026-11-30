@@ -237,7 +237,7 @@ FlyCLOPS-Zero/
 │   ├── experiments/            # framework only: base.py, ordering.py, registry.py
 │   ├── stimulus/               # geometry.py, scene.py (Scene -> packed float32 triangles), raster.py
 │   ├── projection/             # gl_renderer.py (moderngl)
-│   ├── calibration/            # model.py (Calibration), procedure.py, rig.py, gui.py, uniformity.py, legacy_method.py
+│   ├── calibration/            # model.py (Calibration), store.py (calibration store), procedure.py, rig.py, gui.py, uniformity.py, legacy_method.py
 │   ├── run/                    # session.py (supervisor), console.py (run console GUI)
 │   ├── datasets/               # schema.py, store.py, form.py, autofill.py
 │   ├── sim/                    # experiment simulator: engine.py, flymodel.py, viewer.py, bake.py

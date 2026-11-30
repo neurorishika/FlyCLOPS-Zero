@@ -43,7 +43,7 @@ r.set_vertices(Scene().ring((0, 0), 40.0, 5.0, (1, 0, 0)).vertices())
 r.render_canvas()
 r.render_projector(fbo)
 img = read_fbo(fbo, cal.projector_size)
-print(img.shape, img.max())   # (800, 1280, 3) 243: red ring, flat-field gain < 1
+print(img.shape, img.max())   # (800, 1280, 3) 245: red ring, flat-field gain < 1
 ```
 
 The ring is projector-space, i.e. pre-warped: it only looks round once projected onto the arena.
