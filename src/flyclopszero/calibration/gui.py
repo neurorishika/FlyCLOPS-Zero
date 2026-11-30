@@ -1827,6 +1827,9 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.steps.blockSignals(True)
         self.steps.setCurrentRow(i)
         self.steps.blockSignals(False)
+        # no Next on the last page, no Back on the first: buttons that do nothing confuse operators
+        self.next.setVisible(i < len(self.pages) - 1)
+        self.back.setVisible(i > 0)
         self.pages[i].enter()
         self.pages[i].setFocus()
 
