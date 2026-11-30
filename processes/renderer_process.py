@@ -85,8 +85,17 @@ def main(ctx: ProcessContext) -> None:
         mask_margin_mm=float(dcfg.get("mask_margin_mm", 0.0)),
         gain=dcfg.get("gain", [1.0, 1.0, 1.0]),
         flatfield=bool(dcfg.get("flatfield", True)),
+        dither=bool(dcfg.get("dither", True)),
     )
-    log.info("flat-field correction: %s", "on" if rend.flat_tex is not None else "off (none in calibration or disabled)")
+    if rend.flat_mode == "lut":
+        log.info("flat-field correction: on (response table, all drive levels; dither %s)", "on" if dcfg.get("dither", True) else "off")
+    elif rend.flat_mode == "powerlaw":
+        log.warning("flat-field correction: OLD power-law model - uniform at full drive only, NOT at intermediate levels "
+                    "(gradients, gratings, anti-aliased edges). Re-measure uniformity or convert: scripts/convert_flatfield.py")
+    elif not dcfg.get("flatfield", True):
+        log.warning("flat-field correction: off (display.flatfield: false)")
+    else:
+        log.warning("flat-field correction: off - the calibration has none (illumination is not uniform)")
     target = offscreen_projector(gl, (pw, ph)) if headless else None
 
     zctx = zmq.Context()

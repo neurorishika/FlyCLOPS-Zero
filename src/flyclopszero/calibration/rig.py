@@ -59,6 +59,8 @@ class RealRig(BaseRig):
         self.backlight = backlight
         self.exposure_us = exposure_us
         self._cv = threading.Condition()
+        self._t_change = 0.0  # last projector image / exposure change (monotonic s)
+        self._hold_us = 0.0  # longest exposure that may still be in flight since that change
         self._frames = []  # (t_host, frame)
         self._latest = None
         self._stop = False
@@ -116,14 +118,30 @@ class RealRig(BaseRig):
     def show(self, img):
         self.current = img
         self._display(img)
+        self._changed(self.exposure_us)
+
+    def _changed(self, old_us: float) -> None:
+        """A frame being exposed when the image or exposure changed would mix the old state
+        into a capture (and, after a long exposure, arrive late enough to look fresh)."""
+        now = time.monotonic()
+        with self._cv:
+            in_flight = self._hold_us if now < self._t_change + self._hold_us / 1e6 + 0.1 else 0.0
+            self._t_change = now
+            self._hold_us = max(float(old_us), float(self.exposure_us), in_flight)
 
     def latest(self):
         with self._cv:
             return self._latest
 
     def capture(self, settle=0.3, n=1, timeout=10.0):
-        t_req = time.monotonic() + settle + self.exposure_us / 1e6 + 0.02
-        deadline = time.monotonic() + settle + timeout
+        """Mean of ``n`` frames exposed entirely after the last image / exposure change plus
+        ``settle`` (projector latency): they must arrive after the change + settle + the longest
+        exposure that may have been in flight + this exposure + readout margin."""
+        now = time.monotonic()
+        with self._cv:
+            t_change, hold = self._t_change, self._hold_us
+        t_req = max(now + settle, t_change + settle) + (hold + self.exposure_us) / 1e6 + 0.03
+        deadline = t_req + timeout + n * self.exposure_us / 1e6
         out = []
         with self._cv:
             while len(out) < n:
@@ -136,8 +154,11 @@ class RealRig(BaseRig):
         return np.mean(np.stack(out).astype(np.float32), axis=0)
 
     def set_exposure(self, us):
+        old = self.exposure_us
         self.exposure_us = float(us)
         self.cam.set_exposure(self.exposure_us)
+        if old != self.exposure_us:
+            self._changed(old)
 
     def set_backlight(self, on):
         if self.backlight is None:
@@ -180,6 +201,11 @@ class SimulatedRig(BaseRig):
         self.H_sensor[2] -= np.array([0, 0, 1e-6 * self.arena_c[0] - 2e-6 * self.arena_c[1]])
         self.k = 6e-7
         self.gamma = np.array([2.2, 2.0, 2.4])
+        # Projector response: "rig" = the shape measured on the real projector (2026-11-28:
+        # flattens near full drive, NOT a power law), "power" = proj ** gamma.
+        self.response_model = "rig"
+        self.nonsep = 0.0  # > 0: the spatial fall-off changes with drive level (not one table)
+        self.stray = 0.0  # stray light: this fraction of the mean projected light, added everywhere
         self.chan_sens = np.array([0.55, 1.0, 0.35])
         self.exposure_us = 40000.0
         self.glare_angle = glare_angle
@@ -274,7 +300,7 @@ class SimulatedRig(BaseRig):
     def _render(self, noise=True):
         img = self._render_clean()
         if noise:
-            img = img + self.rng.normal(0, 2.0, img.shape)
+            img = np.round(img + self.rng.normal(0, 2.0, img.shape))  # 8-bit camera: integer grey levels
         return np.clip(img, 0, 255).astype(np.float32)
 
     def _render_key(self):
@@ -315,12 +341,14 @@ class SimulatedRig(BaseRig):
             proj = self.current.astype(np.float32) / 255.0
             if self.proj_defocus > 0:
                 proj = cv2.GaussianBlur(proj, (0, 0), self.proj_defocus)
-            lin = proj**self.gamma
+            lin = self.response(proj)
             knee = getattr(self, "top_knee", None)
             if knee is not None:  # response flattens above the knee (slope x knee_slope): one-shot correction under-acts
                 kv = knee**self.gamma
                 lin = np.where(proj > knee, kv + (proj - knee) * self.gamma * knee ** (self.gamma - 1) * getattr(self, "knee_slope", 0.25), lin)
-            lin = lin * self.falloff
+            lin = lin * (self.falloff ** (1.0 + self.nonsep * (1.0 - proj)) if self.nonsep else self.falloff)
+            if self.stray:  # flare / scatter: a fraction of the mean projected light everywhere
+                lin = lin + self.stray * lin.mean(axis=(0, 1), keepdims=True)
             mono = (lin * self.chan_sens).sum(-1)
             m = self.map[oy : oy + h, ox : ox + w]
             cam = cv2.remap(mono, m[..., 0], m[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT) * self.texture[oy : oy + h, ox : ox + w] * self.marker[oy : oy + h, ox : ox + w]
@@ -329,6 +357,33 @@ class SimulatedRig(BaseRig):
         if self.cam_defocus > 0:
             img = cv2.GaussianBlur(img, (0, 0), self.cam_defocus)
         return img
+
+    # measured on the real projector, 2026-11-28 (arena median, per channel, at these levels)
+    RIG_LEVELS = (0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0)
+    RIG_LIGHT = ((1.58, 8.78, 20.36, 24.22, 27.32, 30.69, 32.81, 34.84, 35.94),
+                 (4.67, 26.30, 65.41, 75.67, 85.51, 93.70, 100.52, 106.02, 108.67),
+                 (1.48, 7.28, 17.59, 21.27, 24.82, 27.66, 29.32, 31.13, 31.83))
+
+    def true_response(self, d: np.ndarray, c: int) -> np.ndarray:
+        """Ground truth: relative light (1 at full drive) of channel ``c`` at drive ``d``."""
+        if self.response_model == "power":
+            return np.asarray(d, np.float64) ** self.gamma[c]
+        lv = np.log(np.asarray(self.RIG_LEVELS))
+        y = np.log(np.asarray(self.RIG_LIGHT[c]) / self.RIG_LIGHT[c][-1])
+        k0 = (y[1] - y[0]) / (lv[1] - lv[0])
+        ld = np.log(np.maximum(np.asarray(d, np.float64), 1e-9))
+        return np.where(ld < lv[0], np.exp(y[0] + k0 * (ld - lv[0])), np.exp(np.interp(ld, lv, y)))
+
+    def response(self, proj: np.ndarray) -> np.ndarray:
+        if self.response_model == "power":
+            return proj**self.gamma
+        lut_key = (self.response_model, np.asarray(self.gamma).tobytes())
+        if getattr(self, "_resp_lut_key", None) != lut_key:  # per 8-bit code (projector input is uint8)
+            codes = np.arange(256) / 255.0
+            self._resp_lut = np.stack([self.true_response(codes, c) for c in range(3)], -1).astype(np.float32)
+            self._resp_lut_key = lut_key
+        idx = np.clip(np.round(proj * 255), 0, 255).astype(np.int32)
+        return np.stack([self._resp_lut[idx[..., c], c] for c in range(3)], -1)
 
     def latest(self):
         key = (getattr(self, "_version", 0), self.exposure_us, self.glare_angle, self.cam_defocus, self.proj_defocus)

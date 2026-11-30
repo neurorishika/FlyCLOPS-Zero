@@ -37,12 +37,13 @@ def main() -> int:
     os.chdir(ROOT)
 
     import numpy as np
-    from PySide2 import QtCore, QtWidgets
+    from PySide2 import QtCore
 
     from flyclopszero.calibration.gui import CALIBRATION_PAGES, EDGE_PAGES, UNIFORMITY_PAGES, VERIFY_PAGES, CalibrationWindow, EdgesPage, ProjectorArenaPage
     from flyclopszero.calibration.model import load_calibration
     from flyclopszero.calibration.procedure import CalibrationEngine
     from flyclopszero.calibration.rig import RealRig, SimulatedRig
+    from flyclopszero.utils import theme
     from flyclopszero.utils.config_loader import load_rig_config
 
     cfg = load_rig_config()
@@ -50,7 +51,7 @@ def main() -> int:
     dcfg = cfg.get("display", {})
     proj_size = (int(dcfg.get("projector_width", 1280)), int(dcfg.get("projector_height", 800)))
     sim = args.simulate or bool(args.autotest)
-    app = QtWidgets.QApplication(sys.argv)
+    app = theme.app(sys.argv)  # same dark theme as the run console
     screen = None
     if not sim:
         want = dcfg.get("sync_display", "DP-1")
@@ -217,6 +218,7 @@ def main() -> int:
             pg = page(G.UniformityPage)
             win.goto(idx(G.UniformityPage))
             pg.frames.setValue(3)
+            pg.levels = (0.1, 0.25, 0.5, 0.75, 0.85, 0.9, 0.95, 1.0)  # fewer than a real sweep (time)
             pg.measure()
             wait_worker(lambda: (pg.verify(), wait_worker(lambda: (shot("09_uniformity"), nxt()))))
 

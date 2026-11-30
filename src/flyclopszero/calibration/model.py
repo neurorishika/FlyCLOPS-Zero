@@ -36,14 +36,28 @@ class Calibration:
     sha1: str = ""
     method: str = ""
     camera_offset: Optional[Tuple[int, int]] = None  # sensor ROI offset the calibration was made with
-    flatfield: Optional[np.ndarray] = None  # (proj_h, proj_w, 3) linear-light gain in [0, 1] (uniformity correction)
-    flatfield_gamma: Optional[np.ndarray] = None  # (3,) projector response exponent per channel
+    # Uniformity (flat-field) correction, see calibration/uniformity.py. Current model ("lut",
+    # correct at every drive level): linear-light gain + measured response table per channel.
+    flatfield_gain: Optional[np.ndarray] = None  # (proj_h, proj_w, 3) linear-light gain in (0, 1]
+    flatfield_response: Optional[np.ndarray] = None  # (3, N) response R(i/(N-1)), R(0)=0, R(1)=1
+    # Old model ("powerlaw", files before 2026-11-30; exact at full drive only):
+    flatfield: Optional[np.ndarray] = None  # (proj_h, proj_w, 3) per-pixel full-drive level ** gamma
+    flatfield_gamma: Optional[np.ndarray] = None  # (3,) power-law exponent per channel
     # The arena circle above is the MACHINED rim (defines arena_radius_mm, centre, tracking area).
     # The sprayed coating (the only surface the projection is calibrated on, and the edge the IR
     # backlight shows) is slightly smaller: stimuli are clipped to it and the in-run arena check
     # compares the IR edge with it. None = same as the arena circle (older calibrations).
     coating_center_px: Optional[np.ndarray] = None
     coating_radius_px: Optional[float] = None
+
+    @property
+    def flatfield_mode(self) -> Optional[str]:
+        """"lut" (all drive levels), "powerlaw" (old files: full drive only) or None."""
+        if self.flatfield_gain is not None and self.flatfield_response is not None:
+            return "lut"
+        if self.flatfield is not None and self.flatfield_gamma is not None:
+            return "powerlaw"
+        return None
 
     @property
     def mask_center_px(self) -> np.ndarray:
@@ -112,7 +126,8 @@ class Calibration:
             "valid_projector_fraction": float((self.proj_to_cam[..., 0] >= 0).mean()),
             "coating_center_px": None if self.coating_center_px is None else np.asarray(self.coating_center_px).tolist(),
             "coating_radius_px": self.coating_radius_px,
-            "flatfield": self.flatfield is not None,
+            "flatfield": self.flatfield_mode is not None,
+            "flatfield_mode": self.flatfield_mode,
             "flatfield_gamma": None if self.flatfield_gamma is None else list(map(float, self.flatfield_gamma)),
         }
 
@@ -179,6 +194,8 @@ def load_calibration(path: str, method: Optional[str] = None, camera_size=(2048,
                 ),
                 flatfield=f["flatfield"][()].astype(np.float32) if "flatfield" in f else None,
                 flatfield_gamma=np.asarray(f.attrs["flatfield_gamma"], dtype=np.float64) if "flatfield_gamma" in f.attrs else None,
+                flatfield_gain=f["flatfield_gain"][()].astype(np.float32) if "flatfield_gain" in f else None,
+                flatfield_response=f["flatfield_response"][()].astype(np.float32) if "flatfield_response" in f else None,
                 coating_center_px=np.asarray(f.attrs["coating_center_px"], dtype=np.float64) if "coating_center_px" in f.attrs else None,
                 coating_radius_px=float(f.attrs["coating_radius_px"]) if "coating_radius_px" in f.attrs else None,
             )
@@ -218,6 +235,9 @@ def save_calibration(path: str, cal: Calibration, extra_attrs: Optional[dict] = 
         if cal.coating_radius_px is not None:
             f.attrs["coating_center_px"] = np.asarray(cal.coating_center_px, dtype=np.float64)
             f.attrs["coating_radius_px"] = float(cal.coating_radius_px)
+        if cal.flatfield_gain is not None:
+            f.create_dataset("flatfield_gain", data=cal.flatfield_gain.astype(np.float32), compression="gzip", compression_opts=4)
+            f.create_dataset("flatfield_response", data=np.asarray(cal.flatfield_response, np.float32))
         if cal.flatfield is not None:
             f.create_dataset("flatfield", data=cal.flatfield.astype(np.float32), compression="gzip", compression_opts=4)
             f.attrs["flatfield_gamma"] = np.asarray(cal.flatfield_gamma, dtype=np.float64)

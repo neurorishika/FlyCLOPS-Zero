@@ -67,7 +67,7 @@ def schema() -> Dict[str, Any]:
         "tracker": _tracker_keys(),
         "display": _leaves(
             "position", "fullscreen", "sync_display", "refresh_hz", "late_latch_ms", "canvas_scale", "msaa", "mask_arena",
-            "mask_margin_mm", "gain", "flatfield", "thumb_size", "preview", "preview_position", "headless",
+            "mask_margin_mm", "gain", "flatfield", "dither", "thumb_size", "preview", "preview_position", "headless",
             "projector_width", "projector_height", "finish_after_flip", "stale_scene_ms", "stale_scene_policy",
         ),
         "recording": {"camera": dict(_RECORDER), "stimulus": dict(_RECORDER)},

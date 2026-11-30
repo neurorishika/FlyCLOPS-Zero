@@ -4,7 +4,10 @@ Pass 1: scene triangles (arena mm) -> multisampled camera-space canvas (what the
         camera *should* see). Resolved to a texture.
 Pass 2: full-screen pass on the projector: each projector pixel looks up its camera
         coordinate in the calibration map texture (``proj_to_cam``) and samples the
-        canvas. Optional arena mask and per-channel gain.
+        canvas. Optional arena mask, per-channel gain and the flat-field (uniformity)
+        correction: output drive = R^-1( g(q) * R(in) ) with the measured response
+        table R and linear-light gain g, then an ordered dither to 8 bits (CPU reference:
+        ``calibration.uniformity.FlatField``; ``test_flatfield_shader_matches_cpu``).
 Pass 3 (optional): canvas -> small RGB thumbnail for stimulus.mp4 (camera space, so
         it overlays directly on camera.mp4 like legacy).
 
@@ -64,10 +67,38 @@ uniform int use_mask;
 uniform vec2 mask_center_px;
 uniform float mask_radius_px;
 uniform vec3 outside_color;
-uniform int use_flat;
-uniform sampler2D flatfield_tex;         // RGB32F linear-light gain (uniformity correction), row 0 = top
+uniform int use_flat;                    // 0 off, 1 power law (old calibrations), 2 response table
+uniform sampler2D flatfield_tex;         // RGB32F gain, row 0 = top (2: linear light; 1: level^gamma)
 uniform vec3 flat_gamma;
+uniform sampler2D resp_tex;              // R32F (resp_n x 3): response table, one row per channel
+uniform int resp_n;
+uniform int use_dither;
 out vec4 f_color;
+
+float resp(int ch, float x) {            // piecewise-linear R(x)
+    float f = clamp(x, 0.0, 1.0) * float(resp_n - 1);
+    int i = min(int(floor(f)), resp_n - 2);
+    float a = texelFetch(resp_tex, ivec2(i, ch), 0).r;
+    float b = texelFetch(resp_tex, ivec2(i + 1, ch), 0).r;
+    return mix(a, b, f - float(i));
+}
+
+float resp_inv(int ch, float y) {        // exact inverse of resp() (table strictly increasing)
+    y = clamp(y, 0.0, 1.0);
+    int lo = 0;
+    int hi = resp_n - 1;
+    if (y >= texelFetch(resp_tex, ivec2(hi, ch), 0).r) return 1.0;
+    for (int k = 0; k < 16 && hi - lo > 1; k++) {
+        int mid = (lo + hi) / 2;
+        if (texelFetch(resp_tex, ivec2(mid, ch), 0).r <= y) lo = mid; else hi = mid;
+    }
+    float a = texelFetch(resp_tex, ivec2(lo, ch), 0).r;
+    float b = texelFetch(resp_tex, ivec2(hi, ch), 0).r;
+    return (float(lo) + (y - a) / max(b - a, 1e-12)) / float(resp_n - 1);
+}
+
+const float BAYER4[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+
 void main() {
     ivec2 q = ivec2(int(gl_FragCoord.x), proj_h - 1 - int(gl_FragCoord.y));
     vec2 cam = texelFetch(p2c, q, 0).xy;
@@ -82,6 +113,13 @@ void main() {
     if (use_flat == 1) {
         vec3 g = texelFetch(flatfield_tex, q, 0).rgb;
         c = pow(pow(c, flat_gamma) * g, 1.0 / flat_gamma);
+    } else if (use_flat == 2) {
+        vec3 g = texelFetch(flatfield_tex, q, 0).rgb;
+        c = vec3(resp_inv(0, g.r * resp(0, c.r)), resp_inv(1, g.g * resp(1, c.g)), resp_inv(2, g.b * resp(2, c.b)));
+        if (use_dither == 1) {           // 8-bit output: dither the fraction instead of rounding it away
+            float t = (BAYER4[(q.y & 3) * 4 + (q.x & 3)] + 0.5) / 16.0;
+            c = floor(c * 255.0 + t) / 255.0;
+        }
     }
     f_color = vec4(c, 1.0);
 }
@@ -120,6 +158,7 @@ class GLRenderer:
         gain=(1.0, 1.0, 1.0),
         outside_color=(0.0, 0.0, 0.0),
         flatfield: bool = True,
+        dither: bool = True,
     ):
         self.ctx = ctx
         self.cal = cal
@@ -164,16 +203,25 @@ class GLRenderer:
         self.set_gain(gain)
         self.warp_prog["outside_color"].value = tuple(outside_color)
         self.warp_prog["flatfield_tex"].value = 2
-        self.flat_tex = None
-        use_flat = bool(flatfield and cal.flatfield is not None)
-        if use_flat:
+        self.warp_prog["resp_tex"].value = 3
+        self.flat_tex = self.resp_tex = None
+        self.flat_mode = cal.flatfield_mode if flatfield else None  # "lut" | "powerlaw" | None
+        self.warp_prog["flat_gamma"].value = (2.2, 2.2, 2.2)
+        self.warp_prog["resp_n"].value = 2
+        if self.flat_mode == "lut":
+            ff = np.ascontiguousarray(cal.flatfield_gain.astype(np.float32))
+            lut = np.ascontiguousarray(np.asarray(cal.flatfield_response, np.float32))
+            self.resp_tex = ctx.texture((lut.shape[1], 3), 1, data=lut.tobytes(), dtype="f4")
+            self.resp_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
+            self.warp_prog["resp_n"].value = int(lut.shape[1])
+        elif self.flat_mode == "powerlaw":
             ff = np.ascontiguousarray(cal.flatfield.astype(np.float32))
+            self.warp_prog["flat_gamma"].value = tuple(float(g) for g in cal.flatfield_gamma)
+        if self.flat_mode is not None:
             self.flat_tex = ctx.texture((pw, ph), 3, data=ff.tobytes(), dtype="f4")
             self.flat_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
-            self.warp_prog["flat_gamma"].value = tuple(float(g) for g in cal.flatfield_gamma)
-        else:
-            self.warp_prog["flat_gamma"].value = (2.2, 2.2, 2.2)
-        self.warp_prog["use_flat"].value = int(use_flat)
+        self.warp_prog["use_flat"].value = {"powerlaw": 1, "lut": 2}.get(self.flat_mode, 0)
+        self.warp_prog["use_dither"].value = int(bool(dither))
         self.warp_vao = ctx.vertex_array(self.warp_prog, [(self.quad_vbo, "2f", "in_pos")])
 
         self.thumb_size = thumb_size
@@ -227,6 +275,8 @@ class GLRenderer:
         self.p2c_tex.use(1)
         if self.flat_tex is not None:
             self.flat_tex.use(2)
+        if self.resp_tex is not None:
+            self.resp_tex.use(3)
         self.warp_vao.render(moderngl.TRIANGLES)
 
     def read_thumbnail(self) -> Optional[np.ndarray]:

@@ -19,7 +19,8 @@ for _v in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
 
 SLOW = {
     "test_calibration.py::test_gui_autotest",  # 66 s: drives every wizard page offscreen
-    "test_calibration.py::test_uniformity_correction_with_flattening_projector_response",  # 41 s
+    "test_calibration.py::test_uniformity_correct_at_every_drive_level",  # 52 s: sweep + verify at 5 levels + gradients
+    "test_calibration.py::test_old_powerlaw_flatfield_is_caught_and_converted",  # 49 s
     "test_calibration.py::test_engine_simulated_end_to_end",  # 27 s
     "test_simulator.py::test_bake_round_trip",  # 26 s: re-fits the fly model
     "test_calibration.py::test_dense_registration_and_verification_suite",  # 25 s

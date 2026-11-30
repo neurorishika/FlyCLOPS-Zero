@@ -419,11 +419,17 @@ class CalibrationEngine:
         ok = v["rms_mm"] <= tol_rms_mm and v["max_mm"] <= tol_max_mm
         return {"pass": ok, **v, "message": f"projection error RMS {v['rms_mm']:.3f} mm, max {v['max_mm']:.3f} mm"}
 
-    def check_uniformity(self, cal, n_frames: int = 10, tol_cv: float = 0.03) -> dict:
-        if cal.flatfield is None:
+    def check_uniformity(self, cal, n_frames: int = 10, tol_cv: Optional[float] = None) -> dict:
+        """Project corrected fields at several drive levels and gradients exactly as the
+        renderer shows them with this calibration, and measure what is left (pass criteria:
+        ``uniformity.assess``). An old power-law flat-field is checked the same way (and
+        fails where it does not compensate)."""
+        flat = U.FlatField.from_calibration(cal)
+        if flat is None:
             return {"pass": None, "message": "calibration has no flat-field correction"}
-        res = U.UniformityResult(gamma=np.asarray(cal.flatfield_gamma), profile=None, correction=cal.flatfield, target=None,
-                                 mask=U.arena_mask_projector(cal.proj_to_cam, *self._uniformity_circle(cal.mask_center_px, cal.mask_radius_px)))
+        uc, ur = self._uniformity_circle(cal.mask_center_px, cal.mask_radius_px)
+        res = U.UniformityResult(gamma=np.asarray(cal.flatfield_gamma if cal.flatfield_gamma is not None else [2.2] * 3), profile=None,
+                                 correction=flat.gain, target=None, mask=U.arena_mask_projector(cal.proj_to_cam, uc, ur))
         try:  # the glare region excluded when the flat-field was built is excluded here too
             with h5py.File(cal.source, "r") as f:
                 if "uniformity_glare_mask" in f:
@@ -432,11 +438,12 @@ class CalibrationEngine:
             pass
         base = self.projector_mode()
         try:
-            U.verify(self.rig, res, cal.proj_to_cam, *self._uniformity_circle(cal.mask_center_px, cal.mask_radius_px), cal.mm_per_px, n_frames, hdr=self._hdr(base))
+            U.verify(self.rig, res, cal.proj_to_cam, uc, ur, cal.mm_per_px, n_frames, hdr=self._hdr(base), flat=flat)
         finally:
             self.rig.set_exposure(base)
-        worst = max(m["cv"] for m in res.metrics_after.values())
-        return {"pass": worst <= tol_cv, "per_channel": res.metrics_after, "message": "corrected CV " + ", ".join(f"{c} {100 * m['cv']:.1f}%" for c, m in res.metrics_after.items())}
+        v = res.verdict
+        return {"pass": v["pass"], "mode": flat.mode, "per_level": res.metrics_levels, "gradient": res.metrics_gradient,
+                "per_channel": res.metrics_after, "message": (f"[{flat.mode}] " if flat.mode != "lut" else "") + v["message"]}
 
     # ------------------------------------------------------------------ arena circles
     def set_projector_circle(self, center, radius):
@@ -1672,7 +1679,7 @@ class CalibrationEngine:
             self.report["glare_two_angle_pct"] = round(float(frac), 2)
             self.log(f"glare map (two polariser angles): {frac:.2f}% of the arena changes with the angle -> excluded from the flat-field")
 
-    def measure_uniformity(self, levels=(0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0), n_frames=20, smooth_mm=3.0, target_percentile=2.0, progress=None):
+    def measure_uniformity(self, levels=U.SWEEP_LEVELS, n_frames=10, smooth_mm=3.0, target_percentile=2.0, progress=None):
         p2c = self.maps[self.method]
         base = self.projector_mode()
         try:
@@ -1682,60 +1689,77 @@ class CalibrationEngine:
                                         glare_mask=getattr(self, "glare_mask", None))
         finally:
             self.rig.set_exposure(base)
-        for c, m in self.uniformity.metrics_before.items():
-            self.log(f"uniformity {c}: CV {100 * m['cv']:.1f}%  min/max {m['min_over_max']:.2f}  gamma {self.uniformity.gamma[U.CHANNELS.index(c)]:.2f}")
-        self.log(f"uniformity correction: {getattr(self.uniformity, 'method', 'power-law model')}")
-        return self.uniformity
+        u = self.uniformity
+        for c, m in u.metrics_before.items():
+            sep = u.separability[c]
+            self.log(f"uniformity {c}: CV {100 * m['cv']:.1f}%  min/max {m['min_over_max']:.2f}; response measured down to "
+                     f"{100 * min(u.levels_ok[c]):g}% drive ({len(u.levels_ok[c])} levels); separable: "
+                     f"{'yes' if sep['pass'] else 'NO'} (pattern differs by {100 * sep['std']:.2f}% at {100 * sep['worst_level']:g}%)")
+        if not all(v["pass"] for v in u.separability.values()):
+            self.log("WARNING: the brightness pattern changes with the drive level: one response table cannot flatten every level; "
+                     "check the verification at each level (projector picture modes such as dynamic contrast / BrilliantColor off?)")
+        self.report["uniformity_separability"] = u.separability
+        self.report["uniformity_levels_ok"] = u.levels_ok
+        return u
 
-    def verify_uniformity(self, n_frames=20, progress=None):
+    def verify_uniformity(self, n_frames=10, progress=None):
         base = self.projector_mode()
         try:
             uc, ur = self._uniformity_circle()
             U.verify(self.rig, self.uniformity, self.maps[self.method], uc, ur, self.arena_mm / self.cr, n_frames, progress=progress, hdr=self._hdr(base))
         finally:
             self.rig.set_exposure(base)
-        for c, m in self.uniformity.metrics_after.items():
-            self.log(f"corrected {c}: CV {100 * m['cv']:.1f}%  min/max {m['min_over_max']:.2f}")
-        return self.uniformity
+        u = self.uniformity
+        for c, per in u.metrics_levels.items():
+            g = u.metrics_gradient.get(c)
+            self.log(f"corrected {c}: CV " + ", ".join(f"{100 * lv:g}% {100 * st['cv']:.2f}%" for lv, st in sorted(per.items(), reverse=True))
+                     + (f"; gradient {100 * g['cv']:.2f}%" if g else ""))
+        for c, per in u.metrics_levels.items():  # diagnostics: response table vs measured light, gradient by drive
+            rel = ", ".join(f"{100 * lv:g}% {st['rel']:.4f}/{st['rel_expected']:.4f}" for lv, st in sorted(per.items(), reverse=True)
+                            if st.get("rel") is not None and st.get("rel_expected") is not None and lv < 1.0)
+            g = u.metrics_gradient.get(c, {})
+            self.log(f"  {c}: light rel. to 100% measured/table: {rel}; gradient CV by drive band: {g.get('cv_by_drive', {})}; "
+                     f"stray light {100 * g.get('stray', float('nan')):.2f}% of full drive")
+        self.log(f"uniformity verification: {u.verdict['message'].split(' | ')[0]}")
+        self.report["uniformity_verification"] = u.verdict
+        return u
 
-    def refine_uniformity(self, iterations: int = 3, n_frames: int = 20, target_cv: float = 0.004, progress=None) -> list:
-        """Closed-loop flat-field (Newton): project the corrected fields, measure what is left and
-        move each pixel's drive level by (wanted - measured) / (its own measured response slope).
-        Converges whatever the projector's response shape (unlike a global step size, which
-        overshoots when the response is curved). Attenuation only; glare region filled."""
+    def refine_uniformity(self, iterations: int = 3, n_frames: int = 10, progress=None) -> list:
+        """Closed loop: project the corrected fields (every verified level), divide the gain by
+        what is left (linear light, pooled over levels >= 25 %), re-verify. Stops when the
+        verification passes. Attenuation only; glare region filled."""
         res = self.uniformity
         if res is None:
             raise RuntimeError("measure uniformity first")
-        if getattr(res, "top_stack", None) is None:
-            raise RuntimeError("this measurement has no per-pixel response near full brightness: Measure again")
-        if not res.metrics_after or getattr(res, "after_abs", None) is None:
+        if not getattr(res, "metrics_levels", None):
             self.verify_uniformity(n_frames=n_frames, progress=progress)
-        mask = res.mask
-        glare = getattr(res, "glare", None)
-        uc, ur = self._uniformity_circle()
-        pxmm = np.sqrt(mask.sum() / np.pi) / (0.95 * ur * self.arena_mm / self.cr)
-        sigma = max(1.0, 3.0 * pxmm)
-        m_ok = mask & ~(glare if glare is not None else np.zeros_like(mask))
-        cv = np.array([res.metrics_after[c]["cv"] for c in U.CHANNELS])
-        history = [{"iteration": 0, "cv": [round(float(x), 5) for x in cv]}]
+
+        def worst():
+            return max(st["cv"] for per in res.metrics_levels.values() for lv, st in per.items() if lv >= 0.25)
+
+        import copy
+
+        keep = ("correction", "metrics_levels", "metrics_gradient", "metrics_after", "after_levels", "after_abs", "profile_after", "verdict")
+
+        def snapshot():
+            return {k: copy.deepcopy(getattr(res, k, None)) for k in keep}
+
+        history = [{"iteration": 0, "worst_cv": round(worst(), 5), "pass": bool(res.verdict["pass"])}]
+        best, best_cv = snapshot(), worst()
         for it in range(1, iterations + 1):
-            if np.all(cv <= target_cv):
+            if res.verdict["pass"]:
                 break
-            corr = res.correction.copy()
-            for c in range(3):
-                A = U._soft_fill(res.after_abs[..., c], mask, glare, pxmm)
-                want = float(np.median(A[m_ok]))  # flat at the current median level
-                v = np.clip(corr[..., c], 1e-6, 1) ** (1.0 / res.gamma[c])
-                slope = U.response_slope(res.top_levels, res.top_stack[c], v, res.gamma[c])
-                v_new = np.clip(v + 0.8 * (want - A) / slope, 0.0, 1.0)  # 0.8: damped Newton step
-                vv = np.where(mask, v_new, 1.0)
-                vv = vv / np.max(vv[mask])  # as bright as possible (attenuate only)
-                corr[..., c] = vv ** res.gamma[c]
-            res.correction = U.extend_outside(corr, mask, sigma)
+            res.correction = U.refine_gain(res)
             self.verify_uniformity(n_frames=n_frames, progress=progress)
-            cv = np.array([res.metrics_after[c]["cv"] for c in U.CHANNELS])
-            history.append({"iteration": it, "cv": [round(float(x), 5) for x in cv]})
-            self.log(f"refine uniformity {it}: CV " + ", ".join(f"{ch} {100 * x:.2f}%" for ch, x in zip(U.CHANNELS, cv)))
+            cv = worst()
+            history.append({"iteration": it, "worst_cv": round(cv, 5), "pass": bool(res.verdict["pass"])})
+            self.log(f"refine uniformity {it}: worst CV (>= 25%) {100 * cv:.2f}%")
+            if cv < best_cv:
+                best, best_cv = snapshot(), cv
+        if worst() > best_cv:  # never end worse than an earlier round (e.g. a level-dependent pattern)
+            for k, v in best.items():
+                setattr(res, k, v)
+            self.log(f"refine uniformity: kept the best round (worst CV {100 * best_cv:.2f}%)")
         self.report["uniformity_refine"] = history
         return history
 
@@ -1750,7 +1774,7 @@ class CalibrationEngine:
         """Exposure sweep settings for photometric captures: each field gets the longest
         whole-frame exposure that keeps the arena's p99.9 below ``sat_level``."""
         uc, ur = self._uniformity_circle()
-        return {"frame_us": self.frame_us, "base_us": float(base_us), "n_max": 8, "sat_level": 225.0,
+        return {"frame_us": self.frame_us, "base_us": float(base_us), "n_max": 32, "sat_level": 225.0,
                 "cam_center": uc, "cam_radius": ur, "log": self.log}
 
     # ------------------------------------------------------------------ save
@@ -1774,8 +1798,8 @@ class CalibrationEngine:
             arena_radius_mm=self.arena_mm,
             proj_to_cam=self.maps[self.method],
             method=self.method,
-            flatfield=uni.correction if uni is not None else None,
-            flatfield_gamma=uni.gamma if uni is not None else None,
+            flatfield_gain=uni.correction if uni is not None else None,
+            flatfield_response=uni.lut if uni is not None else None,
             coating_center_px=None if self.coating is None else np.asarray(self.coating[0], float),
             coating_radius_px=None if self.coating is None else float(self.coating[1]),
         )
@@ -1806,6 +1830,12 @@ class CalibrationEngine:
             attrs["uniformity_before"] = str(self.uniformity.metrics_before)
             attrs["uniformity_after"] = str(self.uniformity.metrics_after)
             attrs["uniformity_response"] = str(self.uniformity.response)
+            attrs["uniformity_levels"] = np.asarray(self.uniformity.levels, np.float64)
+            attrs["uniformity_method"] = str(getattr(self.uniformity, "method", ""))
+            attrs["uniformity_verification"] = str(getattr(self.uniformity, "verdict", ""))
+            attrs["uniformity_per_level"] = str(getattr(self.uniformity, "metrics_levels", ""))
+            attrs["uniformity_gradient"] = str(getattr(self.uniformity, "metrics_gradient", ""))
+            attrs["uniformity_separability"] = str(getattr(self.uniformity, "separability", ""))
         attrs = {k: v for k, v in attrs.items() if v is not None}  # e.g. legacy H_pdc when the legacy maps were not built
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         save_calibration(out, cal, attrs)
@@ -1911,16 +1941,24 @@ class CalibrationEngine:
         out = out or os.path.join(root, "calibrations", f"{base}_ff_{stamp}.h5")
         shutil.copy(src, out)
         with h5py.File(out, "a") as f:
-            for k in ("flatfield", "uniformity_profile", "uniformity_glare_mask"):
+            for k in ("flatfield", "flatfield_gain", "flatfield_response", "uniformity_profile", "uniformity_glare_mask"):
                 if k in f:
                     del f[k]
-            f.create_dataset("flatfield", data=u.correction.astype(np.float32), compression="gzip", compression_opts=4)
+            if "flatfield_gamma" in f.attrs:  # old power-law model: replaced
+                del f.attrs["flatfield_gamma"]
+            f.create_dataset("flatfield_gain", data=u.correction.astype(np.float32), compression="gzip", compression_opts=4)
+            f.create_dataset("flatfield_response", data=np.asarray(u.lut, np.float32))
             f.create_dataset("uniformity_profile", data=u.profile.astype(np.float32), compression="gzip", compression_opts=4)
             if getattr(u, "glare", None) is not None:
                 f.create_dataset("uniformity_glare_mask", data=u.glare.astype(np.uint8), compression="gzip", compression_opts=4)
-            f.attrs["flatfield_gamma"] = np.asarray(u.gamma, dtype=np.float64)
             f.attrs["uniformity_before"] = str(u.metrics_before)
             f.attrs["uniformity_after"] = str(u.metrics_after)
+            f.attrs["uniformity_response"] = str(u.response)
+            f.attrs["uniformity_levels"] = np.asarray(u.levels, np.float64)
+            f.attrs["uniformity_verification"] = str(getattr(u, "verdict", ""))
+            f.attrs["uniformity_per_level"] = str(getattr(u, "metrics_levels", ""))
+            f.attrs["uniformity_gradient"] = str(getattr(u, "metrics_gradient", ""))
+            f.attrs["uniformity_separability"] = str(getattr(u, "separability", ""))
             f.attrs["uniformity_method"] = str(getattr(u, "method", ""))
             f.attrs["uniformity_refine"] = str(self.report.get("uniformity_refine", ""))
             f.attrs["flatfield_note"] = f"{stamp}: flat-field re-measured (uniformity-only update)"

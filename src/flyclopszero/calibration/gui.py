@@ -20,12 +20,9 @@ import cv2
 import numpy as np
 from PySide2 import QtCore, QtGui, QtWidgets
 
+from ..utils.theme import BAD, GOOD, WARN  # noqa: F401  (shared with the run console)
 from . import uniformity as U
 from .procedure import CalibrationEngine
-
-GOOD = "#2e7d32"
-BAD = "#c62828"
-WARN = "#ef6c00"
 
 
 def to_qimage(img: np.ndarray) -> QtGui.QImage:
@@ -1088,10 +1085,14 @@ class VerifyPage(Page):
 class UniformityPage(Page):
     title = "Illumination uniformity"
     instructions = (
-        "Projects full fields of each colour at several levels, averages many frames, and maps the brightness "
-        "across the arena (projector is off-axis). A per-pixel correction attenuates the brighter regions so "
-        "every channel is uniform; it is applied automatically by the renderer. <b>Measure</b>, then "
-        "<b>Verify correction</b> to see the improvement. Keep the camera exposure fixed (no saturation)."
+        "Filters: <b>switch the projector filter to none now</b> (as in experiments: the polariser would change the light "
+        "pattern being corrected); camera stays on the polariser; backlight off.<br>"
+        "<b>Measure</b> sweeps every colour from 4 % to 100 % drive (dim levels get long exposures), measures the "
+        "projector's response curve and the brightness pattern across the arena (the projector is off-axis), and "
+        "builds a correction that attenuates the brighter regions at <b>every</b> drive level. <b>Verify correction</b> "
+        "projects corrected fields at 100/75/50/25/10 % and gradients across the arena, exactly as the renderer will, "
+        "and measures what is left (pass: CV &le; 1 % from 25 %, &le; 2 % at 10 %, gradients &le; 1.5 % from 50 % drive; below that stray light dominates and is reported). "
+        "<b>Refine</b> repeats verify + correct until it passes."
     )
     live = False
 
@@ -1100,7 +1101,7 @@ class UniformityPage(Page):
         g = QtWidgets.QGridLayout()
         self.frames = QtWidgets.QSpinBox()
         self.frames.setRange(1, 500)
-        self.frames.setValue(30)
+        self.frames.setValue(10)  # each field is smoothed over 3 mm: thousands of pixels; 10 frames is plenty
         self.smooth = QtWidgets.QDoubleSpinBox()
         self.smooth.setRange(2.0, 20)  # finer would "correct" surface specks
         self.smooth.setValue(3.0)
@@ -1131,6 +1132,7 @@ class UniformityPage(Page):
         self.body.addWidget(self.progress)
         win.progress_signal.connect(self.progress.setValue)
         self.res = self.label("")
+        self.levels = U.SWEEP_LEVELS  # drive levels of the sweep (the autotest uses fewer)
         self.complete = True  # optional step
 
     def _prog(self, label, frac):
@@ -1138,7 +1140,7 @@ class UniformityPage(Page):
         self.win.status_signal.emit(str(label), float(frac))
 
     def measure(self):
-        self.win.run(lambda: self.E.measure_uniformity(n_frames=self.frames.value(), smooth_mm=self.smooth.value(), target_percentile=self.pct.value(), progress=self._prog), self.show_res)
+        self.win.run(lambda: self.E.measure_uniformity(levels=self.levels, n_frames=self.frames.value(), smooth_mm=self.smooth.value(), target_percentile=self.pct.value(), progress=self._prog), self.show_res)
 
     def verify(self):
         if self.E.uniformity is None:
@@ -1156,13 +1158,31 @@ class UniformityPage(Page):
     def show_res(self, res):
         self.progress.setValue(100)
         lines = []
-        for i, c in enumerate(U.CHANNELS):
+        per_level = getattr(res, "metrics_levels", None) or {}
+        for c in U.CHANNELS:
             b = res.metrics_before[c]
-            a = res.metrics_after.get(c)
-            s = f"<b>{c}</b> &gamma;={res.gamma[i]:.2f}: CV {100 * b['cv']:.1f}%, min/max {b['min_over_max']:.2f}"
-            if a:
-                s += f" &rarr; <span style='color:{GOOD}'>CV {100 * a['cv']:.1f}%, min/max {a['min_over_max']:.2f}</span>"
+            sep = (getattr(res, "separability", None) or {}).get(c)
+            ok = (getattr(res, "levels_ok", None) or {}).get(c)
+            s = f"<b>{c}</b>: uncorrected CV {100 * b['cv']:.1f}%, min/max {b['min_over_max']:.2f}"
+            if ok:
+                s += f"; response down to {100 * min(ok):g}%"
+            if sep is not None and not sep["pass"]:
+                s += f" <span style='color:{BAD}'>pattern changes with level ({100 * sep['std']:.1f}%)</span>"
+            if c in per_level:
+                cells = []
+                for lv, st in sorted(per_level[c].items(), reverse=True):
+                    tol = U.TOL_CV if lv >= 0.25 else U.TOL_CV_DIM
+                    cells.append(f"{100 * lv:g}% <span style='color:{GOOD if st['cv'] <= tol else BAD}'>{100 * st['cv']:.2f}%</span>")
+                g = res.metrics_gradient.get(c)
+                if g:
+                    cells.append(f"gradient <span style='color:{GOOD if g['cv'] <= U.TOL_GRADIENT_CV else BAD}'>{100 * g['cv']:.2f}%</span>")
+                    if g.get("stray") is not None:
+                        cells.append(f"stray light {100 * g['stray']:.1f}% of full (not correctable)")
+                s += "<br>&nbsp;&nbsp;corrected CV: " + ", ".join(cells)
             lines.append(s)
+        v = getattr(res, "verdict", None)
+        if v and v.get("pass") is not None:
+            lines.insert(0, f"<b style='color:{GOOD if v['pass'] else BAD}'>{'VERIFIED at all levels' if v['pass'] else 'NOT uniform at every level: Refine'}</b>")
         self.res.setText("<br>".join(lines))
         cvb = [res.metrics_before[c]["cv"] for c in U.CHANNELS]
         after = getattr(res, "profile_after", None) if res.metrics_after else None
@@ -1343,7 +1363,9 @@ class VProjectionPage(Page):
 
 class VUniformityPage(Page):
     title = "Verify: uniformity"
-    instructions = "Projects flat-field-corrected full fields per channel and measures the remaining non-uniformity (tolerance CV 3%)."
+    instructions = ("Projector filter as in experiments (none), camera on the polariser. Projects flat-field-corrected fields per channel "
+                    "at 100/75/50/25/10 % and gradients across the arena, as the renderer shows them, and measures what is left "
+                    "(pass: CV &le; 1 % from 25 %, &le; 2 % at 10 %, gradients &le; 1.5 % from 50 % drive; below that stray light dominates and is reported).")
     live = False
 
     def __init__(self, win):
@@ -1512,7 +1534,9 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(central)
         h = QtWidgets.QHBoxLayout(central)
         self.steps = QtWidgets.QListWidget()
-        self.steps.setMaximumWidth(220)
+        self.steps.setObjectName("steps")
+        self.steps.setFixedWidth(250)
+        self.steps.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         h.addWidget(self.steps)
         self.stack = QtWidgets.QStackedWidget()
         self.stack.setMinimumWidth(420)
@@ -1522,6 +1546,7 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         nav = QtWidgets.QHBoxLayout()
         self.back = QtWidgets.QPushButton("< Back")
         self.next = QtWidgets.QPushButton("Next >")
+        self.next.setObjectName("primary")
         self.back.clicked.connect(lambda: self.goto(self.stack.currentIndex() - 1))
         self.next.clicked.connect(lambda: self.goto(self.stack.currentIndex() + 1))
         nav.addWidget(self.back)
@@ -1537,6 +1562,7 @@ class CalibrationWindow(QtWidgets.QMainWindow):
         right.addWidget(self.view, 1)
         self.logbox = QtWidgets.QPlainTextEdit()
         self.logbox.setReadOnly(True)
+        self.logbox.setFont(QtGui.QFontDatabase.systemFont(QtGui.QFontDatabase.FixedFont))
         self.logbox.setMaximumHeight(140)
         right.addWidget(self.logbox)
         rw = QtWidgets.QWidget()

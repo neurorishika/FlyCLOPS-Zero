@@ -26,43 +26,7 @@ from PySide2 import QtCore, QtGui, QtWidgets
 from . import schema as S
 from .autofill import cohorts, suggest_pre
 from .store import DataRoot, Dataset, load_meta, save_meta
-
-GOOD, BAD, WARN, DIM, ACCENT = "#4caf50", "#ef5350", "#ffa726", "#9e9e9e", "#42a5f5"
-
-STYLE = f"""
-QWidget {{ font-size: 10pt; }}
-QGroupBox {{ border: 1px solid #3a3f44; border-radius: 6px; margin-top: 14px; padding: 6px 8px 8px 8px; }}
-QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0 4px; color: {DIM}; font-weight: bold; }}
-QPushButton {{ padding: 4px 10px; border-radius: 4px; }}
-QPushButton#seg {{ border: 1px solid #555; padding: 4px 14px; border-radius: 0px; background: #2b2f33; }}
-QPushButton#seg:checked {{ background: {ACCENT}; color: black; border-color: {ACCENT}; }}
-QPushButton#primary {{ background: {GOOD}; color: black; font-size: 12pt; font-weight: bold; padding: 8px 24px; }}
-QPushButton#primary:disabled {{ background: #3a3f44; color: #777; }}
-QPushButton#danger {{ background: {BAD}; color: black; font-size: 12pt; font-weight: bold; padding: 8px 24px; }}
-QPushButton#danger:disabled {{ background: #3a3f44; color: #777; }}
-QLabel#chip {{ color: {DIM}; }}
-QLabel#tag {{ font-family: monospace; font-size: 11pt; }}
-QLabel#problems {{ color: {BAD}; }}
-QLabel#big {{ font-size: 22pt; font-weight: bold; }}
-"""
-
-
-def app() -> QtWidgets.QApplication:
-    a = QtWidgets.QApplication.instance()
-    if a is None:
-        a = QtWidgets.QApplication([])
-        a.setStyle("Fusion")
-        pal = QtGui.QPalette()
-        for role, col in ((QtGui.QPalette.Window, "#202326"), (QtGui.QPalette.WindowText, "#e8e8e8"), (QtGui.QPalette.Base, "#2b2f33"),
-                          (QtGui.QPalette.AlternateBase, "#25282b"), (QtGui.QPalette.Text, "#e8e8e8"), (QtGui.QPalette.Button, "#2f3337"),
-                          (QtGui.QPalette.ButtonText, "#e8e8e8"), (QtGui.QPalette.Highlight, ACCENT), (QtGui.QPalette.HighlightedText, "#000000"),
-                          (QtGui.QPalette.ToolTipBase, "#2b2f33"), (QtGui.QPalette.ToolTipText, "#e8e8e8"), (QtGui.QPalette.PlaceholderText, "#7a7a7a")):
-            pal.setColor(role, QtGui.QColor(col))
-        pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.Text, QtGui.QColor("#777"))
-        pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor("#777"))
-        a.setPalette(pal)
-        a.setStyleSheet(STYLE)
-    return a
+from ..utils.theme import ACCENT, BAD, DIM, GOOD, STYLE, WARN, app  # noqa: F401  (re-exported)
 
 
 def fmt_s(s: Optional[float]) -> str:

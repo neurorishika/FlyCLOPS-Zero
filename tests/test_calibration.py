@@ -101,15 +101,14 @@ def test_engine_simulated_end_to_end(tmp_path):
     rad = E.radial_grid_check(with_arena=False)
     assert not rad["pass"] and rad["rms_mm"] < 0.4, rad["message"]  # legacy 18-marker map: ~0.2-0.4 mm, correctly rejected
     E.verify()  # re-verifying after a radial check must not trip over the radial entry
-    E.measure_uniformity(n_frames=2)
+    E.measure_uniformity(n_frames=2, levels=(0.1, 0.25, 0.5, 0.75, 0.85, 0.9, 0.95, 1.0))
     E.verify_uniformity(n_frames=2)
     u = E.uniformity
-    assert np.allclose(u.gamma, rig.gamma, atol=0.1)
     for c in ("red", "green", "blue"):
         assert u.metrics_after[c]["cv"] < 0.3 * u.metrics_before[c]["cv"]
     out = E.save(out=str(tmp_path / "e.h5"), root=str(tmp_path), simulated=True)
     cal = load_calibration(out)
-    assert cal.flatfield is not None and cal.flatfield.shape == (800, 1280, 3)
+    assert cal.flatfield_mode == "lut" and cal.flatfield_gain.shape == (800, 1280, 3) and cal.flatfield_response.shape == (3, 256)
     assert abs(cal.arena_radius_px - rig.machined_r) < 0.5 and abs(cal.mask_radius_px - rig.arena_r) < 1.5
     # edges-only update of an existing file keeps the maps and rewrites both circles
     out2 = E.save_edges(out, out=str(tmp_path / "e_edges.h5"), root=str(tmp_path))
@@ -127,7 +126,7 @@ def test_gui_autotest(tmp_path):
     import h5py
 
     with h5py.File(out, "r") as f:  # a complete calibration, not a partial file
-        for k in ("proj_to_cam", "dense_camera_dots", "dense_projector_dots", "machined_edge_points", "uniformity_profile", "flatfield"):
+        for k in ("proj_to_cam", "dense_camera_dots", "dense_projector_dots", "machined_edge_points", "uniformity_profile", "flatfield_gain", "flatfield_response"):
             assert k in f, k
         assert "coating_radius_px" in f.attrs and f.attrs["method"] == "dense"
     assert len(os.listdir(tmp_path / "shots")) >= 12
@@ -215,14 +214,11 @@ def test_dense_registration_and_verification_suite():
     assert "projector_rim_circle" in E.report and np.hypot(*(E.pc - before)) < 40
 
 
-def test_uniformity_correction_with_flattening_projector_response():
-    """Real DLP projectors respond less than a power law near full white; the one-shot
-    power-law correction then under-acts (real rig: CV 3.1 % -> 2.3 %). The per-pixel response
-    inversion must flatten the field anyway."""
+def _uniformity_engine(**rig_kw):
     from flyclopszero.calibration.procedure import CalibrationEngine
     from flyclopszero.calibration.rig import SimulatedRig
 
-    rig = SimulatedRig(glare_angle=0)
+    rig = SimulatedRig(glare_angle=0, **rig_kw)
     E = CalibrationEngine(rig, {}, log=lambda m: None)
     rig.set_backlight(True)
     E.full_sensor()
@@ -237,14 +233,90 @@ def test_uniformity_correction_with_flattening_projector_response():
     E.register()
     E.build_maps()
     E.verify()
-    rig.top_knee, rig.knee_slope = 0.8, 0.25
-    u = E.measure_uniformity(n_frames=2)
-    assert u.method == "per-pixel response inversion"
-    E.verify_uniformity(n_frames=2)
-    for c in ("red", "green", "blue"):
-        assert u.metrics_before[c]["cv"] > 0.04 and u.metrics_after[c]["cv"] < 0.005, (c, u.metrics_before[c], u.metrics_after[c])
-    E.refine_uniformity(iterations=1, n_frames=2)  # must not diverge
-    assert all(u.metrics_after[c]["cv"] < 0.005 for c in ("red", "green", "blue"))
+    return rig, E
+
+
+def test_uniformity_correct_at_every_drive_level():
+    """The main experiments (strip, surround, gradient, grating) use intermediate drive levels.
+    With the real projector's response shape (flattens near full drive: not a power law), the
+    correction must flatten every level and gradients across the arena - not just full drive
+    (the old power-law correction: CV 0.1 % at 100 %, 11-13 % at <= 75 %)."""
+    from flyclopszero.calibration import uniformity as U
+
+    rig, E = _uniformity_engine()
+    rig.stray = 0.05  # flare / scatter as on the real rig (~1.6 % of full drive on the dim end of a gradient)
+    u = E.measure_uniformity(n_frames=3)
+    # the measured response table matches the simulated projector's true response (the stray
+    # light, a constant share of a uniform field, does not change its shape)
+    d = np.linspace(0.1, 1.0, 50)
+    for c in range(3):
+        err = np.abs(U.lut_eval(u.lut[c], d) / rig.true_response(d, c) - 1)
+        assert err.max() < 0.05, (U.CHANNELS[c], err.max())
+        assert u.separability[U.CHANNELS[c]]["pass"], u.separability
+    E.verify_uniformity(n_frames=3)
+    v = u.verdict
+    assert v["pass"], v["message"]
+    for c in U.CHANNELS:
+        assert u.metrics_before[c]["cv"] > 0.04
+        for lv, st in u.metrics_levels[c].items():
+            assert st["cv"] < (0.01 if lv >= 0.25 else 0.02), (c, lv, st)
+        assert u.metrics_gradient[c]["cv"] < 0.015, (c, u.metrics_gradient[c])
+        assert 0.005 < u.metrics_gradient[c]["stray"] < 0.05, (c, u.metrics_gradient[c])  # reported, not "corrected"
+    E.refine_uniformity(iterations=1, n_frames=3)  # already passing: must not change anything for the worse
+    assert u.verdict["pass"], u.verdict["message"]
+
+
+def test_old_powerlaw_flatfield_is_caught_and_converted(tmp_path):
+    """--verify on an old (power-law) flat-field must FAIL at intermediate levels; the converter
+    gives a correction that is identical at full drive and passes at every level."""
+    import h5py
+
+    from flyclopszero.calibration import uniformity as U
+    from flyclopszero.calibration.model import load_calibration
+
+    rig, E = _uniformity_engine()
+    u = E.measure_uniformity(n_frames=2, levels=(0.1, 0.25, 0.5, 0.75, 0.85, 0.9, 0.95, 1.0))
+    out = E.save(out=str(tmp_path / "new.h5"), root=str(tmp_path), simulated=True)
+    cal = load_calibration(out)
+    # rebuild what the old wizard stored: per-pixel full-drive level v (the drive that brings
+    # each pixel to the target), as v ** gamma, plus the power-law gamma and the response
+    lv_old = (0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0)
+    gamma = np.array([2.3, 2.3, 2.3])
+    v = np.stack([U.lut_invert(u.lut[c], cal.flatfield_gain[..., c]) for c in range(3)], -1)
+    old = str(tmp_path / "old.h5")
+    with h5py.File(out, "r") as f0, h5py.File(old, "w") as f:
+        for k, val in f0.attrs.items():
+            f.attrs[k] = val
+        f["proj_to_cam"] = f0["proj_to_cam"][()]
+        f["uniformity_glare_mask"] = f0["uniformity_glare_mask"][()] if "uniformity_glare_mask" in f0 else np.zeros((800, 1280), np.uint8)
+        f["flatfield"] = (v ** gamma).astype(np.float32)
+        f.attrs["flatfield_gamma"] = gamma
+        resp = {c: [float(rig.true_response(np.array([x]), i)[0]) for x in lv_old] for i, c in enumerate(U.CHANNELS)}
+        f.attrs["uniformity_response"] = str(resp)
+        del f.attrs["uniformity_levels"]
+    cal_old = load_calibration(old)
+    assert cal_old.flatfield_mode == "powerlaw"
+    r_old = E.check_uniformity(cal_old, n_frames=2)
+    assert r_old["pass"] is False and r_old["per_level"]["red"][1.0]["cv"] < 0.01, r_old["message"]
+    assert max(st["cv"] for st in r_old["per_level"]["red"].values()) > 0.05, r_old["message"]
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import convert_flatfield
+
+    conv = str(tmp_path / "old_lut.h5")
+    convert_flatfield.convert(old, conv)
+    cal_new = load_calibration(conv)
+    assert cal_new.flatfield_mode == "lut"
+    r_new = E.check_uniformity(cal_new, n_frames=2)
+    assert r_new["pass"], r_new["message"]
+
+
+def test_uniformity_flags_a_level_dependent_pattern():
+    """If the brightness pattern changes with the drive level (e.g. a projector picture mode),
+    one response table cannot correct every level: the measurement must say so."""
+    rig, E = _uniformity_engine()
+    rig.nonsep = 0.6
+    u = E.measure_uniformity(n_frames=2, levels=(0.1, 0.25, 0.5, 0.75, 1.0))
+    assert not all(s["pass"] for s in u.separability.values()), u.separability
 
 
 def test_registration_waits_for_cool_projector():
@@ -266,3 +338,44 @@ def test_registration_waits_for_cool_projector():
     waited = E.wait_for_cool_projector()
     assert waited > 0.4 and time.monotonic() - t >= 0.4
     assert E.wait_for_cool_projector() == 0.0  # already cool
+
+
+def test_real_rig_capture_skips_frames_in_flight():
+    """Real rig, 2026-11-30: after a long exposure (0.5 s) the frame already being exposed when
+    the projector image / exposure changed arrived 'fresh' and mixed the old state into the
+    next capture (uniform levels still looked uniform; gradients failed at 25 %). Captures
+    must use only frames exposed entirely after the change."""
+    import threading
+    import time
+    import types
+
+    from flyclopszero.calibration.rig import RealRig
+
+    rig = RealRig.__new__(RealRig)
+    rig._cv = threading.Condition()
+    rig._frames, rig._t_change, rig._hold_us = [], 0.0, 0.0
+    rig.cam = types.SimpleNamespace(set_exposure=lambda us: None)
+    rig._display = lambda img: None
+    rig.exposure_us = 535000.0  # a 32-frame exposure in progress
+    t0 = time.monotonic()
+    rig.set_exposure(16720.0)
+    rig.show(np.zeros((8, 8, 3), np.uint8))
+    stop = threading.Event()
+
+    def camera():  # the old long exposure keeps arriving for ~0.55 s, then new frames every 17 ms
+        while not stop.is_set():
+            t = time.monotonic()
+            value = 1.0 if t - t0 < 0.55 else 2.0
+            with rig._cv:
+                rig._frames.append((t, np.full((4, 4), value, np.float32)))
+                rig._cv.notify_all()
+            time.sleep(0.017)
+
+    th = threading.Thread(target=camera, daemon=True)
+    th.start()
+    try:
+        f = rig.capture(settle=0.0, n=3)
+    finally:
+        stop.set()
+        th.join()
+    assert np.all(f == 2.0), f

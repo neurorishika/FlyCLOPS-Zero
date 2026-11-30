@@ -215,22 +215,35 @@ Tools:
     1. setup
     2. camera position & ROI: full-sensor live view, physical arena edge, offset in mm and arrows; "Set ROI on arena" picks a 2048² ROI. The sensor is 2472×2064, so only ±8 px of vertical freedom.
     3. camera focus: click a fly-sized object; zoomed inset and sharpness meter
-  - **Projector steps** (polarisers on camera and projector, backlight off):
+  - **Projector steps** (polarisers on camera and projector, backlight off; every projector measurement forces the backlight off):
     4. filters & glare
-    5. projector focus: grid sharpness through the camera
-    6. projector arena
-    7. camera arena: defaults to the physical edge from step 2
-    8. registration
-    9. maps & verification
-    10. uniformity
+    5. projector focus: grid sharpness through the camera (1 s median)
+    6. arena edges: the coating edge (IR, automatic) and the machined rim (Find marks on the unwrapped rim, then Fit)
+    7. registration (one button, `register()`):
+       - automatic projector arena (AprilTag + coating edge);
+       - 20×20 chessboard → H_refined (only used to predict dot positions);
+       - ~650 dense dots, with an edge-coverage gate (dots within 4 mm of the coating edge in every 30° sector).
+       - Legacy 18 markers: optional checkbox, comparison only.
+    8. map & verification:
+       - **dense** thin-plate-spline map (CV-chosen smoothing, sigma-clipped outliers) is the only map; legacy maps only via a checkbox;
+       - then the suite `verify_all`. **Held-out lattice** (pass/fail, RMS ≤ 0.1 mm and p95 ≤ 0.2 mm), **radial grid** and **multi-scale chessboards**, all drawn in camera space through the map like the renderer;
+       - the projector arena is re-derived from the coating edge.
+    9. uniformity (**projector filter none**, as in experiments; camera on the polariser): an optional two-angle glare map (A/B captures with the camera polariser rotated ~20–30°), then measure, verify at every level, refine.
   - **Finishing:**
-    11. save/activate: writes `rig.calibration` **and the camera ROI** into config.yaml
-    12. back to experiment mode
-- **`scripts/calibrate.py --verify [--calibration F]`**: verification mode. It checks the active calibration against the rig as it is now and writes `calibrations/verification/verify_<ts>.json`. The four checks:
+    10. save/activate: writes `rig.calibration` **and the camera ROI** into config.yaml
+    11. back to experiment mode
+  - Steps are numbered automatically (`CALIBRATION_PAGES`). There is no separate projector-arena step; `--manual-arena` adds the manual page as a fallback.
+- **`scripts/calibrate.py --verify [--calibration F]`**: verification mode. It checks the active calibration against the rig as it is now and writes `calibrations/verification/verify_<ts>.json`. The checks:
   1. ROI matches;
-  2. physical arena within 1 mm;
-  3. projection RMS ≤ 0.3 mm and max ≤ 0.6 mm;
-  4. corrected uniformity CV ≤ 3 %.
+  2. coating edge (IR) within 1 mm;
+  3. projection: centred AA chessboard (RMS ≤ 0.15 mm, max ≤ 0.3 mm), held-out lattice, radial grid, multi-scale chessboards;
+  4. corrected uniformity at 100/75/50/25/10 % drive and on gradients, as the renderer shows them (CV ≤ 1 % from 25 %, ≤ 2 % at 10 %; gradients: same drive → same light within bands of drive, ≤ 1.5 % from 50 % drive). An old power-law flat-field fails here at mid levels.
+- **Verification floors** (simulator, true map error 0.012 mm):
+  - held-out lattice 0.023 mm, tracking the true error from centre to edge;
+  - radial grid 0.036 mm;
+  - multi-scale chessboards 0.059 mm;
+  - centred AA chessboard 0.065 mm. The legacy integer-drawn board had a 0.15 mm floor, so it could not rank maps.
+- **Renderer convention** (fixed 2026-11-27): scene vertices go to the canvas at `(p + 0.5)·s` and the warp samples `(cam + 0.5)/W`. The old code shifted every stimulus by −0.5/s camera px (−1 px x and y at `canvas_scale` 0.5). `test_gl_renderer_matches_cpu_reference` guards it.
 - **Exposures (two, as in legacy):**
   - **experiment**: estimated on the camera-position page, with the IR backlight on, to bring the arena to `camera.ir_target_level`. It is capped at `camera.max_exposure_us` to keep ~108 fps, used for position, ROI, camera focus and the finish page, and written to `camera.exposure_us` on activate.
   - **calibration**: a bright projected white field (median ~180) snapped to a **whole number of projector frames** (16.72 ms at 59.81 Hz), so projector/camera beat flicker cancels. It is used for every projector measurement and never for experiments.
@@ -267,12 +280,16 @@ Tools:
 - The engine is UI-independent: `calibration/procedure.py` (`CalibrationEngine`), plus `calibration/rig.py` (`RealRig` with a background grab thread and fresh averaged captures; `SimulatedRig` with ground truth, glare, off-axis fall-off and gamma).
 - `scripts/run_calibration.py`: the older CLI with legacy prompts and clicks.
 
-**Illumination uniformity** (`calibration/uniformity.py`):
+**Illumination uniformity** (`calibration/uniformity.py`). The strip, surround, gradient and grating tasks (the main experiments) use intermediate drive levels, so the correction must be right at **every** level (operator, 2026-11-30). Intensity values in experiments are **drive levels** (legacy meaning), made spatially uniform.
 - The off-axis projector lights one side of the arena more.
-- **Measurement:** the wizard measures full fields per channel at 25/50/75/100 %, many frames each, dark-subtracted. It resamples them into projector pixels and low-passes them (3 mm, so surface texture isn't "corrected"). From that it fits the gamma per channel and builds a flat-field attenuation map (target = 2nd percentile).
-- **Storage:** saved in the calibration file as `flatfield` + `flatfield_gamma`.
-- **Rendering:** the renderer shader applies `(c^γ · ff)^(1/γ)`; `display.flatfield: false` disables it.
-- **Verification:** before/after CV is re-measured.
+- **Model:** light `L(q, d) = s(q) · R(d)` per channel: a spatial pattern times one measured response curve `R` (`R(0)=0`, `R(1)=1`). The real projector is **not** a power law: red gains only +9.5 % light from 90 → 100 % drive.
+- **Measurement:** full fields per channel at 17 drive levels, 4–100 % (`SWEEP_LEVELS`), dark-subtracted, resampled into projector px and low-passed (3 mm). Dim levels get long whole-frame exposures (up to 32 frames, fewer frames averaged); a field too bright for one frame (projector filter off) gets a sub-frame exposure with 4× the frames. A level counts for `R` only with ≥ 3 grey levels of accumulated signal. `R` → a 256-entry table (log-log interpolation; power law below the lowest reliable level). `s` from the full-drive field, glare filled. **Separability check:** the pattern at every level must match `s` (≤ 1 %), else one table cannot correct every level (warning).
+- **Correction:** linear-light gain `g = target / s` (target = 2nd percentile; attenuation only).
+- **Storage:** `flatfield_gain` (h × w × 3) + `flatfield_response` (3 × 256); `Calibration.flatfield_mode = "lut"`. Old files (`flatfield` + `flatfield_gamma`, mode `"powerlaw"`) still load; the renderer warns that they are uniform at full drive only. `scripts/convert_flatfield.py <cal.h5>` converts one (new `_lut.h5` file; exact at full drive, model below 25 %).
+- **Rendering:** the shader outputs `R⁻¹(g · R(in))` (table lookup + binary-search inverse), then a 4×4 ordered dither to 8 bits (`display.dither`). Cost of the warp pass (1280×800, RTX 6000 Ada, offscreen, 2026-11-30): p50 0.024 ms vs 0.015 ms power-law vs 0.013 ms off (p99 0.033 / 0.018 / 0.026 ms); not yet confirmed in a real-rig `summary.json`. `uniformity.FlatField` is the CPU reference; `test_flatfield_shader_matches_cpu` checks all 256 codes (≤ 1 code, > 99.9 % exact). `display.flatfield: false` disables it.
+- **Verification** (wizard and `--verify`): corrected fields at 100/75/50/25/10 % and x/y gradients 10–100 % across the arena, generated by `FlatField` exactly as rendered. Gradients are judged within bands of equal drive from 50 % (`GRADIENT_MIN_DRIVE`).
+- **Stray light** (projector flare, scatter in the arena, camera flare) adds ~2.5 % of full-drive light everywhere a pattern is bright somewhere (real rig, 2026-11-30: red 2.5, green 2.4, blue 2.8 %). It is reported (`metrics_gradient[c]["stray"]`), not corrected: it lowers the contrast of dark parts of a pattern, and below ~50 % drive it dominates a gradient's unevenness. A uniform field hides it. Captures use only frames exposed entirely after the last image/exposure change (`RealRig.capture`); before that fix, an in-flight 0.5 s exposure leaked into the next field. `refine_uniformity` divides the gain by the residual (pooled over levels ≥ 25 %) until it passes.
+- **Simulator:** `SimulatedRig` uses the real projector's measured response shape by default (`response_model="rig"`), integer camera grey levels, and `nonsep` for a level-dependent pattern. With the old power-law correction it gave CV 0.1 % at 100 % but 11–13 % at ≤ 75 % (twice the uncorrected 5–6 %).
 - **Caveat:** camera vignetting is included in the measurement; check the result with a photometer.
 
 - `calibration/model.py`: the `Calibration` object.
@@ -282,7 +299,10 @@ Tools:
 - `calibration/legacy_method.py`: the legacy algorithm, validated to reproduce the stored legacy results to <0.01 px.
 - `scripts/run_calibration.py`: the interactive procedure, plus the new numeric verification. It projects a chessboard *through* each candidate map and reports the RMS error in mm, then picks the better method.
 - **The camera's IR filter must be switched OFF for calibration**, and back ON afterwards. The script prompts for this and checks that the projector is visible.
-- **Active calibration: `calibrations/calibration_20261128_142447.h5`** (real-rig wizard run, 2026-11-28 14:24). ROI (260, 8), experiment exposure 8713 µs, calibration exposure 16 720 µs (one projector frame), map `dense`.
+- **Active calibration: `calibrations/calibration_20261130_111311_ff_20261130_115414.h5`** (2026-11-30). Geometry from the wizard run `calibration_20261130_111311.h5` (ROI 260, 8; experiment exposure 8091 µs; map `dense`; held-out lattice RMS 0.022 mm, radial grid 0.034 mm; `--verify` 11:36: held-out 0.035 mm, radial 0.034 mm, arena 0.01 mm). Flat-field: response-table model, measured with the projector filter **none**, camera on the polariser, 19 levels 4–100 %.
+  - Corrected CV at 100/75/50/25/10 %: red 0.34/0.54/0.53/0.32/0.53 %, green 0.29/0.27/0.33/0.38/0.48 %, blue 0.32/0.36/0.52/0.41/0.45 % (uncorrected 2.4 / 1.9 / 1.6 %). Gradients (same drive → same light, bands ≥ 50 %): red 0.96 %, green 0.94 %, **blue 1.62 % (limit 1.5 %: accepted by the operator for now)**. Stray light 2.4–2.8 % of full drive.
+  - Blue's pattern changes with drive level (separability 1.06 % at 60 %, in all three measurements; red 0.26 %, green 0.14 %): one gain map cannot be exact at every blue level, and refining traded blue levels against each other (75 %: 0.36 → 1.21 %). See Open items.
+- Superseded 2026-11-30: `calibration_20261128_142447.h5` (real-rig wizard run, 2026-11-28 14:24; old power-law flat-field, measured through the projector polariser). ROI (260, 8), experiment exposure 8713 µs, calibration exposure 16 720 µs (one projector frame), map `dense`.
   - Arena = machined rim, 10 marker points (fit 0.24 mm RMS): r 968.3 px (0.0775 mm/px). Coating edge r 937.4 px = 72.61 mm, 0.15 mm off the rim centre.
   - Dense: 661/661 dots, CV error 0.016 mm. Held-out lattice 708/708: RMS 0.023 mm, p95 0.037, max 0.184. Radial grid RMS 0.037 mm (p95 0.070), ring inside the coating −0.023 mm. Multi-scale chessboards 19/19: RMS 0.063 mm, p95 0.117. All pass.
   - Uniformity CV before → after correction: red 3.06 → 0.29 %, green 1.90 → 0.26 %, blue 1.43 → 0.25 % (wizard measurement; a real-rig `--verify` and the photometer check are still open).
@@ -348,7 +368,11 @@ True photon latency needs a photodiode, because the camera is IR-filtered and ca
 
 ## Open items
 
-- **Real-rig run of the calibration wizard** (`scripts/calibrate.py`) with the operator: polarisers on both, glare tuning, uniformity on the real projector. Then activate it, and check the flat-field with a photometer.
+- **Blue flat-field at mid drive** (accepted for now, 2026-11-30): the blue gradient fails by a little (1.62 % vs 1.5 %, 50–75 % band 1.9 %) because blue's brightness pattern changes with drive level (~1 % at 60 %). Matters for magenta/blue gradients and gratings. In order:
+  1. Projector menu: turn off BrilliantColor, Dynamic Black / dynamic contrast, eco / dynamic lamp or LED modes and colour enhancement, then re-measure uniformity; check that blue's separability drops below 1 %.
+  2. If it stays: a drive-dependent correction, i.e. gain maps at ~6 drive levels per channel (the sweep already measures them, `small[c][lv]` in `uniformity.measure`), interpolated in drive in the shader (3D texture) and in `FlatField`, verified like now.
+- **Photometer check of the flat-field** (operator, later): camera vignetting is part of the camera's measurement.
+- **Real-rig calibration wizard:** done 2026-11-30 (see Active calibration).
 - **More calibration automation (secondary goal):**
   - Done: physical arena edge detection, ROI selection, focus metrics, and the projector circle derived from the camera circle (`projector_circle_from_camera`).
   - Done since: automatic projector arena, dense dot registration, the measured radial-grid check, and frame-locked exposures. **Not yet run on the real rig.**

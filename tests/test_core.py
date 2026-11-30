@@ -179,3 +179,68 @@ def test_gl_renderer_matches_cpu_reference():
 
         d = centroid(gpu) - centroid(cpu)
         assert np.hypot(*d) < 0.1, (scale, d)  # projector px; the old convention was off by ~0.5/scale camera px
+
+
+def _realistic_response():
+    """Response tables shaped like the real projector's (2026-11-28; flattens near full drive)."""
+    from flyclopszero.calibration import uniformity as U
+
+    lv = (0.25, 0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0)
+    light = ([1.58, 8.78, 20.36, 24.22, 27.32, 30.69, 32.81, 34.84, 35.94],
+             [4.67, 26.30, 65.41, 75.67, 85.51, 93.70, 100.52, 106.02, 108.67],
+             [1.48, 7.28, 17.59, 21.27, 24.82, 27.66, 29.32, 31.13, 31.83])
+    return np.stack([U.response_table(lv, light[c]) for c in range(3)])
+
+
+def test_flatfield_shader_matches_cpu():
+    """The renderer's flat-field (response table + gain + dither) must output exactly what the
+    CPU reference ``FlatField.image`` predicts (the calibration verifies with the CPU one), at
+    every drive code of every channel."""
+    moderngl = pytest.importorskip("moderngl")
+    try:
+        ctx = moderngl.create_standalone_context(require=330)
+    except Exception as e:
+        pytest.skip(f"no standalone GL context: {e}")
+    from flyclopszero.calibration.model import Calibration
+    from flyclopszero.calibration.uniformity import FlatField
+    from flyclopszero.projection.gl_renderer import GLRenderer, offscreen_projector, read_fbo
+    from flyclopszero.stimulus.scene import Scene
+
+    pw, ph = 320, 200
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    p2c = np.dstack([xx * 1.6 + 0.3, yy * 1.6 + 0.3]).astype(np.float32)  # covers camera 512 x 320
+    gain = np.dstack([0.80 + 0.2 * xx / pw, 0.85 + 0.15 * yy / ph, 0.9 + 0.1 * (xx + yy) / (pw + ph)]).astype(np.float32)
+    lut = _realistic_response()
+    cal = Calibration(camera_size=(512, 512), projector_size=(pw, ph), arena_center_px=np.array([256.0, 256.0]), arena_radius_px=250.0,
+                      arena_radius_mm=75.0, proj_to_cam=p2c, flatfield_gain=gain, flatfield_response=lut)
+    r = GLRenderer(ctx, cal, canvas_scale=0.5, msaa=0, thumb_size=None, mask_arena=False)
+    assert r.flat_mode == "lut"
+    ff = FlatField(gain=gain, response=lut)
+    fbo = offscreen_projector(ctx, (pw, ph))
+    exact, worst = 0, 0
+    total = 0
+    for code in range(256):
+        col = [0.0, 0.0, 0.0]
+        ch = code % 3
+        col[ch] = code / 255.0
+        r.set_vertices(Scene().disk((0.0, 0.0), 500.0, tuple(col)).vertices())
+        r.render_canvas()
+        r.render_projector(fbo)
+        gpu = read_fbo(fbo, (pw, ph)).astype(int)
+        img = np.zeros((ph, pw, 3))
+        img[..., ch] = code / 255.0
+        cpu = ff.image(img).astype(int)
+        d = np.abs(gpu - cpu)
+        worst = max(worst, int(d.max()))
+        exact += int((d == 0).sum())
+        total += d.size
+    assert worst <= 1 and exact / total > 0.999, (worst, exact / total)
+    # without a correction (gain 1) every code comes back unchanged: dither adds nothing
+    cal1 = Calibration(camera_size=(512, 512), projector_size=(pw, ph), arena_center_px=np.array([256.0, 256.0]), arena_radius_px=250.0,
+                       arena_radius_mm=75.0, proj_to_cam=p2c, flatfield_gain=np.ones_like(gain), flatfield_response=lut)
+    r1 = GLRenderer(ctx, cal1, canvas_scale=0.5, msaa=0, thumb_size=None, mask_arena=False)
+    for code in (0, 1, 2, 7, 25, 64, 128, 200, 254, 255):
+        r1.set_vertices(Scene().disk((0.0, 0.0), 500.0, (code / 255.0,) * 3).vertices())
+        r1.render_canvas()
+        r1.render_projector(fbo)
+        assert (read_fbo(fbo, (pw, ph)) == code).all(), code

@@ -21,7 +21,7 @@ metadata:
 rig:
   id: fcz1  # rig id in run tags: {date}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig_id}_{M}m_{F}f
   # Native calibration (see scripts/import_legacy_calibration.py / scripts/run_calibration.py)
-  calibration: calibrations/calibration_20261128_142447.h5
+  calibration: calibrations/calibration_20261130_111311_ff_20261130_115414.h5
   calibration_method: null # only used for legacy calib.h5 files: distortion | homography | none
 
 camera:
@@ -32,7 +32,7 @@ camera:
   height: 2048
   offset_x: 260 # MUST match the calibration (checked at startup)
   offset_y: 8
-  exposure_us: 8713 # experiment exposure; set by the calibration wizard (camera-position step)
+  exposure_us: 8091 # experiment exposure; set by the calibration wizard (camera-position step)
   ir_target_level: 143 # wizard: experiment exposure brings the IR-backlit arena to this median (= 9 ms on the real rig, 2026-11-27)
   max_exposure_us: 9200 # wizard cap for the experiment exposure (keeps ~108 fps)
   gain: 0.0
@@ -71,6 +71,7 @@ display:
   mask_margin_mm: 0.0
   gain: [1.0, 1.0, 1.0] # per-channel projector gain
   flatfield: true # apply the calibration's illumination-uniformity correction (if it has one)
+  dither: true # ordered dither of the flat-field-corrected output to 8 bits (no banding at low levels)
   thumb_size: [512, 512] # stimulus.mp4 resolution (camera space)
   preview: false
   preview_position: [1400, 100]
