@@ -67,7 +67,7 @@ experiments/
 - Put the experiment in an existing family if it shares that family's mechanism (`trail/`, `strip/`,
   `chord/`, `static/`), otherwise make a new family folder with an `__init__.py` (one docstring line is enough).
 - The id is the folder path: `examples/sample`. With several `<variant>.yaml` files instead of `config.yaml`
-  you get one id per variant (`trail/closed_loop_trail/blueback`). See [Variants](index.md#variants).
+  you get one id per variant (`trail/closed_loop_trail/blueback`). See [Variants](concepts.md#variants).
 - Folders starting with `.` or `_` are ignored.
 
 ??? tech "Under the hood: discovery and names (`src/flyclopszero/experiments/registry.py`)"
@@ -356,7 +356,7 @@ the random seed, the fly metadata and the orders used by earlier runs.
 | `log_event(event, **data)` | write a row to the `events` table (`source` = `experiment`) |
 | `metadata` | this run's pre-run metadata (dataset runs): e.g. `sex`, `num_males`, `num_females`, `n_targets`, `genotype_male`, `starvation_h`; `{}` for test runs |
 | `order_history` | orders of earlier included, completed runs in this balancing cell |
-| `balanced_order(conditions, scheme)` | `"permutations"` or `"williams"` (even number of conditions); see [Counterbalancing](index.md#counterbalancing) |
+| `balanced_order(conditions, scheme)` | `"permutations"` or `"williams"` (even number of conditions); see [Counterbalancing](concepts.md#counterbalancing) |
 | `chosen_order` | set by `balanced_order` |
 
 ??? tech "Under the hood: counterbalancing and the catalogue entry"
@@ -397,7 +397,7 @@ the random seed, the fly metadata and the orders used by earlier runs.
 | `triangles(xy, color, per_vertex=False)` | raw triangles (advanced) |
 
 Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the flat-field correction (see
-[Colours and intensities](index.md#colours-and-intensities)).
+[Colours and intensities](concepts.md#colours-and-intensities)).
 
 ??? tech "Under the hood: tessellation"
     `Scene` tessellates in numpy on the experiment side: curves get enough segments for a chord error ≤ 0.05 mm
@@ -545,6 +545,8 @@ measures them the same way.
 - [ ] YAML: only `experiment:` (+ `legacy:`), numbers only, every key used
 - [ ] `pytest tests/test_experiments.py tests/test_config.py` passes
 - [ ] Simulator and a synthetic `--fit-duration` run look right
+- [ ] Docs: an entry in `docs/assets/experiments/catalogue.yaml` (what the flies see, family-page section), a section
+      on the family page, then `python docs/tools/experiment_catalogue.py` to add its catalogue card
 
 ??? tech "Under the hood: which items are enforced, and where"
     - One subclass and a valid `LOOP`: `registry.load_experiment_class` raises `RuntimeError` otherwise.
@@ -554,6 +556,7 @@ measures them the same way.
     - Stable record types are not enforced: a value that does not fit the column's dtype is stored as the fill value
       and logged in `_rejected` (`summary.json: rows_rejected`).
     - Calling `entered()` and computing membership from geometry are conventions; review them by hand.
+    - A catalogue entry and card for every experiment: `tests/test_experiments.py::test_docs_catalogue_covers_every_experiment`.
 
 ## See also
 

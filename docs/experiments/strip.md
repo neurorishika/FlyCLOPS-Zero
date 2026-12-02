@@ -13,7 +13,7 @@ The patterns:
 - **Surround:** the band is invisible, but a small disk of light follows each fly while it is inside the band.
 
 Most strip experiments show several of these **conditions** one after the other. In the randomised ones
-the order is **counterbalanced** across runs (see [Counterbalancing](index.md#counterbalancing)).
+the order is **counterbalanced** across runs (see [Counterbalancing](concepts.md#counterbalancing)).
 
 All strip experiments are built from the conditions in `experiments/strip/conditions.py` (see [Under the hood](#shared-building-blocks)).
 
@@ -58,7 +58,7 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
 
 !!! note "Drive, not light"
     The ramp is linear in **drive level**. The projector's light output is not linear in drive (see
-    [Colours and intensities](index.md#colours-and-intensities)), so the light profile is not a straight line.
+    [Colours and intensities](concepts.md#colours-and-intensities)), so the light profile is not a straight line.
     The flat-field correction makes a given drive level equally bright everywhere in the arena.
 
 ??? tech "Under the hood: centreline, band and clipping"
@@ -73,34 +73,48 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
 
 ## Strip sequence
 
-`strip/strip_sequence/{blueback, noblueback}` · **open loop** · legacy `closed_loop_trail_strip_blueback`, `closed_loop_trail_strip_noblueback`
-
-<figure markdown="span">
-  ![strip_sequence/noblueback preview](../assets/experiments/strip__strip_sequence__noblueback.png){ loading=lazy width="900" }
-  <figcaption><code>strip/strip_sequence/noblueback</code>: black burn-in, a 5 mm red strip, then a 10 mm red strip.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![strip/strip_sequence/blueback on the real rig](../assets/experiments/real/strip__strip_sequence__blueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>strip/strip_sequence/blueback</code> in a real session recorded on 2026-05-19 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     After 1 min of black, one or more **static vertical strips** are shown, 10 min each. The strip does not
     react to the flies (open loop, despite the legacy names).
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">11 min – 21 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `strip/strip_sequence/blueback` | `closed_loop_trail_strip_blueback` | 11 min |
+| `strip/strip_sequence/noblueback` | `closed_loop_trail_strip_noblueback` | 21 min |
+
+</div>
+
+=== "On the rig: blueback"
+
+    <figure markdown="span">
+      ![strip/strip_sequence/blueback on the real rig](../assets/experiments/real/strip__strip_sequence__blueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>strip/strip_sequence/blueback</code> in a real session recorded on 2026-05-19 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator: noblueback"
+
+    <figure markdown="span">
+      ![strip_sequence/noblueback preview](../assets/experiments/strip__strip_sequence__noblueback.png){ loading=lazy width="900" }
+      <figcaption><code>strip/strip_sequence/noblueback</code>: black burn-in, a 5 mm red strip, then a 10 mm red strip.</figcaption>
+    </figure>
 
 | variant | schedule | strips | colours |
 |---|---|---|---|
 | `blueback` | `burn_in` 60 s → `strip` 600 s (11 min) | one 10 mm strip | magenta on blue |
 | `noblueback` | `burn_in` 60 s → `thin` 600 s → `thick` 600 s (21 min) | 5 mm, then 10 mm | red on black |
 
-| key | default (`noblueback`) | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `burn_in_s` / `burn_in_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in |
-| `strip_s` | 600 | s | duration of each strip |
-| `strips` | `[{name: thin, width: 5}, {name: thick, width: 10}]` | list | segment name and band width (mm), in order |
-| `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | strip / arena colour |
+??? abstract "Parameters"
+    | key | default (`noblueback`) | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `burn_in_s` / `burn_in_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in |
+    | `strip_s` | 600 | s | duration of each strip |
+    | `strips` | `[{name: thin, width: 5}, {name: thick, width: 10}]` | list | segment name and band width (mm), in order |
+    | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | strip / arena colour |
 
 !!! info "Legacy differences"
     - `blueback`: legacy stroked a 5 mm rectangle with a 5 mm line, so the flies saw a **~10 mm** band
@@ -116,21 +130,33 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
 
 ## Strip–surround alternation { #strip-surround-alternation }
 
-`strip/strip_surround_alternation` · **mixed** · 30 min · legacy `strip_alternation_surround_noblueback`
-
-<figure markdown="span">
-  ![strip_surround_alternation preview](../assets/experiments/strip__strip_surround_alternation.png){ loading=lazy width="900" }
-  <figcaption><code>strip/strip_surround_alternation</code>: black burn-in, a horizontal 20 mm red strip, then the surround condition (a red disk around each fly inside the invisible band).</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![strip/strip_surround_alternation on the real rig](../assets/experiments/real/strip__strip_surround_alternation.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>strip/strip_surround_alternation</code> in a real session recorded on 2026-05-29 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     Like the trail surround, this asks whether flies stay in a place because they *see* it from afar or
     because it is lit *where they are*.
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">30 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `strip/strip_surround_alternation` | `strip_alternation_surround_noblueback` | 30 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![strip/strip_surround_alternation on the real rig](../assets/experiments/real/strip__strip_surround_alternation.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>strip/strip_surround_alternation</code> in a real session recorded on 2026-05-29 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![strip_surround_alternation preview](../assets/experiments/strip__strip_surround_alternation.png){ loading=lazy width="900" }
+      <figcaption><code>strip/strip_surround_alternation</code>: black burn-in, a horizontal 20 mm red strip, then the surround condition (a red disk around each fly inside the invisible band).</figcaption>
+    </figure>
 
 1. 10 min of black.
 2. 10 min of a **horizontal red strip** (open loop).
@@ -139,14 +165,15 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
 
 **Schedule:** `burn_in` 600 s → `strip` 600 s → `surround` 600 s (fixed order).
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `burn_in_s` | 600 | s | blank lead-in (background colour) |
-| `condition_s` | 600 | s | duration of `strip` and of `surround` |
-| `width` | 20 | mm | band width |
-| `surround_radius` | 5 | mm | disk around each fly in the band |
-| `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `burn_in_s` | 600 | s | blank lead-in (background colour) |
+    | `condition_s` | 600 | s | duration of `strip` and of `surround` |
+    | `width` | 20 | mm | band width |
+    | `surround_radius` | 5 | mm | disk around each fly in the band |
+    | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
 Checked against a recorded legacy session (March 2026): on-strip, distance and surround colour agree 100 %.
 
@@ -157,33 +184,46 @@ Checked against a recorded legacy session (March 2026): on-strip, distance and s
 
 ## Randomized strip / surround / smooth
 
-`strip/randomized_strip_surround_smooth` · **mixed** · 30 min · **counterbalanced (6 orders)** · legacy `randomized_strip_surround_smooth`
-
-<figure markdown="span">
-  ![randomized_strip_surround_smooth preview](../assets/experiments/strip__randomized_strip_surround_smooth.png){ loading=lazy width="900" }
-  <figcaption><code>strip/randomized_strip_surround_smooth</code>: burn-in, then strip, surround and gradient in a counterbalanced order (this simulation's order shown).</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![strip/randomized_strip_surround_smooth on the real rig](../assets/experiments/real/strip__randomized_strip_surround_smooth.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>strip/randomized_strip_surround_smooth</code> in a real session recorded on 2026-08-14 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     7.5 min of black, then three **horizontal** red-on-black conditions, 7.5 min each, in an order chosen to
     balance the dataset: a sharp **strip**, the **surround** disk, and a smooth **gradient**.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">30 min</span> <span class="exp-tag exp-bal">counterbalanced · 6 orders</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `strip/randomized_strip_surround_smooth` | `randomized_strip_surround_smooth` | 30 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![strip/randomized_strip_surround_smooth on the real rig](../assets/experiments/real/strip__randomized_strip_surround_smooth.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>strip/randomized_strip_surround_smooth</code> in a real session recorded on 2026-08-14 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![randomized_strip_surround_smooth preview](../assets/experiments/strip__randomized_strip_surround_smooth.png){ loading=lazy width="900" }
+      <figcaption><code>strip/randomized_strip_surround_smooth</code>: burn-in, then strip, surround and gradient in a counterbalanced order (this simulation's order shown).</figcaption>
+    </figure>
+
 **Schedule:** `burn_in` 450 s first, then `strip`, `surround`, `gradient` (450 s each) in the least-used of
 the 6 permutations for this dataset × group × sex.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `burn_in_s` / `condition_s` | 450 / 450 | s | durations |
-| `width` | 20 | mm | band width (strip, surround band, gradient's legacy `width`) |
-| `surround_radius` | 5 | mm | surround disk radius |
-| `gradient_width` | 20 | mm | gradient ramp: full drive at the centreline → background at 20 mm |
-| `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `burn_in_s` / `condition_s` | 450 / 450 | s | durations |
+    | `width` | 20 | mm | band width (strip, surround band, gradient's legacy `width`) |
+    | `surround_radius` | 5 | mm | surround disk radius |
+    | `gradient_width` | 20 | mm | gradient ramp: full drive at the centreline → background at 20 mm |
+    | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
 ??? tech "Under the hood: `RandomizedStripSurroundSmooth` (`experiments/strip/randomized_strip_surround_smooth/experiment.py`)"
     `LOOP = "mixed"`. Horizontal `band` as in strip–surround alternation, plus
@@ -193,36 +233,49 @@ the 6 permutations for this dataset × group × sex.
 
 ## Randomized strip / surround / gradient / grating
 
-`strip/randomized_strip_surround_gradient_grating` · **mixed** · 30 min · **counterbalanced (120 orders)** · legacy `randomized_strip_surround_gradient_grating`
-
-<figure markdown="span">
-  ![randomized_strip_surround_gradient_grating preview](../assets/experiments/strip__randomized_strip_surround_gradient_grating.png){ loading=lazy width="900" }
-  <figcaption><code>strip/randomized_strip_surround_gradient_grating</code>: the five conditions in one counterbalanced order. In the surround panel, the one fly inside the (invisible) band carries a red disk.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![strip/randomized_strip_surround_gradient_grating on the real rig](../assets/experiments/real/strip__randomized_strip_surround_gradient_grating.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>strip/randomized_strip_surround_gradient_grating</code> in a real session recorded on 2026-11-25 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     Five **vertical** red-on-black conditions in a balanced order: **blank** (1 min), **strip**, **surround**,
     **gradient** and a **grating** of bars moving outwards from the centreline (7 min 15 s each). The blank
     is one of the shuffled conditions, as in the legacy script, so it is not always first.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">30 min</span> <span class="exp-tag exp-bal">counterbalanced · 120 orders</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `strip/randomized_strip_surround_gradient_grating` | `randomized_strip_surround_gradient_grating` | 30 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![strip/randomized_strip_surround_gradient_grating on the real rig](../assets/experiments/real/strip__randomized_strip_surround_gradient_grating.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>strip/randomized_strip_surround_gradient_grating</code> in a real session recorded on 2026-11-25 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![randomized_strip_surround_gradient_grating preview](../assets/experiments/strip__randomized_strip_surround_gradient_grating.png){ loading=lazy width="900" }
+      <figcaption><code>strip/randomized_strip_surround_gradient_grating</code>: the five conditions in one counterbalanced order. In the surround panel, the one fly inside the (invisible) band carries a red disk.</figcaption>
+    </figure>
+
 **Schedule:** `burn_in` 60 s and `strip`, `surround`, `gradient`, `grating` 435 s each, in the least-used of all 120 permutations.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 3 | flies | number of flies |
-| `burn_in_s` / `condition_s` | 60 / 435 | s | durations |
-| `width` | 20 | mm | band width |
-| `surround_radius` | 5 | mm | surround disk radius |
-| `gradient_width` | 20 | mm | gradient ramp width |
-| `grating.bar_width` / `grating.gap_width` | 5 / 5 | mm | bar and gap (period 10 mm) |
-| `grating.speed` | 15 | mm/s | bar speed (1.5 bars/s pass a point) |
-| `grating.direction` | `outward` | `outward` \| `inward` | bars move away from / towards the centreline |
-| `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 3 | flies | number of flies |
+    | `burn_in_s` / `condition_s` | 60 / 435 | s | durations |
+    | `width` | 20 | mm | band width |
+    | `surround_radius` | 5 | mm | surround disk radius |
+    | `gradient_width` | 20 | mm | gradient ramp width |
+    | `grating.bar_width` / `grating.gap_width` | 5 / 5 | mm | bar and gap (period 10 mm) |
+    | `grating.speed` | 15 | mm/s | bar speed (1.5 bars/s pass a point) |
+    | `grating.direction` | `outward` | `outward` \| `inward` | bars move away from / towards the centreline |
+    | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
 ??? tech "Under the hood: `RandomizedStripSurroundGradientGrating` (`experiments/strip/randomized_strip_surround_gradient_grating/experiment.py`)"
     `LOOP = "mixed"`. `band = dict(width, color, background)` with the default **vertical** axis; conditions
@@ -233,32 +286,45 @@ the 6 permutations for this dataset × group × sex.
 
 ## Gradient motion
 
-`strip/gradient_motion` · **open loop** · 21 min · **counterbalanced (6 orders)** · legacy `gradient_motion`
-
-<figure markdown="span">
-  ![gradient_motion preview](../assets/experiments/strip__gradient_motion.png){ loading=lazy width="900" }
-  <figcaption><code>strip/gradient_motion</code>: moving grating, static gradient and blank, in one counterbalanced order.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![strip/gradient_motion on the real rig](../assets/experiments/real/strip__gradient_motion.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>strip/gradient_motion</code> in a real session recorded on 2026-08-14 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     A **blank** minute, a **static gradient** (10 min) and a **moving grating** (10 min), vertical, red on
     black, in a balanced order. It compares a smooth static stimulus with a moving one.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">21 min</span> <span class="exp-tag exp-bal">counterbalanced · 6 orders</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `strip/gradient_motion` | `gradient_motion` | 21 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![strip/gradient_motion on the real rig](../assets/experiments/real/strip__gradient_motion.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>strip/gradient_motion</code> in a real session recorded on 2026-08-14 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![gradient_motion preview](../assets/experiments/strip__gradient_motion.png){ loading=lazy width="900" }
+      <figcaption><code>strip/gradient_motion</code>: moving grating, static gradient and blank, in one counterbalanced order.</figcaption>
+    </figure>
+
 **Schedule:** `burn_in` 60 s, `gradient` 600 s, `grating` 600 s in the least-used of the 6 permutations (the blank is included in the order).
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 3 | flies | number of flies |
-| `burn_in_s` / `condition_s` | 60 / 600 | s | durations |
-| `width` | 20 | mm | band width (`on_strip` tolerance; gradient's legacy `width`) |
-| `gradient_width` | 20 | mm | gradient ramp width |
-| `grating` | `{bar_width: 5, gap_width: 5, speed: 15, direction: outward}` | mm, mm/s | as above |
-| `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 3 | flies | number of flies |
+    | `burn_in_s` / `condition_s` | 60 / 600 | s | durations |
+    | `width` | 20 | mm | band width (`on_strip` tolerance; gradient's legacy `width`) |
+    | `gradient_width` | 20 | mm | gradient ramp width |
+    | `grating` | `{bar_width: 5, gap_width: 5, speed: 15, direction: outward}` | mm, mm/s | as above |
+    | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
 ??? tech "Under the hood: `GradientMotion` (`experiments/strip/gradient_motion/experiment.py`)"
     `LOOP = "open"`. Vertical `band`; conditions `burn_in` = `Blank`, `gradient` = `Gradient.legacy(...)`,
@@ -268,21 +334,33 @@ the 6 permutations for this dataset × group × sex.
 
 ## Gradient width variation
 
-`strip/gradient_width_variation` · **open loop** · 30 min · **counterbalanced (Williams square, 6 orders)** · legacy `gradient_width_variation`
-
-<figure markdown="span">
-  ![gradient_width_variation preview](../assets/experiments/strip__gradient_width_variation.png){ loading=lazy width="900" }
-  <figcaption><code>strip/gradient_width_variation</code>: darkness and the five gradient widths, in one Williams-square order.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![strip/gradient_width_variation on the real rig](../assets/experiments/real/strip__gradient_width_variation.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>strip/gradient_width_variation</code> in a real session recorded on 2026-11-20 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     **Darkness** and **five gradients** of different steepness, 5 min each, vertical, red on black. The order
     follows a **Williams square**.
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">30 min</span> <span class="exp-tag exp-bal">counterbalanced · Williams square, 6 orders</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `strip/gradient_width_variation` | `gradient_width_variation` | 30 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![strip/gradient_width_variation on the real rig](../assets/experiments/real/strip__gradient_width_variation.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>strip/gradient_width_variation</code> in a real session recorded on 2026-11-20 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![gradient_width_variation preview](../assets/experiments/strip__gradient_width_variation.png){ loading=lazy width="900" }
+      <figcaption><code>strip/gradient_width_variation</code>: darkness and the five gradient widths, in one Williams-square order.</figcaption>
+    </figure>
 
 - The ramp ends at 5, 10, 20, 40 or 80 mm from the centreline (the 80 mm one still leaves about 6 % drive
   at the arena edge).
@@ -291,14 +369,15 @@ the 6 permutations for this dataset × group × sex.
 
 **Schedule:** `dark`, `grad_0.25x`, `grad_0.5x`, `grad_1x`, `grad_2x`, `grad_4x` (300 s each), in the least-used row of a 6 × 6 Williams square.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `condition_s` | 300 | s | duration of each condition |
-| `width` | 20 | mm | legacy band width (`on_strip` = within 10 mm of the centreline, for every multiplier) |
-| `gradient_width` | 20 | mm | ramp width before scaling |
-| `multipliers` | `[0.25, 0.5, 1, 2, 4]` | — | one gradient per multiplier, named `grad_<m>x` |
-| `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `condition_s` | 300 | s | duration of each condition |
+    | `width` | 20 | mm | legacy band width (`on_strip` = within 10 mm of the centreline, for every multiplier) |
+    | `gradient_width` | 20 | mm | ramp width before scaling |
+    | `multipliers` | `[0.25, 0.5, 1, 2, 4]` | — | one gradient per multiplier, named `grad_<m>x` |
+    | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
 ??? tech "Under the hood: `GradientWidthVariation` (`experiments/strip/gradient_width_variation/experiment.py`)"
     `LOOP = "open"`. `dark` = `Blank`; one `Gradient.legacy(gradient_width, multiplier=m)` per entry of `multipliers`,
@@ -415,7 +494,7 @@ The chosen order is in `experiment_setup.json` (`order`), the `segment_order` ev
 
     `balanced_order` is called in `setup()`, so the order is fixed before the stage reports ready. A Williams
     square needs an even number of conditions (`ValueError` otherwise). See
-    [Counterbalancing](index.md#counterbalancing).
+    [Counterbalancing](concepts.md#counterbalancing).
 
 ## See also
 

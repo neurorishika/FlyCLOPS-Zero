@@ -1,9 +1,10 @@
 # Performance & latency
 
 !!! user "In plain words"
-    *Latency* is the delay between a fly moving and the projector reacting to it. On this rig it is about
-    **35 milliseconds** from the moment the camera starts taking a picture to the moment the new stimulus is sent to
-    the projector, plus the projector's own small delay: fast enough to follow a walking fly closely.
+    *Latency* is the delay between a fly moving and the fly seeing the projector react. On this rig it is about
+    **87 milliseconds** (78–94 ms), from the moment the camera starts taking a picture to the moment the new image is
+    lit in the arena (measured 2026-12-01). About 35 ms of that is the software. The other ~49 ms is the display
+    chain after the software hands over the frame. That part is **constant** (within ±0.3 ms), not random.
 
 After every run, FlyCLOPS-Zero writes `summary.json` with the measured delays and a count of anything lost
 (camera frames, video frames, projector refreshes, data rows). If those counts are zero and the delays look
@@ -19,7 +20,9 @@ The reference values for a healthy run on this rig. If your `summary.json` looks
 | tracking | 0 frames skipped, 5.0 ms p50 | |
 | **frame available → vblank** | **16.4 ms p50, 20.8 p95, 22.2 p99**; 0–1 missed vblanks/min | 2026-11-28, empty arena, 2 × 60 s, `glFinish` after flip |
 | exposure start → frame on host | **18.2 ms p50** (18.4 p99) | camera `TimestampLatch` clock sync, ±0.6 ms |
-| **exposure start → projection** | **≈ 35 ms** + projector latency (≈ 30 ms from exposure midpoint) | sum of the two rows above |
+| exposure start → flip | ≈ 35 ms | sum of the two rows above |
+| **flip (vblank) → light in the arena** | **48.2 ms**, sd 0.24 ms (white); red +1.8, blue +3.0 ms | 2026-12-01, `scripts/projector_latency.py`; every refresh shown once, at a fixed lag |
+| **exposure start → light in the arena** | **87 ms p50** (78.6–93.7 p5–p95) | 2026-12-01, `diagnostics/latency_flash`, real pipeline |
 | display | 0 missed vblanks (idle machine) | |
 | missed vblanks under background load | ~0.05–0.15 % (≈ 1 per 1–2 min) | |
 | camera.mp4 | every frame at full resolution, 0 lost | |
@@ -35,9 +38,23 @@ loop (20 fps); its latency was never measured.
     `glFinish` the flip call returns ~4.7 ms before the vblank. Compare only numbers measured the same way
     (`display.finish_after_flip: true`, the default now).
 
-True photon latency (capture → light) needs a photodiode: the camera is IR-filtered and cannot see the stimulus.
-The figures above stop at the vblank; the projector's own processing delay comes on top. A photodiode test is an
-open item.
+### Photon latency: how it was measured
+
+During experiments the camera is IR-filtered and cannot see the stimulus. For this test, the camera and projector
+filters were turned to the polarisers and the IR backlight switched off, so the camera films the projected light.
+
+- **Projector test** (`python scripts/projector_latency.py`, ~2 min): full-screen black ↔ colour changes with random
+  holds, filmed by a 32-row camera strip at 1250 frames/s. Result: the new picture appears **48 ms after the
+  vblank, every time** (spread ±0.3 ms; 0 of 4523 refreshes late or early). About one refresh of this is the projector
+  and cable. About two refreshes are the desktop compositor, because the stimulus window is an ordinary window. A
+  true fullscreen window was tried: it is sometimes one refresh faster and sometimes not (50/50), which is worse for
+  experiments than a constant delay. So the renderer stays windowed (`display.fullscreen: false`).
+- **Colours inside a refresh:** the projector (DLP) shows green, red and blue one after another, 4 times per
+  refresh. Red arrives ~1.8 ms and blue ~3 ms later than green or white. Intermediate drive levels are made of short
+  light bursts within the refresh.
+- **End to end** (`diagnostics/latency_flash`, see [Static & example](../experiments/static.md#latency-flash)): the
+  whole pipeline, from the camera frame that triggered a change to the light changing: **87 ms** median. The
+  78–94 ms range is mostly the wait for the next projector refresh (one refresh = 16.7 ms).
 
 ## How latency is decomposed
 

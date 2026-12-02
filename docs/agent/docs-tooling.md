@@ -329,3 +329,25 @@ bash -ic 'source ~/.bashrc >/dev/null 2>&1; ~/mambaforge/envs/flyclops-zero/bin/
 - `assets/icons/{experiments,calibration,verify,simulator}.png` (256 px) were made on 2026-12-01 from
   `docs/assets/brand/flyclops_mark.png` (the lens mark cut from the user's logo) with a coloured corner badge
   (green ▶, amber crosshair, blue ✓, purple "SIM", PIL shapes, DejaVu Sans Bold).
+
+## experiments/trail.md: trail geometry figure
+
+`docs/tools/trail_geometry_figure.py` writes `docs/assets/diagrams/trail-geometry.svg` from the code (2026-12-01;
+replaced a hand-drawn SVG the operator flagged as wrong: lasso crossing the ring and ending inside it, fly outside the
+arena, arena-edge pointer in empty space). The stimulus is a `Scene` (blue disk, `ring(50, 5)`, the lasso polyline,
+width 5) rasterised by `stimulus.raster.rasterize`; the lasso is `make_lasso` with default `LassoParams` for a fly
+at r 70 mm, 45°, direction 45° + 180° − 0.4 rad, 15 mm/s (passes every gate; asserts that the path ends on
+r = 50 mm). Real lassos are ~100–125 mm long and sweep ~105–130° along the ring, which is why the dotted
+centre-line is overlaid. `PREVIEW=1` writes a PNG next to it instead.
+
+## experiments/index.md: catalogue cards
+
+`docs/tools/experiment_catalogue.py` (2026-12-01) writes the family cards and one card per experiment between the
+`<!-- FAMILIES -->` / `<!-- CATALOGUE -->` markers of `docs/experiments/index.md`, and square thumbnails in
+`docs/assets/experiments/thumbs/`: the second frame (40 % of the run, label bar cropped) of the real-rig strip, or
+the first non-blank panel of the simulator preview for the 7 experiments without a real recording. Loop, length,
+counterbalancing and legacy names come from `registry.describe`; "what the flies see" and the family-page anchor
+from `docs/assets/experiments/catalogue.yaml` (curated order). `--check` exits 1 when index.md is stale;
+`tests/test_experiments.py::test_docs_catalogue_covers_every_experiment` fails when an experiment has no entry.
+The family pages' fact panels and picture tabs were produced once by a restyle script (registry facts at the time);
+edit them by hand from now on.

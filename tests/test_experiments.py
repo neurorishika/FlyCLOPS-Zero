@@ -136,7 +136,9 @@ LEGACY_NAMES = [
 
 
 def test_layout_and_names():
-    assert len(EXPERIMENTS) == 28
+    behavioural = [e for e in EXPERIMENTS if not e.startswith("diagnostics/")]
+    assert len(behavioural) == 28  # the legacy-equivalent set
+    assert [e for e in EXPERIMENTS if e.startswith("diagnostics/")] == ["diagnostics/latency_flash"]  # rig checks
     assert all("/" in e for e in EXPERIMENTS), "every experiment lives in a family folder"
     # every legacy script name resolves to exactly one experiment (variant)
     for n in LEGACY_NAMES:
@@ -193,3 +195,17 @@ def test_snapshot_contains_family_code(tmp_path):
         assert f in files, f
     assert m["config"] == "trail/closed_loop_trail/blueback.yaml"
     assert not any(f.startswith("trail/static_trail") for f in files), "sibling experiments are not copied"
+
+
+def test_docs_catalogue_covers_every_experiment():
+    """docs/experiments/index.md cards come from docs/assets/experiments/catalogue.yaml: every
+    experiment needs an entry (run docs/tools/experiment_catalogue.py after adding one)."""
+    import yaml
+
+    texts = yaml.safe_load(open(os.path.join(ROOT, "docs", "assets", "experiments", "catalogue.yaml")))["experiments"]
+    ids = set(discover(ROOT))
+    assert ids <= set(texts), f"missing in catalogue.yaml: {sorted(ids - set(texts))}"
+    assert set(texts) <= ids, f"catalogue.yaml lists unknown experiments: {sorted(set(texts) - ids)}"
+    index = open(os.path.join(ROOT, "docs", "experiments", "index.md")).read()
+    for e in ids:
+        assert f"thumbs/{e.replace('/', '__')}.jpg" in index, f"no catalogue card for {e}: run docs/tools/experiment_catalogue.py"

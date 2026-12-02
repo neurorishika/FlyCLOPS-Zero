@@ -24,7 +24,10 @@ As of 2026-11-30. Remove an item when it is done (and record the result in the t
 - **Background CPU load:** kill the VS Code unittest-discovery processes on the rig PC ([performance.md](performance.md)).
 - **CPU layout:** reserving CPUs 12–15 from the desktop (needs an OS change) would improve loaded latency further
   ([performance.md](performance.md)).
-- **Photodiode latency test:** measure true capture→photon latency.
+- **Compositor latency (2026-12-01):** the windowed renderer is deterministic but 2 refreshes (~33 ms) slower than
+  needed (vblank → light 48 ms; projector/link alone ~14 ms). Fix candidates: a separate X screen for DP-1 (no
+  compositor, real page flips), or a DRM lease. Both need an OS change. Fullscreen is not a fix: it is 50/50 ±1
+  refresh ([performance.md](performance.md#photon-latency-2026-12-01)). Re-measure with `scripts/projector_latency.py`.
 - **Hardware camera trigger:** not implemented in either system.
 - **Delete by hand:** `<data_dir>/_attic/` and the calibration store's `_attic/` ([rig-state.md](rig-state.md)).
 - **Unported legacy pieces:** see [legacy-parity.md](legacy-parity.md).

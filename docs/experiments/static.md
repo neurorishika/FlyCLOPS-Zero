@@ -10,30 +10,43 @@ starting point for programmers who want to [write a new one](writing.md).
 
 ## Darkness, no stimulus
 
-`static/darkness_no_stimulus` · **open loop** · 10 min · legacy `darkness_no_stimulus`
-
-<figure markdown="span">
-  ![darkness_no_stimulus preview](../assets/experiments/static__darkness_no_stimulus.png){ loading=lazy width="320" }
-  <figcaption><code>static/darkness_no_stimulus</code>: the projector is black; only the flies (white circles, model flies in the simulator) move.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![static/darkness_no_stimulus on the real rig](../assets/experiments/real/static__darkness_no_stimulus.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>static/darkness_no_stimulus</code> in a real session recorded on 2026-05-07 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     The projector shows **black** for 10 min. Only tracking and recording run. It measures how flies behave
     with no visual stimulus, under the IR backlight that they cannot see. It is the baseline for the other
     experiments, and the 16 legacy darkness sessions were used to build the simulator's model flies.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">10 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `static/darkness_no_stimulus` | `darkness_no_stimulus` | 10 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![static/darkness_no_stimulus on the real rig](../assets/experiments/real/static__darkness_no_stimulus.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>static/darkness_no_stimulus</code> in a real session recorded on 2026-05-07 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![darkness_no_stimulus preview](../assets/experiments/static__darkness_no_stimulus.png){ loading=lazy width="320" }
+      <figcaption><code>static/darkness_no_stimulus</code>: the projector is black; only the flies (white circles, model flies in the simulator) move.</figcaption>
+    </figure>
+
 **Schedule:** one segment, `darkness`, `duration_s` (600 s).
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `duration_s` | 600 | s | run length |
-| `background` | `[0, 0, 0]` (code default, not in the YAML) | RGB drive 0–1 | arena colour |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `duration_s` | 600 | s | run length |
+    | `background` | `[0, 0, 0]` (code default, not in the YAML) | RGB drive 0–1 | arena colour |
 
 **Logged:** no per-fly fields beyond the framework columns (`seq`, `frame_id`, `fresh`, `t`, `id`); per update
 `segment_index`, `segment`. The tracking itself is in the `tracking` table of `data.h5`.
@@ -52,36 +65,49 @@ starting point for programmers who want to [write a new one](writing.md).
 
 ## Thermal quadrants
 
-`static/thermal_quadrants` · **open loop** · 60 min · legacy `thermal_quadrants`
-
-<figure markdown="span">
-  ![thermal_quadrants preview](../assets/experiments/static__thermal_quadrants.png){ loading=lazy width="320" }
-  <figcaption><code>static/thermal_quadrants</code> with the default colours: top-right blue, top-left red, bottom-left magenta, bottom-right black (as on the camera image).</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![static/thermal_quadrants on the real rig](../assets/experiments/real/static__thermal_quadrants.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>static/thermal_quadrants</code> in a real session recorded on 2026-04-17 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     Four static **quadrants** of colour for one hour. It records which quadrant each fly is in, so you can
     measure a preference. "Top" and "bottom" are as on the **camera image** (live view).
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">60 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `static/thermal_quadrants` | `thermal_quadrants` | 60 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![static/thermal_quadrants on the real rig](../assets/experiments/real/static__thermal_quadrants.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>static/thermal_quadrants</code> in a real session recorded on 2026-04-17 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![thermal_quadrants preview](../assets/experiments/static__thermal_quadrants.png){ loading=lazy width="320" }
+      <figcaption><code>static/thermal_quadrants</code> with the default colours: top-right blue, top-left red, bottom-left magenta, bottom-right black (as on the camera image).</figcaption>
+    </figure>
 
 The legacy script asked for the colours in pop-up dialogs; here they are in the config file, and tracking
 is now logged (legacy did not track or save anything).
 
 **Schedule:** one segment, `quadrants`, `duration_s` (3600 s).
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 1 | flies | number of flies |
-| `duration_s` | 3600 | s | run length |
-| `colors.top_right` | `[0, 0, 1]` | RGB | blue |
-| `colors.top_left` | `[1, 0, 0]` | RGB | red |
-| `colors.bottom_left` | `[1, 0, 1]` | RGB | magenta |
-| `colors.bottom_right` | `[0, 0, 0]` | RGB | black |
-| `rotation_deg` | 0 (code default, not in the YAML) | degrees | rotate all quadrants (positive = clockwise on the image, since y points down) |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 1 | flies | number of flies |
+    | `duration_s` | 3600 | s | run length |
+    | `colors.top_right` | `[0, 0, 1]` | RGB | blue |
+    | `colors.top_left` | `[1, 0, 0]` | RGB | red |
+    | `colors.bottom_left` | `[1, 0, 1]` | RGB | magenta |
+    | `colors.bottom_right` | `[0, 0, 0]` | RGB | black |
+    | `rotation_deg` | 0 (code default, not in the YAML) | degrees | rotate all quadrants (positive = clockwise on the image, since y points down) |
 
 **Logged per fly:** `quadrant` (`top_right`, `top_left`, `bottom_left`, `bottom_right`, or `""` when the fly is not tracked).
 
@@ -111,26 +137,37 @@ a = (np.arctan2(fly.y, fly.x) - self.rot) % (2 * np.pi)
 
 ## Sample (example for programmers) { #sample }
 
-`examples/sample` · **open loop** · 2 min 12 s · no legacy name
-
-<figure markdown="span">
-  ![sample preview](../assets/experiments/examples__sample.png){ loading=lazy width="900" }
-  <figcaption><code>examples/sample</code>: 6 s blue, 2 min magenta ring on blue, 6 s blue.</figcaption>
-</figure>
-
 !!! user "In plain words"
     A tiny demonstration: 6 s of blue, then a magenta ring (radius 50 mm, 5 mm wide) for 2 minutes, then 6 s
     of blue. It records whether each fly is on the ring. Use it to try the software (simulator, test runs),
     not for data.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">2 min 12 s</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `examples/sample` | none | 2 min 12 s |
+
+</div>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![sample preview](../assets/experiments/examples__sample.png){ loading=lazy width="900" }
+      <figcaption><code>examples/sample</code>: 6 s blue, 2 min magenta ring on blue, 6 s blue.</figcaption>
+    </figure>
+
 **Schedule:** `pre` 6 s → `stim` 120 s → `post` 6 s.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 4 | flies | number of flies (matches the synthetic camera) |
-| `duration_pre_s` / `duration_stim_s` / `duration_post_s` | 6 / 120 / 6 | s | segment durations |
-| `trail_radius_mm` / `trail_width_mm` | 50 / 5 | mm | ring |
-| `colors.background` / `colors.stimulus` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | blue / magenta |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 4 | flies | number of flies (matches the synthetic camera) |
+    | `duration_pre_s` / `duration_stim_s` / `duration_post_s` | 6 / 120 / 6 | s | segment durations |
+    | `trail_radius_mm` / `trail_width_mm` | 50 / 5 | mm | ring |
+    | `colors.background` / `colors.stimulus` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | blue / magenta |
 
 **Logged per fly:** `on_trail` (bool: within `trail_width_mm/2` of the ring, in **every** segment, not only `stim`)
 and `dist_trail_mm` (mm). Per update: `segment_index`, `segment`.
@@ -160,6 +197,52 @@ examples/sample: simulated 132 / 132 s with 4 model flies (darkness baseline (le
     - `n_targets: 4` equals the synthetic camera's default `camera.n_flies` (4), so synthetic runs need no `--n-targets`.
     - `registry.describe("examples/sample")` gives `loop: open`, `assay: sample`, `duration_s: 132.0`,
       `balanced: False`; it is one of the 28 ids that `tests/test_experiments.py` runs through the whole schedule.
+
+## Latency flash (rig check) { #latency-flash }
+
+!!! user "In plain words"
+    Not an experiment with flies: a **check of the rig's timing**. The whole arena switches between black and white
+    every 0.1–0.25 s, and each switch is triggered by a camera frame. The camera films the arena through the
+    polariser (IR backlight off), so it sees when the light really changed. The result is the full delay from "the
+    camera saw something" to "the fly sees the new picture". Measured 2026-12-01: **87 ms** median.
+    See [Performance](../technical/performance.md).
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">1 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `diagnostics/latency_flash` | — | 1 min |
+
+</div>
+
+<figure markdown="span">
+  ![diagnostics/latency_flash on the real rig](../assets/experiments/real/diagnostics__latency_flash.png){ loading=lazy width="900" }
+  <figcaption><b>On the real rig</b> (2026-12-01): camera frames of <code>diagnostics/latency_flash</code>, filmed through the polariser with the IR backlight off, so the camera sees the projected light.</figcaption>
+</figure>
+
+**Schedule:** one segment, `flash`, `duration_s` (60 s).
+
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 0 | flies | empty arena |
+    | `start_on` | `immediate` | | no tracking needed |
+    | `duration_s` | 60 | s | run length |
+    | `hold_min_s`, `hold_max_s` | 0.1, 0.25 | s | random time between switches |
+    | `color` | `[1, 1, 1]` | RGB drive 0–1 | the "on" colour |
+
+**Logged:** per update `lit` (0/1), with the framework's `frame_id` and `t_cam_ns` of the camera frame that caused it.
+
+??? tech "Under the hood: latency flash (`experiments/diagnostics/latency_flash/experiment.py`)"
+    - Run (camera and projector filters on the polarisers):
+      `python scripts/run_experiment.py diagnostics/latency_flash --no-metadata --set hardware.ir_backlight.enabled=false`
+    - Analyse: `python scripts/projector_latency.py --session <session folder>`. For each switch, it takes the
+      trigger frame's exposure start (camera clock, synced) and finds the first camera frame that shows the new light.
+      The brightness of that partly lit frame places the change inside its exposure. Results go to
+      `<rig.state_dir>/latency/e2e_<session>/`, because finished sessions are read-only.
+    - The projector part alone (flip → light, at ~1.25 kHz): `python scripts/projector_latency.py`.
 
 ## How to run
 

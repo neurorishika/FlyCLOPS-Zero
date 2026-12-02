@@ -55,6 +55,10 @@ python scripts/calibrations.py list [--all] | show [ID] | activate ID | status I
 python scripts/import_legacy_calibration.py <rig_config.json> legacy_<date>.h5   # then: calibrations.py add ... --kind imported
 python scripts/convert_flatfield.py <cal.h5>   # power-law flat-field -> response-table (new _lut.h5 file)
 python scripts/check_arena.py                  # physical arena edge vs active calibration (mm offset)
+python scripts/projector_latency.py [--fullscreen on|off] [--late-latch-ms MS]   # flip -> light (polarisers on, ~2 min)
+python scripts/projector_latency.py --analyze <rig.state_dir>/latency/<ts>        # re-analyse a projector test
+python scripts/run_experiment.py diagnostics/latency_flash --no-metadata --set hardware.ir_backlight.enabled=false
+python scripts/projector_latency.py --session <session dir>                       # end-to-end latency of that run
 ```
 
 ## Parity, faults, tests

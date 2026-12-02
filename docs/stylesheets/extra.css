@@ -45,3 +45,45 @@
 
 /* Reference > Configuration keys: keep each key name on one line (tables wrapped in <div class="cfg-table">) */
 .md-typeset .cfg-table td:first-child > code:first-child { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+
+/* ---- Wider content: long ids and tables need the room (2026-12-01) */
+.md-grid { max-width: 1440px; }
+/* short code in tables stays on one line ([0, 0, 1], burn_in); long ids may break after / or _ only */
+.md-typeset table:not([class]) td code { white-space: nowrap; }
+.md-typeset table:not([class]) td a code, .md-typeset table:not([class]) td code:only-child { white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+
+/* ---- Experiment catalogue cards (docs/tools/experiment_catalogue.py) */
+.md-typeset .grid.cards.exp-cards { grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: .8rem; }
+.md-typeset .grid.cards.exp-families { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+.md-typeset .exp-cards > ul > li { padding: .6rem .7rem .7rem; display: flex; flex-direction: column; }
+.md-typeset .exp-cards > ul > li > p { margin: .25rem 0; }
+.md-typeset .exp-cards > ul > li > p:first-child { margin: -.6rem -.7rem .4rem; line-height: 0; }
+.md-typeset .exp-cards > ul > li { overflow: hidden; }
+.md-typeset .exp-cards img.exp-thumb { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover;
+  border-radius: 8px 8px 0 0; border: 0; box-shadow: none; background: #111; }
+.md-typeset .exp-cards .exp-name { font-size: .78rem; overflow-wrap: anywhere; color: var(--md-typeset-color); }
+.md-typeset .exp-cards .exp-name:hover { color: var(--md-accent-fg-color); }
+.md-typeset .exp-tag { display: inline-block; font-size: .6rem; font-weight: 700; line-height: 1.4; padding: .05rem .45rem;
+  margin: 0 .15rem .15rem 0; border-radius: 1rem; background: var(--md-default-fg-color--lightest); color: var(--md-default-fg-color--light); }
+.md-typeset .exp-tag.exp-closed { background: #ef6c0022; color: #e65100; border: 1px solid #ef6c0066; }
+.md-typeset .exp-tag.exp-open { background: #1e88e522; color: #1565c0; border: 1px solid #1e88e566; }
+.md-typeset .exp-tag.exp-mixed { background: #8e24aa22; color: #7b1fa2; border: 1px solid #8e24aa66; }
+.md-typeset .exp-tag.exp-bal { background: #2e9d5b22; color: #2e7d32; border: 1px solid #2e9d5b66; }
+[data-md-color-scheme="slate"] .md-typeset .exp-tag.exp-closed { color: #ffb74d; }
+[data-md-color-scheme="slate"] .md-typeset .exp-tag.exp-open { color: #90caf9; }
+[data-md-color-scheme="slate"] .md-typeset .exp-tag.exp-mixed { color: #ce93d8; }
+[data-md-color-scheme="slate"] .md-typeset .exp-tag.exp-bal { color: #a5d6a7; }
+.md-typeset .exp-cards .exp-legacy { font-size: .62rem; color: var(--md-default-fg-color--light); }
+.md-typeset .exp-cards .exp-legacy code { font-size: .6rem; overflow-wrap: normal; word-break: normal; }
+.md-typeset .exp-cards > ul > li > p:not(:first-child) { font-size: .7rem; line-height: 1.45; }
+
+/* ---- Experiment fact panel on the family pages (ids, loop, length, legacy names) */
+.md-typeset .exp-facts { border: 1px solid var(--md-default-fg-color--lightest); border-left: 4px solid var(--md-primary-fg-color);
+  border-radius: 6px; padding: .5rem .8rem .2rem; margin: 1em 0; background: var(--md-code-bg-color); }
+.md-typeset .exp-facts > p { margin: .2rem 0 .4rem; }
+.md-typeset .exp-facts table:not([class]) { font-size: .68rem; margin: 0 0 .4rem; box-shadow: none; border: 0; background: transparent; }
+.md-typeset .exp-facts table:not([class]) th { background: transparent; padding: .3rem .6rem .3rem 0; color: var(--md-default-fg-color--light); font-weight: 600; }
+.md-typeset .exp-facts table:not([class]) td { padding: .25rem .6rem .25rem 0; border-top: 1px solid var(--md-default-fg-color--lightest); }
+.md-typeset .exp-facts .md-typeset__table { margin: 0; }
+/* pictures in tabs: no extra space above the figure */
+.md-typeset .tabbed-block > figure:first-child { margin-top: .6em; }

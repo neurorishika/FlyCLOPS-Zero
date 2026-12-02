@@ -33,8 +33,8 @@ All trail experiments share the building blocks in `experiments/trail/task.py` (
 ## The trail, the lasso and the task
 
 <figure markdown="span">
-  ![Trail geometry](../assets/diagrams/trail-geometry.svg){ width="620" }
-  <figcaption>Trail geometry (to scale for <code>closed_loop_trail/blueback</code>): ring of radius r = 50 mm and width w = 5 mm on a blue arena of radius 75 mm. Dashed: the task boundary, w/2 + 5 mm on either side of the ring. A lasso is drawn from a fly walking towards the ring.</figcaption>
+  ![Trail geometry](../assets/diagrams/trail-geometry.svg){ width="900" }
+  <figcaption>Trail geometry, to scale for <code>closed_loop_trail/blueback</code>: a ring of radius r = 50 mm and width w = 5 mm on a blue arena of radius 75 mm. Dashed: the task boundary, w/2 + 5 mm on either side of the ring (42.5 and 57.5 mm). The lasso leaves the fly in its direction of motion, curves onto the ring and then runs along it for roughly a third of the circle; drawn in the ring's colour, that part merges into the ring (dotted: the lasso's centre-line). The fly is drawn about twice life size.</figcaption>
 </figure>
 
 !!! user "In plain words"
@@ -87,38 +87,58 @@ stateDiagram-v2
 
 ## Closed-loop trail
 
-`trail/closed_loop_trail/{blueback, noblueback, thick_blueback, thin_blueback}` · **closed loop** · 16 min · legacy
-`closed_loop_trail_blueback`, `closed_loop_trail_noblueback`, `closed_loop_thick_trail_blueback`, `closed_loop_thin_trail_blueback`
-
-<figure markdown="span">
-  ![closed_loop_trail/blueback preview](../assets/experiments/trail__closed_loop_trail__blueback.png){ loading=lazy width="620" }
-  <figcaption><code>trail/closed_loop_trail/blueback</code> in the simulator: black burn-in, then the magenta ring on blue with a lasso leading one fly onto it. White circles are model flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/closed_loop_trail/blueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__blueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/blueback</code> in a real session recorded on 2026-02-04 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/closed_loop_trail/thin_blueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__thin_blueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/thin_blueback</code> in a real session recorded on 2026-01-30 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/closed_loop_trail/thick_blueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__thick_blueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/thick_blueback</code> in a real session recorded on 2026-01-30 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/closed_loop_trail/noblueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__noblueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/noblueback</code> in a real session recorded on 2026-01-30 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     After **1 min of black**, a ring appears and stays for **15 min**. When a fly walks towards the ring, a
     lasso is drawn in front of it and leads it onto the ring. This tests whether flies **follow a visual trail**
     and whether a guide path helps them find it.
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/closed_loop_trail/blueback` | `closed_loop_trail_blueback` | 16 min |
+| `trail/closed_loop_trail/noblueback` | `closed_loop_trail_noblueback` | 16 min |
+| `trail/closed_loop_trail/thick_blueback` | `closed_loop_thick_trail_blueback` | 16 min |
+| `trail/closed_loop_trail/thin_blueback` | `closed_loop_thin_trail_blueback` | 16 min |
+
+</div>
+
+=== "On the rig: blueback"
+
+    <figure markdown="span">
+      ![trail/closed_loop_trail/blueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__blueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/blueback</code> in a real session recorded on 2026-02-04 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "On the rig: thin_blueback"
+
+    <figure markdown="span">
+      ![trail/closed_loop_trail/thin_blueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__thin_blueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/thin_blueback</code> in a real session recorded on 2026-01-30 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "On the rig: thick_blueback"
+
+    <figure markdown="span">
+      ![trail/closed_loop_trail/thick_blueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__thick_blueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/thick_blueback</code> in a real session recorded on 2026-01-30 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "On the rig: noblueback"
+
+    <figure markdown="span">
+      ![trail/closed_loop_trail/noblueback on the real rig](../assets/experiments/real/trail__closed_loop_trail__noblueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/closed_loop_trail/noblueback</code> in a real session recorded on 2026-01-30 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator: blueback"
+
+    <figure markdown="span">
+      ![closed_loop_trail/blueback preview](../assets/experiments/trail__closed_loop_trail__blueback.png){ loading=lazy width="620" }
+      <figcaption><code>trail/closed_loop_trail/blueback</code> in the simulator: black burn-in, then the magenta ring on blue with a lasso leading one fly onto it. White circles are model flies.</figcaption>
+    </figure>
 
 | variant | ring radius | ring width | colours |
 |---|---|---|---|
@@ -129,18 +149,19 @@ stateDiagram-v2
 
 **Schedule:** `burn_in` 60 s (black `[0, 0, 0]`, no task; distances still logged) → `stim` 900 s. No counterbalancing.
 
-**Parameters** (`blueback.yaml`; the other variants differ only as in the table above):
+??? abstract "Parameters"
+    `blueback.yaml`; the other variants differ only as in the table above.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies (dataset runs: taken from the fly counts on the form) |
-| `burn_in_s` | 60 | s | blank lead-in |
-| `burn_in_background` | `[0, 0, 0]` | RGB drive 0–1 | arena colour during burn-in |
-| `stim_s` | 900 | s | ring duration. Legacy ran **960 s** (burn-in double-count bug): `--set experiment.stim_s=960` to match old sessions |
-| `radius` | 50 | mm | ring centre-line radius |
-| `width` | 5 | mm | ring width (also the lasso width and the "on trail" tolerance ± w/2) |
-| `background` | `[0, 0, 1]` | RGB | arena colour during `stim` |
-| `trail_color` | `[1, 0, 1]` | RGB | ring and lasso colour |
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies (dataset runs: taken from the fly counts on the form) |
+    | `burn_in_s` | 60 | s | blank lead-in |
+    | `burn_in_background` | `[0, 0, 0]` | RGB drive 0–1 | arena colour during burn-in |
+    | `stim_s` | 900 | s | ring duration. Legacy ran **960 s** (burn-in double-count bug): `--set experiment.stim_s=960` to match old sessions |
+    | `radius` | 50 | mm | ring centre-line radius |
+    | `width` | 5 | mm | ring width (also the lasso width and the "on trail" tolerance ± w/2) |
+    | `background` | `[0, 0, 1]` | RGB | arena colour during `stim` |
+    | `trail_color` | `[1, 0, 1]` | RGB | ring and lasso colour |
 
 Fixed in code: closed-loop rule, task boundary 5 mm, in-task timeout 10 s, lasso timeout 3 s, lasso
 parameters `LassoParams()` defaults (see [Lasso](#lasso-ode)).
@@ -158,22 +179,34 @@ parameters `LassoParams()` defaults (see [Lasso](#lasso-ode)).
 
 ## Surround trail with lassos
 
-`trail/surround_trail_lasso` · **closed loop** · 16 min · legacy `closed_loop_trail_surround`
-
-<figure markdown="span">
-  ![surround_trail_lasso preview](../assets/experiments/trail__surround_trail_lasso.png){ loading=lazy width="620" }
-  <figcaption><code>trail/surround_trail_lasso</code>: nothing but a disk of 10 mm radius around each fly; magenta while the fly is on the invisible ring or its own invisible lasso, blue otherwise.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/surround_trail_lasso on the real rig](../assets/experiments/real/trail__surround_trail_lasso.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/surround_trail_lasso</code> in a real session recorded on 2026-02-04 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     Same task as the closed-loop trail, but the ring and the lassos are **invisible**: the fly only sees the
     trail colour "under its feet". This separates following a *seen* trail from staying on a *felt* (locally
     lit) one.
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/surround_trail_lasso` | `closed_loop_trail_surround` | 16 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![trail/surround_trail_lasso on the real rig](../assets/experiments/real/trail__surround_trail_lasso.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/surround_trail_lasso</code> in a real session recorded on 2026-02-04 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![surround_trail_lasso preview](../assets/experiments/trail__surround_trail_lasso.png){ loading=lazy width="620" }
+      <figcaption><code>trail/surround_trail_lasso</code>: nothing but a disk of 10 mm radius around each fly; magenta while the fly is on the invisible ring or its own invisible lasso, blue otherwise.</figcaption>
+    </figure>
 
 Each fly carries a disk of light of 10 mm radius:
 
@@ -182,14 +215,15 @@ Each fly carries a disk of light of 10 mm radius:
 
 **Schedule:** `burn_in` 60 s black → `stim` 900 s.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `burn_in_s` / `burn_in_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in |
-| `stim_s` | 900 | s | stimulus duration |
-| `radius` / `width` | 50 / 5 | mm | invisible ring |
-| `surround_radius` | 10 | mm | radius of the disk drawn around each fly |
-| `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | disk colour off / on the trail |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `burn_in_s` / `burn_in_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in |
+    | `stim_s` | 900 | s | stimulus duration |
+    | `radius` / `width` | 50 / 5 | mm | invisible ring |
+    | `surround_radius` | 10 | mm | radius of the disk drawn around each fly |
+    | `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | disk colour off / on the trail |
 
 Differences from legacy: "on the lasso" uses the continuous distance to the path (legacy tested 30 discrete points).
 
@@ -201,21 +235,33 @@ Differences from legacy: "on the lasso" uses the continuous distance to the path
 
 ## Surround trail
 
-`trail/surround_trail` · **closed loop** · 16 min · legacy `closed_loop_trail_surround_nolasso`
-
-<figure markdown="span">
-  ![surround_trail preview](../assets/experiments/trail__surround_trail.png){ loading=lazy width="620" }
-  <figcaption><code>trail/surround_trail</code>: as above without lassos; the disk is magenta only on the invisible ring.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/surround_trail on the real rig](../assets/experiments/real/trail__surround_trail.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/surround_trail</code> in a real session recorded on 2026-04-08 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     An **invisible ring**; a disk of 10 mm radius around each fly lights up **magenta only while the fly is on the ring**.
     No lassos. In-task uses the **timer rule** (enter on the ring, leave after 10 s continuously off it).
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/surround_trail` | `closed_loop_trail_surround_nolasso` | 16 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![trail/surround_trail on the real rig](../assets/experiments/real/trail__surround_trail.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/surround_trail</code> in a real session recorded on 2026-04-08 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![surround_trail preview](../assets/experiments/trail__surround_trail.png){ loading=lazy width="620" }
+      <figcaption><code>trail/surround_trail</code>: as above without lassos; the disk is magenta only on the invisible ring.</figcaption>
+    </figure>
 
 Same schedule and keys as [surround trail with lassos](#surround-trail-with-lassos) (`burn_in_s` 60,
 `stim_s` 900, `radius` 50, `width` 5, `surround_radius` 10, blue / magenta).
@@ -227,29 +273,43 @@ Same schedule and keys as [surround trail with lassos](#surround-trail-with-lass
 
 ## Static trail
 
-`trail/static_trail/{blueback, noblueback, long_blueback}` · **open loop** · legacy
-`open_loop_trail_nolasso` and `trail_blueback_nolasso` (identical scripts) → `blueback`;
-`open_loop_trail_noblue_nolasso` → `noblueback`; `open_loop_trail_blueback` (and `skeleton.py`) → `long_blueback`
-
-<figure markdown="span">
-  ![static_trail/long_blueback preview](../assets/experiments/trail__static_trail__long_blueback.png){ loading=lazy width="620" }
-  <figcaption><code>trail/static_trail/long_blueback</code>: 15 min blue, 30 min magenta ring (r 42.5 mm) on blue, 15 min blue.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/static_trail/noblueback on the real rig](../assets/experiments/real/trail__static_trail__noblueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/static_trail/noblueback</code> in a real session recorded on 2026-04-23 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/static_trail/blueback on the real rig](../assets/experiments/real/trail__static_trail__blueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/static_trail/blueback</code> in a real session recorded on 2026-04-17 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     A ring that **does not react** to the flies (no lassos). It is the open-loop control for the trail
     experiments: do flies stay on a trail without any guidance? The experiment still records, with the timer
     rule, whether each fly is "in the task".
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">16 min – 60 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/static_trail/blueback` | `open_loop_trail_nolasso`, `trail_blueback_nolasso` | 16 min |
+| `trail/static_trail/noblueback` | `open_loop_trail_noblue_nolasso` | 16 min |
+| `trail/static_trail/long_blueback` | `open_loop_trail_blueback` | 60 min |
+
+</div>
+
+=== "On the rig: noblueback"
+
+    <figure markdown="span">
+      ![trail/static_trail/noblueback on the real rig](../assets/experiments/real/trail__static_trail__noblueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/static_trail/noblueback</code> in a real session recorded on 2026-04-23 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "On the rig: blueback"
+
+    <figure markdown="span">
+      ![trail/static_trail/blueback on the real rig](../assets/experiments/real/trail__static_trail__blueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/static_trail/blueback</code> in a real session recorded on 2026-04-17 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator: long_blueback"
+
+    <figure markdown="span">
+      ![static_trail/long_blueback preview](../assets/experiments/trail__static_trail__long_blueback.png){ loading=lazy width="620" }
+      <figcaption><code>trail/static_trail/long_blueback</code>: 15 min blue, 30 min magenta ring (r 42.5 mm) on blue, 15 min blue.</figcaption>
+    </figure>
 
 | variant | schedule | ring | colours |
 |---|---|---|---|
@@ -257,14 +317,15 @@ Same schedule and keys as [surround trail with lassos](#surround-trail-with-lass
 | `noblueback` | `pre` 60 s black → `stim` 900 s (16 min) | r 50, w 5 mm | red on black |
 | `long_blueback` | `pre` 900 s **blue** → `stim` 1800 s → `post` 900 s blue (60 min) | r 42.5, w 5 mm | magenta on blue |
 
-| key | default (`blueback`) | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `pre_s` / `pre_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in (called `pre`, not `burn_in`, as before) |
-| `stim_s` | 900 | s | ring duration |
-| `post_s` / `post_background` | — (`long_blueback`: 900 / `[0, 0, 1]`) | s / RGB | optional blank tail; omitted = no `post` segment |
-| `radius` / `width` | 50 / 5 | mm | ring |
-| `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | colours during `stim` |
+??? abstract "Parameters"
+    | key | default (`blueback`) | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `pre_s` / `pre_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in (called `pre`, not `burn_in`, as before) |
+    | `stim_s` | 900 | s | ring duration |
+    | `post_s` / `post_background` | — (`long_blueback`: 900 / `[0, 0, 1]`) | s / RGB | optional blank tail; omitted = no `post` segment |
+    | `radius` / `width` | 50 / 5 | mm | ring |
+    | `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | colours during `stim` |
 
 ??? tech "Under the hood: `StaticTrail` (`experiments/trail/static_trail/experiment.py`)"
     `TrailTask(..., lasso=False, task_rule="timer")`, `LOOP = "open"`. The schedule is `pre`, `stim` and, only if
@@ -274,27 +335,43 @@ Same schedule and keys as [surround trail with lassos](#surround-trail-with-lass
 
 ## Expanding trail
 
-`trail/expanding_trail/{blueback_slow, noblueback_slow, fast, fast_multi}` · **open loop** · legacy
-`closed_loop_trail_{blue,noblue}back_nolasso_dynamic`, `open_loop_trail_nolasso_dynamic`, `open_loop_trail_nolasso_dynamic_mult`
-
-<figure markdown="span">
-  ![expanding_trail/fast_multi preview](../assets/experiments/trail__expanding_trail__fast_multi.png){ loading=lazy width="900" }
-  <figcaption><code>trail/expanding_trail/fast_multi</code>: the 1 s burn-in, then three snapshots 2.5–3 s apart. A ring is born at 5 mm about every 6 s and vanishes when it reaches the arena edge, so one or two rings are visible.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/expanding_trail/fast_multi on the real rig](../assets/experiments/real/trail__expanding_trail__fast_multi.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/expanding_trail/fast_multi</code> in a real session recorded on 2026-03-11 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/expanding_trail/fast on the real rig](../assets/experiments/real/trail__expanding_trail__fast.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/expanding_trail/fast</code> in a real session recorded on 2026-02-09 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     A ring that **grows** from the centre outwards, then starts again. It never reacts to the flies (no
     lassos), even though two legacy script names say "closed_loop". It tests how flies respond to a moving trail.
+
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">4 min 1 s – 16 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/expanding_trail/blueback_slow` | `closed_loop_trail_blueback_nolasso_dynamic` | 16 min |
+| `trail/expanding_trail/noblueback_slow` | `closed_loop_trail_noblueback_nolasso_dynamic` | 16 min |
+| `trail/expanding_trail/fast` | `open_loop_trail_nolasso_dynamic` | 16 min |
+| `trail/expanding_trail/fast_multi` | `open_loop_trail_nolasso_dynamic_mult` | 4 min 1 s |
+
+</div>
+
+=== "On the rig: fast_multi"
+
+    <figure markdown="span">
+      ![trail/expanding_trail/fast_multi on the real rig](../assets/experiments/real/trail__expanding_trail__fast_multi.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/expanding_trail/fast_multi</code> in a real session recorded on 2026-03-11 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "On the rig: fast"
+
+    <figure markdown="span">
+      ![trail/expanding_trail/fast on the real rig](../assets/experiments/real/trail__expanding_trail__fast.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/expanding_trail/fast</code> in a real session recorded on 2026-02-09 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator: fast_multi"
+
+    <figure markdown="span">
+      ![expanding_trail/fast_multi preview](../assets/experiments/trail__expanding_trail__fast_multi.png){ loading=lazy width="900" }
+      <figcaption><code>trail/expanding_trail/fast_multi</code>: the 1 s burn-in, then three snapshots 2.5–3 s apart. A ring is born at 5 mm about every 6 s and vanishes when it reaches the arena edge, so one or two rings are visible.</figcaption>
+    </figure>
 
 | variant | growth | cycle | colours | in-task logging rule |
 |---|---|---|---|---|
@@ -306,18 +383,19 @@ Same schedule and keys as [surround trail with lassos](#surround-trail-with-lass
 **Schedule:** `burn_in` 60 s black → `stim` 900 s (16 min); `fast_multi`: `burn_in` **1 s** → `stim` 240 s (4 min 1 s).
 The rings restart at the start of each segment.
 
-| key | default (`fast`) | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `burn_in_s` / `burn_in_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in |
-| `stim_s` | 900 | s | stimulus duration |
-| `rings.start` / `rings.end` | 5 / 75 | mm | radius at the start / end of the growth |
-| `rings.expansion_s` | 10 | s | time to grow from start to end |
-| `rings.hold_s` | 0 | s | time held at `end` before restarting (single-ring variants) |
-| `rings.spawn_fraction` | — (`fast_multi`: 0.6) | 0–1 | if set: start a new ring when the newest has covered this fraction of its growth |
-| `width` | 5 | mm | ring width |
-| `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | colours |
-| `in_task_rule` | `timer` | `closed_loop` \| `timer` | only how in-task is **logged** |
+??? abstract "Parameters"
+    | key | default (`fast`) | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `burn_in_s` / `burn_in_background` | 60 / `[0, 0, 0]` | s / RGB | blank lead-in |
+    | `stim_s` | 900 | s | stimulus duration |
+    | `rings.start` / `rings.end` | 5 / 75 | mm | radius at the start / end of the growth |
+    | `rings.expansion_s` | 10 | s | time to grow from start to end |
+    | `rings.hold_s` | 0 | s | time held at `end` before restarting (single-ring variants) |
+    | `rings.spawn_fraction` | — (`fast_multi`: 0.6) | 0–1 | if set: start a new ring when the newest has covered this fraction of its growth |
+    | `width` | 5 | mm | ring width |
+    | `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | colours |
+    | `in_task_rule` | `timer` | `closed_loop` \| `timer` | only how in-task is **logged** |
 
 `distance_from_trail` is the distance to the **nearest** ring; `frame_record` logs `radius` (the oldest ring) and `n_rings`.
 
@@ -330,34 +408,47 @@ The rings restart at the start of each segment.
 
 ## Background alternation
 
-`trail/background_alternation` · **open loop** · 22 min · legacy `closed_loop_trail_alternation_nolasso`
-
-<figure markdown="span">
-  ![background_alternation preview](../assets/experiments/trail__background_alternation.png){ loading=lazy width="620" }
-  <figcaption><code>trail/background_alternation</code>: black pre, red 3 mm ring on black, magenta 5 mm ring on blue, black post.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/background_alternation on the real rig](../assets/experiments/real/trail__background_alternation.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/background_alternation</code> in a real session recorded on 2026-05-07 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     A static ring (no lassos) shown first as **red on black (3 mm)** for 10 min, then as **magenta on blue
     (5 mm)** for 10 min, with 1 min of black before and after. It compares the two colour schemes in the same
     flies.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-open">open loop</span> <span class="exp-tag">22 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/background_alternation` | `closed_loop_trail_alternation_nolasso` | 22 min |
+
+</div>
+
+=== "On the real rig"
+
+    <figure markdown="span">
+      ![trail/background_alternation on the real rig](../assets/experiments/real/trail__background_alternation.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/background_alternation</code> in a real session recorded on 2026-05-07 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![background_alternation preview](../assets/experiments/trail__background_alternation.png){ loading=lazy width="620" }
+      <figcaption><code>trail/background_alternation</code>: black pre, red 3 mm ring on black, magenta 5 mm ring on blue, black post.</figcaption>
+    </figure>
+
 **Schedule:** `pre` 60 s → `noblueback` 600 s → `blueback` 600 s → `post` 60 s (the blocks repeat `n_repeats` times).
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `pre_s` / `post_s` | 60 / 60 | s | blank periods |
-| `blank_background` | `[0, 0, 0]` | RGB | colour of `pre` and `post` |
-| `block_s` | 600 | s | duration of each block |
-| `n_repeats` | 1 | — | how many times the block sequence is repeated |
-| `blocks` | `noblueback`: black / red / 3 mm; `blueback`: blue / magenta / 5 mm | list | each `{name, background, trail_color, width}` |
-| `radius` | 50 | mm | ring radius |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `pre_s` / `post_s` | 60 / 60 | s | blank periods |
+    | `blank_background` | `[0, 0, 0]` | RGB | colour of `pre` and `post` |
+    | `block_s` | 600 | s | duration of each block |
+    | `n_repeats` | 1 | — | how many times the block sequence is repeated |
+    | `blocks` | `noblueback`: black / red / 3 mm; `blueback`: blue / magenta / 5 mm | list | each `{name, background, trail_color, width}` |
+    | `radius` | 50 | mm | ring radius |
 
 In-task is logged with the closed-loop rule and carries over between blocks. The in-task test uses the
 width actually drawn (legacy always used 3 mm). The first block's width is logged during `pre`.
@@ -371,28 +462,39 @@ width actually drawn (legacy always used 3 mm). The first block's width is logge
 
 ## Blindness alternation
 
-`trail/blindness_alternation` · **closed loop** · 6 min · legacy `blindness_trail_alternation` (`blindness_verification/closed_loop_trail_alternation*.py`)
-
-<figure markdown="span">
-  ![blindness_alternation preview](../assets/experiments/trail__blindness_alternation.png){ loading=lazy width="900" }
-  <figcaption><code>trail/blindness_alternation</code>: black pre, magenta-on-blue and red-on-black blocks with lassos, black post.</figcaption>
-</figure>
-
 !!! user "In plain words"
     A short check that flies **can see** the stimulus: the closed-loop ring with lassos, switching every
     minute between **magenta on blue** and **red on black**. Blind flies (or flies that cannot see red) should
     not react differently between the two.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">6 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/blindness_alternation` | `blindness_trail_alternation` | 6 min |
+
+</div>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![blindness_alternation preview](../assets/experiments/trail__blindness_alternation.png){ loading=lazy width="900" }
+      <figcaption><code>trail/blindness_alternation</code>: black pre, magenta-on-blue and red-on-black blocks with lassos, black post.</figcaption>
+    </figure>
+
 **Schedule:** `pre` 60 s → `blueback` 60 s → `noblueback` 60 s → `blueback` 60 s → `noblueback` 60 s → `post` 60 s.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `pre_s` / `post_s` / `blank_background` | 60 / 60 / `[0, 0, 0]` | s / RGB | blank periods |
-| `block_s` | 60 | s | block duration |
-| `n_repeats` | 2 | — | repeats of the block sequence |
-| `blocks` | `blueback`: blue / magenta; `noblueback`: black / red | list | `{name, background, trail_color}` |
-| `radius` / `width` | 50 / 3 | mm | ring |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `pre_s` / `post_s` / `blank_background` | 60 / 60 / `[0, 0, 0]` | s / RGB | blank periods |
+    | `block_s` | 60 | s | block duration |
+    | `n_repeats` | 2 | — | repeats of the block sequence |
+    | `blocks` | `blueback`: blue / magenta; `noblueback`: black / red | list | `{name, background, trail_color}` |
+    | `radius` / `width` | 50 / 3 | mm | ring |
 
 Lassos and in-task state carry over from block to block.
 
@@ -403,39 +505,54 @@ Lassos and in-task state carry over from block to block.
 
 ## Trail–surround alternation { #trail-surround-alternation }
 
-`trail/trail_surround_alternation/{blueback, noblueback}` · **mixed** · 22 min · legacy
-`trail_alternation_surround_blueback`, `trail_alternation_surround_noblueback` (also `trail_surround_altnernation_blueback.py`)
-
-<figure markdown="span">
-  ![trail_surround_alternation/blueback preview](../assets/experiments/trail__trail_surround_alternation__blueback.png){ loading=lazy width="900" }
-  <figcaption><code>trail/trail_surround_alternation/blueback</code>: black burn-in, visible ring, then surround disks.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/trail_surround_alternation/blueback on the real rig](../assets/experiments/real/trail__trail_surround_alternation__blueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/trail_surround_alternation/blueback</code> in a real session recorded on 2026-05-19 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
-<figure markdown="span">
-  ![trail/trail_surround_alternation/noblueback on the real rig](../assets/experiments/real/trail__trail_surround_alternation__noblueback.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> <code>trail/trail_surround_alternation/noblueback</code> in a real session recorded on 2026-05-19 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
-</figure>
-
 !!! user "In plain words"
     After 2 min of black, the ring is **visible** for 10 min (open loop), then **hidden** for 10 min while a
     disk of 10 mm radius around each fly lights up in the trail colour whenever the fly is on the ring (closed loop).
     No lassos.
 
+<div class="exp-facts" markdown>
+
+<span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">22 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `trail/trail_surround_alternation/blueback` | `trail_alternation_surround_blueback` | 22 min |
+| `trail/trail_surround_alternation/noblueback` | `trail_alternation_surround_noblueback` | 22 min |
+
+</div>
+
+=== "On the rig: blueback"
+
+    <figure markdown="span">
+      ![trail/trail_surround_alternation/blueback on the real rig](../assets/experiments/real/trail__trail_surround_alternation__blueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/trail_surround_alternation/blueback</code> in a real session recorded on 2026-05-19 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "On the rig: noblueback"
+
+    <figure markdown="span">
+      ![trail/trail_surround_alternation/noblueback on the real rig](../assets/experiments/real/trail__trail_surround_alternation__noblueback.png){ loading=lazy width="900" }
+      <figcaption><b>On the real rig:</b> <code>trail/trail_surround_alternation/noblueback</code> in a real session recorded on 2026-05-19 with the legacy system (same paradigm; camera image with the projected stimulus blended on top, frames at 15/40/65/90 % of the run). Dark specks are the flies.</figcaption>
+    </figure>
+
+=== "Simulator: blueback"
+
+    <figure markdown="span">
+      ![trail_surround_alternation/blueback preview](../assets/experiments/trail__trail_surround_alternation__blueback.png){ loading=lazy width="900" }
+      <figcaption><code>trail/trail_surround_alternation/blueback</code>: black burn-in, visible ring, then surround disks.</figcaption>
+    </figure>
+
 **Schedule:** `burn_in` 120 s → `trail` 600 s → `surround` 600 s.
 
-| key | default (`blueback`) | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 5 | flies | number of flies |
-| `burn_in_s` / `burn_in_background` | 120 / `[0, 0, 0]` | s / RGB | blank lead-in |
-| `trail_s` / `surround_s` | 600 / 600 | s | segment durations |
-| `radius` / `width` | 50 / 5 | mm | ring |
-| `surround_radius` | 10 | mm | disk around each fly in `surround` |
-| `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` (`noblueback`: `[0, 0, 0]` / `[1, 0, 0]`) | RGB | colours |
+??? abstract "Parameters"
+    | key | default (`blueback`) | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 5 | flies | number of flies |
+    | `burn_in_s` / `burn_in_background` | 120 / `[0, 0, 0]` | s / RGB | blank lead-in |
+    | `trail_s` / `surround_s` | 600 / 600 | s | segment durations |
+    | `radius` / `width` | 50 / 5 | mm | ring |
+    | `surround_radius` | 10 | mm | disk around each fly in `surround` |
+    | `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` (`noblueback`: `[0, 0, 0]` / `[1, 0, 0]`) | RGB | colours |
 
 In-task uses the timer rule and carries over from `trail` to `surround`.
 

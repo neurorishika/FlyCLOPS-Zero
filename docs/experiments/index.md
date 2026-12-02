@@ -13,263 +13,384 @@ How it works during a run:
 4. The script also writes down, for every fly, what it saw and what state it was in (for example "on the
    trail" or "inside the stripe").
 
-This page explains the words used on the experiment pages and lists every experiment that exists.
+Below: the four **families**, then **every experiment** as a card with a picture from the real rig (or, for the
+few without a real recording, from the simulator). The words used on these pages (open / closed loop, segments,
+counterbalancing …) are explained in [Key ideas](concepts.md).
 
+## Families
 
-!!! info "Pictures on the family pages"
-    Each experiment has a **preview** (one panel per segment, drawn by the simulator with model flies, so you can see every
-    segment) and, for 21 of the 28 experiments, an **"On the real rig"** strip: four frames from a real recorded session
-    (camera image with the projected stimulus blended on top). The real sessions were run with the legacy system using the
-    same paradigm; the stimulus geometry and timing are the same in FlyCLOPS-Zero
-    ([legacy parity](../technical/legacy-parity.md)).
+<!-- FAMILIES -->
+<div class="grid cards exp-cards exp-families" markdown>
 
-## Closed loop and open loop
+-   [![Trail family](../assets/experiments/thumbs/trail__closed_loop_trail__blueback.jpg){ .exp-thumb loading=lazy }](trail.md)
 
-!!! user "In plain words"
-    **Open loop**: the picture does **not** depend on the flies. **Closed loop**: the picture **reacts** to
-    the flies. The loop type goes into the run's name (the **run tag**): `co` = closed, `ol` = open, `mixed`.
+    [**Trail family**](trail.md){ .exp-name }
 
-| loop | run tag | what it means | examples |
-|---|---|---|---|
-| **Open** | `ol` | the picture does not depend on the flies; they are still tracked and recorded | a static ring, a stripe, a moving grating |
-| **Closed** | `co` | the picture reacts to the flies | a path appears in front of a fly walking towards the ring; a disk lights up around a fly while it stands on an invisible ring |
-| **Mixed** | `mixed` | some parts of the run are open loop and others closed loop | 10 min of a visible ring, then 10 min of the "surround" disk |
+    <span class="exp-tag">17 experiments</span>
 
-??? tech "Under the hood"
-    Every experiment class must set `LOOP = "closed" | "open" | "mixed"`; `registry.load_experiment_class`
-    refuses a class without it. `LOOP` follows **what is drawn**, not the legacy script name: several
-    legacy "closed_loop_…" scripts drew nothing that depends on the flies (`background_alternation`, the
-    two `expanding_trail/*_slow` variants, `strip_sequence`), so they are `open` here. The run tag is
-    `{YYYYMMDD}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig.id}_{M}m_{F}f` (see
-    [Datasets & groups](../user-guide/datasets.md)).
+    Rings ("trails") of light the flies can follow. Lassos guide a fly onto the ring; some versions only light up a disk around a fly while it is on an invisible ring.
 
-## Segments and schedules
+-   [![Strip family](../assets/experiments/thumbs/strip__gradient_motion.jpg){ .exp-thumb loading=lazy }](strip.md)
 
-!!! user "In plain words"
-    A run is split into **segments**: named blocks of time, one after the other. The list of segments is the
-    **schedule**; the run ends by itself when the last segment is over.
+    [**Strip family**](strip.md){ .exp-name }
 
-A typical run is
+    <span class="exp-tag">7 experiments</span>
 
-| segment | what the flies see | how long |
-|---|---|---|
-| `burn_in` | a black arena (the flies settle) | 60 s |
-| `stim` | the stimulus | 900 s (15 min) |
+    Straight bands, gradients and moving gratings through the arena centre, often in a counterbalanced order.
 
-- The run console shows the schedule as a coloured timeline with a cursor.
-- Burn-in and other blank segments **are recorded** (camera video and tracking), unlike in the old
-  FlyProjection rig.
+-   [![Chord family](../assets/experiments/thumbs/chord__closed_loop_chord_blueback.jpg){ .exp-thumb loading=lazy }](chord.md)
 
-??? tech "Under the hood"
-    `flyclopszero.experiments.base.Schedule([("burn_in", 60), ("stim", 900, {...})])` builds an ordered list
-    of `Segment(index, name, start, duration, params)`. `schedule.at(t)` returns the segment in effect with
-    `seg.t` = time within it; `schedule.total` is the run length, and `Experiment.is_finished(t)` returns true
-    once `t >= schedule.total` (the experiment stage then ends the run with reason `schedule_complete`).
-    Segment names may repeat (`blindness_alternation` has `blueback, noblueback, blueback, noblueback`);
-    the `index` is unique. The default `frame_record` logs `segment_index` and `segment` on every update,
-    and `Experiment.entered(seg)` logs a `segment` event the first time a segment is seen. Helpers:
-    `Schedule.alternating(a, b, n_repeats, pre, post, start_with_b)` and `Schedule.shuffled(segments, rng, pre, post)`.
+    [**Chord family**](chord.md){ .exp-name }
 
-    For hardware checks, `--fit-duration S` (config `experiment.fit_duration_s`) scales every segment so the
-    whole schedule takes `S` seconds; `--duration S` (`experiment.max_duration_s`) cuts the run at `S` seconds.
+    <span class="exp-tag">1 experiment</span>
 
-## Counterbalancing
+    A line through the arena centre that appears, parallel to the fly's heading, when the fly walks inward.
+
+-   [![Static & example](../assets/experiments/thumbs/static__thermal_quadrants.jpg){ .exp-thumb loading=lazy }](static.md)
+
+    [**Static & example**](static.md){ .exp-name }
+
+    <span class="exp-tag">4 experiments</span>
+
+    Controls (darkness, fixed colour quadrants) and the short example experiment for programmers.
+
+</div>
+<!-- /FAMILIES -->
+
+## All experiments { #catalogue }
 
 !!! user "In plain words"
-    Some experiments show several **conditions** (for example a stripe, a gradient and a grating). So that a
-    fly's tiredness or habituation does not mix with the effect of the condition, each new run gets the order
-    that has been used **least** so far, for the same kind of flies. You don't choose the order.
+    One card per experiment. The **badges** say whether the picture reacts to the flies (**closed loop**), is
+    fixed (**open loop**) or both in turn (**mixed**), how long a run takes (blank parts included), and whether
+    the order of conditions changes from run to run (**counterbalanced**). Click a card for the details,
+    parameters and pictures.
 
-- **"The same kind of flies"** means: the same **dataset**, the same **group** (genotype × manipulation,
-  e.g. `OrcoCsChr [ATR]`) and the same **sex**.
-- **What counts:** only runs that **completed** and that you **included** in the review. A rejected run
-  frees its slot, so the next run repeats that order. A new dataset starts from zero.
-- **When:** the order is picked when you press **Start run**, shown in the review, and stored in the run's
-  `metadata.json`.
+??? info "About the pictures"
+    Most thumbnails are a frame from a **real recorded session** on the rig (camera image with the projected
+    stimulus blended on top, about 40 % into the run). Those sessions were run with the legacy system using the same
+    paradigm; the stimulus geometry and timing are the same in FlyCLOPS-Zero ([legacy parity](../technical/legacy-parity.md)).
+    Experiments that have no real recording show the **simulator preview** instead (model flies as white circles).
+    The family pages show every segment.
 
-Two schemes are used:
+<!-- CATALOGUE -->
+### Trail family { #cat-trail }
 
-| scheme | candidate orders | used by |
-|---|---|---|
-| `permutations` | every possible order (3 conditions: 6, 5 conditions: 120) | `strip/gradient_motion`, `strip/randomized_strip_surround_smooth`, `strip/randomized_strip_surround_gradient_grating` |
-| `williams` | the rows of a **Williams square**: each condition appears once in every position, and every ordered pair of conditions is adjacent exactly once (needs an even number of conditions; 6 conditions: 6 orders) | `strip/gradient_width_variation` |
+Rings ("trails") of light the flies can follow. Lassos guide a fly onto the ring; some versions only light up a disk around a fly while it is on an invisible ring. Details, parameters and pictures: [Trail family](trail.md).
 
-??? tech "Under the hood"
-    An experiment calls `self.ctx.balanced_order(conditions, scheme)` in `setup()`
-    (`ExperimentContext.balanced_order`, `src/flyclopszero/experiments/base.py`). It calls
-    `ordering.select_balanced_order(conditions, ctx.order_history, ctx.rng, scheme)`:
+<div class="grid cards exp-cards" markdown>
 
-    1. `candidate_orders` builds all permutations, or the rows of `williams_square(n)` (first row
-       `0, 1, n-1, 2, n-2, …`; row `r` adds `r` mod `n`).
-    2. `count_orders` counts how often each candidate occurs in the history.
-    3. The pool of least-used candidates is taken and one is drawn with the run's seeded RNG.
+-   [![trail/closed_loop_trail/blueback: frame from a real rig session](../assets/experiments/thumbs/trail__closed_loop_trail__blueback.jpg){ .exp-thumb loading=lazy }](trail.md#closed-loop-trail)
 
-    It returns and logs (`segment_order` event) a dict: `order`, `scheme`, `n_candidates`, `n_history`,
-    `n_history_matching`, `min_count`, `pool_size`. The experiment stage writes it to
-    `experiment_setup.json` (`order`), and the supervisor copies it to `metadata.json: balance.order`.
+    [**closed_loop_trail/blueback**](trail.md#closed-loop-trail){ .exp-name }
 
-    The history comes from the supervisor (`run/session.py: prepare_run`): the balancing **cell** is
-    `datasets.schema.balance_cell(pre, exp_id)` = `{experiment, genotype: group_label(pre), sex}`, and
-    `Dataset.order_history(cell)` collects `balance.order.order` from earlier runs for which
-    `counts_for_balancing(meta)` is true (`run.status == "completed"` and `post.decision == "include"`).
-    Test runs (no dataset) get an empty history. The legacy `data/order_history/` CSVs are no longer read.
-    `registry.describe()` flags an experiment as `balanced` if its source contains `balanced_order(`.
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
 
-## Variants
+    Magenta ring r 50 mm, 5 mm wide, on blue; lassos guide flies onto it
 
-!!! user "In plain words"
-    Some experiments come in **variants**: the same procedure with different numbers or colours. For example
-    the closed-loop trail exists as `blueback` (magenta ring on blue), `noblueback` (red ring on black),
-    `thick_blueback` (20 mm ring) and `thin_blueback` (1.5 mm ring). Each variant is its own experiment: a
-    dataset uses exactly one, and counterbalancing never mixes them.
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>blueback</code></span>
 
-??? tech "Under the hood"
-    A folder with `experiment.py` and **one** `config.yaml` is one experiment. A folder with several
-    `<variant>.yaml` files (and no `config.yaml`; having both is an error) gives one experiment per file.
-    The YAML may only contain `experiment:` (numbers, colours, durations) and `legacy:` (old script names);
-    anything that changes *behaviour* (lassos on/off, surround vs visible, a different schedule shape or
-    ordering rule) is a separate `experiment.py`. See [Writing a new experiment](writing.md#step-3-the-config).
+-   [![trail/closed_loop_trail/noblueback: frame from a real rig session](../assets/experiments/thumbs/trail__closed_loop_trail__noblueback.jpg){ .exp-thumb loading=lazy }](trail.md#closed-loop-trail)
 
-## Experiment ids and legacy names
+    [**closed_loop_trail/noblueback**](trail.md#closed-loop-trail){ .exp-name }
 
-!!! user "In plain words"
-    Every experiment has an **id**: its folder path under `experiments/`, plus the variant name if there is
-    one. Examples: `trail/surround_trail`, `trail/closed_loop_trail/blueback`. Wherever the software asks
-    for an experiment you can also type the **old FlyProjection script name** (`closed_loop_trail_blueback`)
-    or just the last part of the id if it is unique (`gradient_motion`).
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
 
-| you type | resolves to | why |
-|---|---|---|
-| `trail/closed_loop_trail/blueback` | `trail/closed_loop_trail/blueback` | full id |
-| `closed_loop_trail_blueback` | `trail/closed_loop_trail/blueback` | legacy name in `blueback.yaml` |
-| `gradient_motion` | `strip/gradient_motion` | unique last component (and legacy name) |
-| `blueback` | error: ambiguous | four variants are called `blueback` |
+    Red ring r 50 mm, 5 mm wide, on black; lassos guide flies onto it
 
-??? tech "Under the hood"
-    `registry._scan()` walks `experiments/` (skipping folders that start with `.` or `_`). For a folder
-    `rel` with `experiment.py`: `config.yaml` → id `rel`; `v.yaml` → id `rel/v`. `legacy:` may be a string
-    or a list. `registry.resolve(name)` accepts a full id (optionally prefixed `experiments/`), then any id
-    whose `legacy` list contains `name` or whose last component equals `name`; more than one hit raises
-    `KeyError("… is ambiguous")`. `registry.family(id)` is the first path component (`trail`), used as the
-    default assay label (`Experiment.ASSAY` overrides it). List everything with:
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>noblueback</code></span>
 
-    ```bash
-    python -c "from flyclopszero.experiments import registry; print('\n'.join(registry.discover()))"
-    ```
+-   [![trail/closed_loop_trail/thick_blueback: frame from a real rig session](../assets/experiments/thumbs/trail__closed_loop_trail__thick_blueback.jpg){ .exp-thumb loading=lazy }](trail.md#closed-loop-trail)
 
-## Catalogue
+    [**closed_loop_trail/thick_blueback**](trail.md#closed-loop-trail){ .exp-name }
 
-!!! user "In plain words"
-    All 28 experiments. **Loop**: `closed` / `open` / `mixed` (see above). **Duration** is the full schedule,
-    blank parts included. **Balanced** = the order of conditions is counterbalanced. Click the family to see
-    the details, pictures and parameters.
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
 
-### Trail family
+    Magenta ring r 40 mm, 20 mm wide, on blue, with lassos
 
-Rings ("trails") of light the flies can follow; lassos guide a fly onto the ring. Details: [Trail family](trail.md).
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>thick_<wbr>trail_<wbr>blueback</code></span>
 
-| experiment and legacy name | loop, duration | what the flies see |
-|---|---|---|
-| [`trail/closed_loop_trail/blueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_trail_blueback` | closed, 16 min | magenta ring r 50 mm, 5 mm wide, on blue; lassos guide flies onto it |
-| [`trail/closed_loop_trail/noblueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_trail_noblueback` | closed, 16 min | same, red ring on black |
-| [`trail/closed_loop_trail/thick_blueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_thick_trail_blueback` | closed, 16 min | magenta ring r 40 mm, 20 mm wide, on blue, with lassos |
-| [`trail/closed_loop_trail/thin_blueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_thin_trail_blueback` | closed, 16 min | magenta ring r 40 mm, 1.5 mm wide, on blue, with lassos |
-| [`trail/surround_trail_lasso`](trail.md#surround-trail-with-lassos)<br>legacy: `closed_loop_trail_surround` | closed, 16 min | invisible ring and lassos; a disk of 10 mm radius around each fly turns magenta while it is on them |
-| [`trail/surround_trail`](trail.md#surround-trail)<br>legacy: `closed_loop_trail_surround_nolasso` | closed, 16 min | invisible ring; a disk of 10 mm radius around each fly turns magenta while it is on the ring |
-| [`trail/static_trail/blueback`](trail.md#static-trail)<br>legacy: `open_loop_trail_nolasso`, `trail_blueback_nolasso` | open, 16 min | static magenta ring r 50 mm on blue, no lassos |
-| [`trail/static_trail/noblueback`](trail.md#static-trail)<br>legacy: `open_loop_trail_noblue_nolasso` | open, 16 min | static red ring r 50 mm on black |
-| [`trail/static_trail/long_blueback`](trail.md#static-trail)<br>legacy: `open_loop_trail_blueback` | open, 60 min | 15 min blue, 30 min magenta ring r 42.5 mm on blue, 15 min blue |
-| [`trail/expanding_trail/blueback_slow`](trail.md#expanding-trail)<br>legacy: `closed_loop_trail_blueback_nolasso_dynamic` | open, 16 min | magenta ring on blue growing 5 → 60 mm over 10 min |
-| [`trail/expanding_trail/noblueback_slow`](trail.md#expanding-trail)<br>legacy: `closed_loop_trail_noblueback_nolasso_dynamic` | open, 16 min | red ring on black growing 5 → 60 mm over 10 min |
-| [`trail/expanding_trail/fast`](trail.md#expanding-trail)<br>legacy: `open_loop_trail_nolasso_dynamic` | open, 16 min | magenta ring on blue growing 5 → 75 mm every 10 s |
-| [`trail/expanding_trail/fast_multi`](trail.md#expanding-trail)<br>legacy: `open_loop_trail_nolasso_dynamic_mult` | open, 4 min 1 s | overlapping expanding magenta rings on blue |
-| [`trail/background_alternation`](trail.md#background-alternation)<br>legacy: `closed_loop_trail_alternation_nolasso` | open, 22 min | 10 min red 3 mm ring on black, then 10 min magenta 5 mm ring on blue |
-| [`trail/blindness_alternation`](trail.md#blindness-alternation)<br>legacy: `blindness_trail_alternation` | closed, 6 min | ring with lassos, magenta-on-blue and red-on-black blocks of 60 s, twice |
-| [`trail/trail_surround_alternation/blueback`](trail.md#trail-surround-alternation)<br>legacy: `trail_alternation_surround_blueback` | mixed, 22 min | 10 min visible magenta ring on blue, then 10 min surround disk |
-| [`trail/trail_surround_alternation/noblueback`](trail.md#trail-surround-alternation)<br>legacy: `trail_alternation_surround_noblueback` | mixed, 22 min | same, red on black |
+-   [![trail/closed_loop_trail/thin_blueback: frame from a real rig session](../assets/experiments/thumbs/trail__closed_loop_trail__thin_blueback.jpg){ .exp-thumb loading=lazy }](trail.md#closed-loop-trail)
 
-### Strip family
+    [**closed_loop_trail/thin_blueback**](trail.md#closed-loop-trail){ .exp-name }
 
-Straight bands, gradients and gratings through the arena centre. Details: [Strip family](strip.md).
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
 
-| experiment and legacy name | loop, duration, balanced | what the flies see |
-|---|---|---|
-| [`strip/strip_sequence/blueback`](strip.md#strip-sequence)<br>legacy: `closed_loop_trail_strip_blueback` | open, 11 min, balanced: no | one vertical 10 mm magenta strip on blue |
-| [`strip/strip_sequence/noblueback`](strip.md#strip-sequence)<br>legacy: `closed_loop_trail_strip_noblueback` | open, 21 min, balanced: no | vertical red strip on black, 5 mm then 10 mm |
-| [`strip/strip_surround_alternation`](strip.md#strip-surround-alternation)<br>legacy: `strip_alternation_surround_noblueback` | mixed, 30 min, balanced: no | horizontal 20 mm red strip, then a disk of 5 mm radius around each fly inside the (invisible) strip |
-| [`strip/randomized_strip_surround_smooth`](strip.md#randomized-strip-surround-smooth)<br>legacy: `randomized_strip_surround_smooth` | mixed, 30 min, balanced: yes (6 orders) | horizontal strip, strip-surround and smooth gradient |
-| [`strip/randomized_strip_surround_gradient_grating`](strip.md#randomized-strip-surround-gradient-grating)<br>legacy: `randomized_strip_surround_gradient_grating` | mixed, 30 min, balanced: yes (120 orders) | blank, strip, strip-surround, gradient, moving grating (vertical) |
-| [`strip/gradient_motion`](strip.md#gradient-motion)<br>legacy: `gradient_motion` | open, 21 min, balanced: yes (6 orders) | blank, static gradient, moving grating |
-| [`strip/gradient_width_variation`](strip.md#gradient-width-variation)<br>legacy: `gradient_width_variation` | open, 30 min, balanced: yes (Williams, 6 orders) | darkness and five gradient widths |
+    Magenta ring r 40 mm, 1.5 mm wide, on blue, with lassos
 
-### Chord family
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>thin_<wbr>trail_<wbr>blueback</code></span>
 
-Details: [Chord family](chord.md).
+-   [![trail/surround_trail_lasso: frame from a real rig session](../assets/experiments/thumbs/trail__surround_trail_lasso.jpg){ .exp-thumb loading=lazy }](trail.md#surround-trail-with-lassos)
 
-| experiment and legacy name | loop, duration | what the flies see |
-|---|---|---|
-| [`chord/closed_loop_chord_blueback`](chord.md#closed-loop-chord)<br>legacy: `closed_loop_chord_blueback` | closed, 1 min | a red line through the centre, parallel to the fly's heading, when the fly walks towards the centre |
+    [**surround_trail_lasso**](trail.md#surround-trail-with-lassos){ .exp-name }
 
-### Static family and example
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
 
-Details: [Static & example](static.md).
+    Invisible ring and lassos; a disk of 10 mm radius around each fly turns magenta while it is on them
 
-| experiment and legacy name | loop, duration | what the flies see |
-|---|---|---|
-| [`static/darkness_no_stimulus`](static.md#darkness-no-stimulus)<br>legacy: `darkness_no_stimulus` | open, 10 min | nothing (projector black); tracking and recording only |
-| [`static/thermal_quadrants`](static.md#thermal-quadrants)<br>legacy: `thermal_quadrants` | open, 60 min | four coloured quadrants (blue, red, magenta, black) |
-| [`examples/sample`](static.md#sample)<br>legacy: — | open, 2 min 12 s | example for programmers: 6 s blue, 2 min magenta ring, 6 s blue |
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>surround</code></span>
 
-??? tech "Under the hood"
-    The table was produced with `registry.discover()` and `registry.describe(id)` (dry `setup()` with an empty
-    balancing history, arena 75 mm). Reproduce it:
+-   [![trail/surround_trail: frame from a real rig session](../assets/experiments/thumbs/trail__surround_trail.jpg){ .exp-thumb loading=lazy }](trail.md#surround-trail)
 
-    ```python
-    from flyclopszero.experiments import registry
-    for i in registry.discover():
-        d = registry.describe(i)
-        print(i, d["legacy"], d["loop"], d["duration_s"], d["balanced"])
-    ```
+    [**surround_trail**](trail.md#surround-trail){ .exp-name }
 
-    `describe()` is also what fills the experiment list in the **New dataset** dialog of the run console
-    (id, legacy names, the first paragraph of the module docstring, loop and duration). If the dry setup
-    raises, `describe()` returns the error in `setup_error` and logs a warning (`dry setup of … failed`);
-    the dialog then shows the duration as `?`.
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">16 min</span>
 
-## Colours and intensities
+    Invisible ring; a disk of 10 mm radius around each fly turns magenta while it is on the ring
 
-!!! user "In plain words"
-    Colours in the experiment files are three numbers **red, green, blue**, each from 0 to 1. A number like
-    `0.5` means **half the drive** of that projector channel, not half the light. The rig corrects the
-    projector so a given number gives the same brightness everywhere in the arena.
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>surround_<wbr>nolasso</code></span>
 
-| colour | meaning |
-|---|---|
-| `[1, 0, 0]` | full red |
-| `[0, 0, 1]` | full blue |
-| `[1, 0, 1]` | magenta |
-| `[0, 0, 0]` | black (off) |
+-   [![trail/static_trail/blueback: frame from a real rig session](../assets/experiments/thumbs/trail__static_trail__blueback.jpg){ .exp-thumb loading=lazy }](trail.md#static-trail)
 
-??? tech "Under the hood"
-    Colour values are **drive levels** (the legacy meaning), made spatially uniform by the flat-field
-    correction: the shader outputs `R⁻¹(g · R(in))` per channel, where `R` is the measured response curve and
-    `g` the per-pixel gain (see [Illumination uniformity](../technical/uniformity.md)). Because `R` is not
-    linear (red gains only +9.5 % of light from 90 → 100 % drive), a linear ramp in drive (the strip
-    gradients) is **not** a linear ramp in light. In experiments, the projector filter is either red (red-only
-    stimulation) or none.
+    [**static_trail/blueback**](trail.md#static-trail){ .exp-name }
 
-## Units and coordinates
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">16 min</span>
 
-!!! user "In plain words"
-    Experiments measure everything in **millimetres from the arena centre**, seconds and degrees/radians. The
-    arena is 75 mm in radius. "Up" and "down" in the experiment files are as on the **camera image** (the
-    live view), not as you stand at the rig.
+    Static magenta ring r 50 mm on blue, no lassos
 
-??? tech "Under the hood"
-    Origin at the arena centre, **x right, y down** (camera image axes), mm; angles in radians, 0 = +x,
-    positive towards +y. Speeds in mm/s. Only `Calibration` converts between camera px, projector px and mm.
-    Membership tests ("is the fly on the stimulus?") are computed from geometry, never read back from the
-    projector image.
+    <span class="exp-legacy">legacy: <code>open_<wbr>loop_<wbr>trail_<wbr>nolasso</code>, <code>trail_<wbr>blueback_<wbr>nolasso</code></span>
+
+-   [![trail/static_trail/noblueback: frame from a real rig session](../assets/experiments/thumbs/trail__static_trail__noblueback.jpg){ .exp-thumb loading=lazy }](trail.md#static-trail)
+
+    [**static_trail/noblueback**](trail.md#static-trail){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">16 min</span>
+
+    Static red ring r 50 mm on black
+
+    <span class="exp-legacy">legacy: <code>open_<wbr>loop_<wbr>trail_<wbr>noblue_<wbr>nolasso</code></span>
+
+-   [![trail/static_trail/long_blueback: simulator preview](../assets/experiments/thumbs/trail__static_trail__long_blueback.jpg){ .exp-thumb loading=lazy }](trail.md#static-trail)
+
+    [**static_trail/long_blueback**](trail.md#static-trail){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">60 min</span>
+
+    15 min blue, 30 min magenta ring r 42.5 mm on blue, 15 min blue
+
+    <span class="exp-legacy">legacy: <code>open_<wbr>loop_<wbr>trail_<wbr>blueback</code></span>
+
+-   [![trail/expanding_trail/blueback_slow: simulator preview](../assets/experiments/thumbs/trail__expanding_trail__blueback_slow.jpg){ .exp-thumb loading=lazy }](trail.md#expanding-trail)
+
+    [**expanding_trail/blueback_slow**](trail.md#expanding-trail){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">16 min</span>
+
+    Magenta ring on blue growing 5 → 60 mm over 10 min
+
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>blueback_<wbr>nolasso_<wbr>dynamic</code></span>
+
+-   [![trail/expanding_trail/noblueback_slow: simulator preview](../assets/experiments/thumbs/trail__expanding_trail__noblueback_slow.jpg){ .exp-thumb loading=lazy }](trail.md#expanding-trail)
+
+    [**expanding_trail/noblueback_slow**](trail.md#expanding-trail){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">16 min</span>
+
+    Red ring on black growing 5 → 60 mm over 10 min
+
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>noblueback_<wbr>nolasso_<wbr>dynamic</code></span>
+
+-   [![trail/expanding_trail/fast: frame from a real rig session](../assets/experiments/thumbs/trail__expanding_trail__fast.jpg){ .exp-thumb loading=lazy }](trail.md#expanding-trail)
+
+    [**expanding_trail/fast**](trail.md#expanding-trail){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">16 min</span>
+
+    Magenta ring on blue growing 5 → 75 mm every 10 s
+
+    <span class="exp-legacy">legacy: <code>open_<wbr>loop_<wbr>trail_<wbr>nolasso_<wbr>dynamic</code></span>
+
+-   [![trail/expanding_trail/fast_multi: frame from a real rig session](../assets/experiments/thumbs/trail__expanding_trail__fast_multi.jpg){ .exp-thumb loading=lazy }](trail.md#expanding-trail)
+
+    [**expanding_trail/fast_multi**](trail.md#expanding-trail){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">4 min 1 s</span>
+
+    Overlapping expanding magenta rings on blue
+
+    <span class="exp-legacy">legacy: <code>open_<wbr>loop_<wbr>trail_<wbr>nolasso_<wbr>dynamic_<wbr>mult</code></span>
+
+-   [![trail/background_alternation: frame from a real rig session](../assets/experiments/thumbs/trail__background_alternation.jpg){ .exp-thumb loading=lazy }](trail.md#background-alternation)
+
+    [**background_alternation**](trail.md#background-alternation){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">22 min</span>
+
+    10 min red 3 mm ring on black, then 10 min magenta 5 mm ring on blue
+
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>alternation_<wbr>nolasso</code></span>
+
+-   [![trail/blindness_alternation: simulator preview](../assets/experiments/thumbs/trail__blindness_alternation.jpg){ .exp-thumb loading=lazy }](trail.md#blindness-alternation)
+
+    [**blindness_alternation**](trail.md#blindness-alternation){ .exp-name }
+
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">6 min</span>
+
+    Ring with lassos, magenta-on-blue and red-on-black blocks of 60 s, twice
+
+    <span class="exp-legacy">legacy: <code>blindness_<wbr>trail_<wbr>alternation</code></span>
+
+-   [![trail/trail_surround_alternation/blueback: frame from a real rig session](../assets/experiments/thumbs/trail__trail_surround_alternation__blueback.jpg){ .exp-thumb loading=lazy }](trail.md#trail-surround-alternation)
+
+    [**trail_surround_alternation/blueback**](trail.md#trail-surround-alternation){ .exp-name }
+
+    <span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">22 min</span>
+
+    10 min visible magenta ring on blue, then 10 min surround disk
+
+    <span class="exp-legacy">legacy: <code>trail_<wbr>alternation_<wbr>surround_<wbr>blueback</code></span>
+
+-   [![trail/trail_surround_alternation/noblueback: frame from a real rig session](../assets/experiments/thumbs/trail__trail_surround_alternation__noblueback.jpg){ .exp-thumb loading=lazy }](trail.md#trail-surround-alternation)
+
+    [**trail_surround_alternation/noblueback**](trail.md#trail-surround-alternation){ .exp-name }
+
+    <span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">22 min</span>
+
+    10 min visible red ring on black, then 10 min surround disk
+
+    <span class="exp-legacy">legacy: <code>trail_<wbr>alternation_<wbr>surround_<wbr>noblueback</code></span>
+
+</div>
+
+### Strip family { #cat-strip }
+
+Straight bands, gradients and moving gratings through the arena centre, often in a counterbalanced order. Details, parameters and pictures: [Strip family](strip.md).
+
+<div class="grid cards exp-cards" markdown>
+
+-   [![strip/strip_sequence/blueback: frame from a real rig session](../assets/experiments/thumbs/strip__strip_sequence__blueback.jpg){ .exp-thumb loading=lazy }](strip.md#strip-sequence)
+
+    [**strip_sequence/blueback**](strip.md#strip-sequence){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">11 min</span>
+
+    One vertical 10 mm magenta strip on blue
+
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>strip_<wbr>blueback</code></span>
+
+-   [![strip/strip_sequence/noblueback: simulator preview](../assets/experiments/thumbs/strip__strip_sequence__noblueback.jpg){ .exp-thumb loading=lazy }](strip.md#strip-sequence)
+
+    [**strip_sequence/noblueback**](strip.md#strip-sequence){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">21 min</span>
+
+    Vertical red strip on black, 5 mm then 10 mm
+
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>trail_<wbr>strip_<wbr>noblueback</code></span>
+
+-   [![strip/strip_surround_alternation: frame from a real rig session](../assets/experiments/thumbs/strip__strip_surround_alternation.jpg){ .exp-thumb loading=lazy }](strip.md#strip-surround-alternation)
+
+    [**strip_surround_alternation**](strip.md#strip-surround-alternation){ .exp-name }
+
+    <span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">30 min</span>
+
+    Horizontal 20 mm red strip, then a disk of 5 mm radius around each fly inside the (invisible) strip
+
+    <span class="exp-legacy">legacy: <code>strip_<wbr>alternation_<wbr>surround_<wbr>noblueback</code></span>
+
+-   [![strip/randomized_strip_surround_smooth: frame from a real rig session](../assets/experiments/thumbs/strip__randomized_strip_surround_smooth.jpg){ .exp-thumb loading=lazy }](strip.md#randomized-strip-surround-smooth)
+
+    [**randomized_strip_surround_smooth**](strip.md#randomized-strip-surround-smooth){ .exp-name }
+
+    <span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">30 min</span> <span class="exp-tag exp-bal">counterbalanced</span>
+
+    Horizontal strip, strip-surround and smooth gradient
+
+    <span class="exp-legacy">legacy: <code>randomized_<wbr>strip_<wbr>surround_<wbr>smooth</code></span>
+
+-   [![strip/randomized_strip_surround_gradient_grating: frame from a real rig session](../assets/experiments/thumbs/strip__randomized_strip_surround_gradient_grating.jpg){ .exp-thumb loading=lazy }](strip.md#randomized-strip-surround-gradient-grating)
+
+    [**randomized_strip_surround_gradient_grating**](strip.md#randomized-strip-surround-gradient-grating){ .exp-name }
+
+    <span class="exp-tag exp-mixed">mixed loop</span> <span class="exp-tag">30 min</span> <span class="exp-tag exp-bal">counterbalanced</span>
+
+    Blank, strip, strip-surround, gradient, moving grating (vertical)
+
+    <span class="exp-legacy">legacy: <code>randomized_<wbr>strip_<wbr>surround_<wbr>gradient_<wbr>grating</code></span>
+
+-   [![strip/gradient_motion: frame from a real rig session](../assets/experiments/thumbs/strip__gradient_motion.jpg){ .exp-thumb loading=lazy }](strip.md#gradient-motion)
+
+    [**gradient_motion**](strip.md#gradient-motion){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">21 min</span> <span class="exp-tag exp-bal">counterbalanced</span>
+
+    Blank, static gradient, moving grating
+
+    <span class="exp-legacy">legacy: <code>gradient_<wbr>motion</code></span>
+
+-   [![strip/gradient_width_variation: frame from a real rig session](../assets/experiments/thumbs/strip__gradient_width_variation.jpg){ .exp-thumb loading=lazy }](strip.md#gradient-width-variation)
+
+    [**gradient_width_variation**](strip.md#gradient-width-variation){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">30 min</span> <span class="exp-tag exp-bal">counterbalanced</span>
+
+    Darkness and five gradient widths
+
+    <span class="exp-legacy">legacy: <code>gradient_<wbr>width_<wbr>variation</code></span>
+
+</div>
+
+### Chord family { #cat-chord }
+
+A line through the arena centre that appears, parallel to the fly's heading, when the fly walks inward. Details, parameters and pictures: [Chord family](chord.md).
+
+<div class="grid cards exp-cards" markdown>
+
+-   [![chord/closed_loop_chord_blueback: simulator preview](../assets/experiments/thumbs/chord__closed_loop_chord_blueback.jpg){ .exp-thumb loading=lazy }](chord.md#closed-loop-chord)
+
+    [**closed_loop_chord_blueback**](chord.md#closed-loop-chord){ .exp-name }
+
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">1 min</span>
+
+    A red line through the centre, parallel to the fly's heading, when the fly walks towards the centre
+
+    <span class="exp-legacy">legacy: <code>closed_<wbr>loop_<wbr>chord_<wbr>blueback</code></span>
+
+</div>
+
+### Static & example { #cat-static }
+
+Controls (darkness, fixed colour quadrants) and the short example experiment for programmers. Details, parameters and pictures: [Static & example](static.md).
+
+<div class="grid cards exp-cards" markdown>
+
+-   [![static/darkness_no_stimulus: frame from a real rig session](../assets/experiments/thumbs/static__darkness_no_stimulus.jpg){ .exp-thumb loading=lazy }](static.md#darkness-no-stimulus)
+
+    [**darkness_no_stimulus**](static.md#darkness-no-stimulus){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">10 min</span>
+
+    Nothing (projector black); tracking and recording only
+
+    <span class="exp-legacy">legacy: <code>darkness_<wbr>no_<wbr>stimulus</code></span>
+
+-   [![static/thermal_quadrants: frame from a real rig session](../assets/experiments/thumbs/static__thermal_quadrants.jpg){ .exp-thumb loading=lazy }](static.md#thermal-quadrants)
+
+    [**thermal_quadrants**](static.md#thermal-quadrants){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">60 min</span>
+
+    Four coloured quadrants (blue, red, magenta, black)
+
+    <span class="exp-legacy">legacy: <code>thermal_<wbr>quadrants</code></span>
+
+-   [![diagnostics/latency_flash: frame from a real rig session](../assets/experiments/thumbs/diagnostics__latency_flash.jpg){ .exp-thumb loading=lazy }](static.md#latency-flash)
+
+    [**latency_flash**](static.md#latency-flash){ .exp-name }
+
+    <span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">1 min</span>
+
+    Rig check, no flies: whole arena black <-> white every 0.1-0.25 s; camera filmed through the polariser
+
+-   [![examples/sample: simulator preview](../assets/experiments/thumbs/examples__sample.jpg){ .exp-thumb loading=lazy }](static.md#sample)
+
+    [**sample**](static.md#sample){ .exp-name }
+
+    <span class="exp-tag exp-open">open loop</span> <span class="exp-tag">2 min 12 s</span>
+
+    Example for programmers: 6 s blue, 2 min magenta ring, 6 s blue
+
+</div>
+<!-- /CATALOGUE -->
 
 ## How to run an experiment
 
@@ -313,6 +434,7 @@ and the simulator below are for rehearsals and checks: they are not part of any 
 
 ## See also
 
+- [Key ideas](concepts.md): loop types, segments, counterbalancing, variants, names, colours, units
 - [Trail family](trail.md), [Strip family](strip.md), [Chord family](chord.md), [Static & example](static.md)
 - [Writing a new experiment](writing.md)
 - [Experiment stage (technical)](../technical/experiment-stage.md)

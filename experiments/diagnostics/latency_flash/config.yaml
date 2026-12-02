@@ -1,0 +1,8 @@
+# Black <-> white over the whole arena with random holds; camera on the polariser, IR off.
+experiment:
+  n_targets: 0
+  start_on: immediate
+  duration_s: 60
+  hold_min_s: 0.1
+  hold_max_s: 0.25
+  color: [1, 1, 1]

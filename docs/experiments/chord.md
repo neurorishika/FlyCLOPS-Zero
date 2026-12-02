@@ -10,12 +10,22 @@ It is a closed-loop stimulus that is always "ahead" of the fly. It comes from th
 
 ## Closed-loop chord
 
-`chord/closed_loop_chord_blueback` · **closed loop** · 1 min · legacy `closed_loop_chord_blueback`
+<div class="exp-facts" markdown>
 
-<figure markdown="span">
-  ![closed_loop_chord_blueback preview](../assets/experiments/chord__closed_loop_chord_blueback.png){ loading=lazy width="320" }
-  <figcaption><code>chord/closed_loop_chord_blueback</code> in the simulator: a red chord (100 mm long, 8 mm wide) through the centre, parallel to the heading of the model fly that triggered it.</figcaption>
-</figure>
+<span class="exp-tag exp-closed">closed loop</span> <span class="exp-tag">1 min</span>
+
+| experiment id | legacy name | length |
+|---|---|---|
+| `chord/closed_loop_chord_blueback` | `closed_loop_chord_blueback` | 1 min |
+
+</div>
+
+=== "Simulator preview"
+
+    <figure markdown="span">
+      ![closed_loop_chord_blueback preview](../assets/experiments/chord__closed_loop_chord_blueback.png){ loading=lazy width="320" }
+      <figcaption><code>chord/closed_loop_chord_blueback</code> in the simulator: a red chord (100 mm long, 8 mm wide) through the centre, parallel to the heading of the model fly that triggered it.</figcaption>
+    </figure>
 
 ```text
                  .-------------.
@@ -40,17 +50,18 @@ It is a closed-loop stimulus that is always "ahead" of the fly. It comes from th
 **Schedule:** one segment, `stim` 60 s. Segments come from the YAML list `segments` (each `{name, duration_s, params}`);
 a segment with `params: {show: false}` runs with the arena blue and the task paused.
 
-| key | default | unit | meaning |
-|---|---|---|---|
-| `n_targets` | 1 | flies | number of flies |
-| `background` | `[0, 0, 1]` | RGB drive 0–1 | arena colour |
-| `chord_color` | `[1, 0, 0]` | RGB | line colour |
-| `segments` | `[{name: stim, duration_s: 60}]` | list | schedule; optional `params.show` (default true) |
-| `chord.half_length` | 50.0 | mm | half the line length (legacy "imaginary engagement circle" radius) |
-| `chord.width` | 7.98 | mm | line width (legacy 100 px) |
-| `chord.max_engagement_angle_deg` | 15 | degrees | maximum angle between the direction of motion and the direction to the centre |
-| `chord.min_speed_mm_s` | 11.96 | mm/s | minimum raw speed (legacy 150 px/s) |
-| `chord.timeout_s` | 3.0 | s | how long a line stays |
+??? abstract "Parameters"
+    | key | default | unit | meaning |
+    |---|---|---|---|
+    | `n_targets` | 1 | flies | number of flies |
+    | `background` | `[0, 0, 1]` | RGB drive 0–1 | arena colour |
+    | `chord_color` | `[1, 0, 0]` | RGB | line colour |
+    | `segments` | `[{name: stim, duration_s: 60}]` | list | schedule; optional `params.show` (default true) |
+    | `chord.half_length` | 50.0 | mm | half the line length (legacy "imaginary engagement circle" radius) |
+    | `chord.width` | 7.98 | mm | line width (legacy 100 px) |
+    | `chord.max_engagement_angle_deg` | 15 | degrees | maximum angle between the direction of motion and the direction to the centre |
+    | `chord.min_speed_mm_s` | 11.96 | mm/s | minimum raw speed (legacy 150 px/s) |
+    | `chord.timeout_s` | 3.0 | s | how long a line stays |
 
 Not in the YAML (code defaults of `ChordParams`): `max_angular_velocity` π/4 rad/s, `path_steps` 30.
 

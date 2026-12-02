@@ -154,6 +154,7 @@ nav:
       - Bill of materials: hardware/bom.md
   - Experiments:
       - experiments/index.md
+      - Key ideas: experiments/concepts.md
       - Trail family: experiments/trail.md
       - Strip family: experiments/strip.md
       - Chord family: experiments/chord.md

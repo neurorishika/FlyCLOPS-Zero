@@ -80,7 +80,7 @@ The plan of the run, written before the clock starts (real file from a test run)
 A counterbalanced experiment adds `order`: the dict from `balanced_order` (`order`, `scheme`,
 `n_candidates`, `n_history`, `n_history_matching`, `min_count`, `pool_size`). After the run,
 `RunSession.record_outcome` copies it to `metadata.json: balance.order`, which is what later runs'
-`order_history` reads. See [Counterbalancing](../experiments/index.md#counterbalancing).
+`order_history` reads. See [Counterbalancing](../experiments/concepts.md#counterbalancing).
 
 ## The experiment clock and the init timeout
 
