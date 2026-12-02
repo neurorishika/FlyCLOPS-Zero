@@ -1,6 +1,7 @@
 # Build the MkDocs site and publish it on GitHub Pages:
 #   https://neurorishika.github.io/FlyCLOPS-Zero/
-# Runs on every push to flyclops-v1 or main that touches the docs, and by hand (Actions tab ->
+# Runs on every push to main that touches the docs (the github-pages environment deploys from main
+# only; work on flyclops-v1 is published when it is merged), and by hand (Actions tab ->
 # "Docs" -> "Run workflow"). One-time repository setting: Settings -> Pages -> Source:
 # "GitHub Actions". Package versions match the flyclops-zero conda env; Python is 3.12 because
 # runners no longer ship 3.9, and the docs need no rig code to run (mkdocstrings reads the
@@ -9,7 +10,7 @@ name: Docs
 
 on:
   push:
-    branches: [flyclops-v1, main]
+    branches: [main]
     paths: [docs/**, mkdocs.yml, src/**, processes/**, experiments/**, .github/workflows/docs.yml]
   workflow_dispatch:
 

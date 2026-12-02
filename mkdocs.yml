@@ -5,7 +5,7 @@ copyright: Rutalab · FlyCLOPS-Zero documentation
 repo_name: FlyCLOPS-Zero
 repo_url: https://github.com/neurorishika/FlyCLOPS-Zero
 site_url: https://neurorishika.github.io/FlyCLOPS-Zero/
-edit_uri: edit/flyclops-v1/docs/
+edit_uri: edit/main/docs/
 docs_dir: docs
 site_dir: site
 strict: false

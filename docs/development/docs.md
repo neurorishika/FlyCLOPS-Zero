@@ -49,12 +49,14 @@ is harmless (signatures are just not re-formatted).
 ## Publishing (GitHub Pages)
 
 The site is online at <https://neurorishika.github.io/FlyCLOPS-Zero/>. The workflow
-`.github/workflows/docs.yml` builds it with `mkdocs build` and publishes it on every push to `flyclops-v1` or
-`main` that touches the docs or the code (the API pages are generated from the source), and by hand from the
-**Actions** tab (**Docs → Run workflow**). Nothing has to be built locally: commit the Markdown and the images and
+`.github/workflows/docs.yml` builds it with `mkdocs build` and publishes it on every push to `main` that touches
+the docs or the code (the API pages are generated from the source), and by hand from the **Actions** tab
+(**Docs → Run workflow**). Pages deploys only from `main`: work on `flyclops-v1` goes online when it is merged. Nothing has to be built locally: commit the Markdown and the images and
 push.
 
-One-time repository setting: **Settings → Pages → Source: GitHub Actions**. `docs/agent/` (agent notes) and
+Repository settings (done 2026-12-02): **Settings → Pages → Source: GitHub Actions**; About: description, website
+(the Pages URL) and topics; wiki and projects off (the docs are the site); head branches deleted after merge;
+Dependabot vulnerability alerts on. `docs/agent/` (agent notes) and
 `docs/tools/` (the scripts that make the figures) are excluded from the site (`exclude_docs` in `mkdocs.yml`).
 
 ## Layout of `docs/`
