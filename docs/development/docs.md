@@ -59,7 +59,7 @@ Which folder holds which kind of page or image.
 | `docs/technical/` | technical guide, one page per subsystem |
 | `docs/reference/` | command line, configuration keys, data files, events, Python API |
 | `docs/development/` | this section |
-| `docs/assets/` | favicon, `screenshots/<tool>/`, `real/`, `experiments/`, `figures/`, `diagrams/` and `hardware/` (CAD exports, `schematics/*.svg`) images |
+| `docs/assets/` | `brand/` (logos, header wordmark, favicon: `docs/tools/brand_assets.py`), `screenshots/<tool>/`, `real/`, `experiments/`, `figures/`, `diagrams/` and `hardware/` (CAD exports, `schematics/*.svg`) images |
 | `docs/tools/` | scripts that remake the real-footage screenshots, CAD figures, cut files and BOM tables (documented in the repo, `docs/agent/docs-tooling.md`, not on this site) |
 | `docs/agent/` | engineering notes for coding agents (`AGENTS.md`); excluded from the site (`exclude_docs`) |
 | `docs/includes/abbreviations.md` | abbreviations appended to every page (hover tooltips); add terms here, not on pages |

@@ -7,6 +7,29 @@
   --md-admonition-icon--tech: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64z"/></svg>');
   --md-admonition-icon--safety: url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5zm-1 6h2v6h-2zm0 8h2v2h-2z"/></svg>');
 }
+/* Branding (from the FlyCLOPS logo, docs/tools/brand_assets.py): black header with the white
+   wordmark and a "Zero" tag, the logo's red (#d7382f) as accent and link colour. */
+:root, [data-md-color-scheme="default"] {
+  --md-primary-fg-color: #111111; --md-primary-fg-color--light: #2a2a2a; --md-primary-fg-color--dark: #000000;
+  --md-primary-bg-color: #ffffff; --md-primary-bg-color--light: rgba(255,255,255,.7);
+  --md-accent-fg-color: #d7382f; --md-accent-fg-color--transparent: rgba(215,56,47,.1);
+  --md-typeset-a-color: #b8302a;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #000000; --md-primary-fg-color--light: #1a1a1a; --md-primary-fg-color--dark: #000000;
+  --md-accent-fg-color: #ff6b5e; --md-accent-fg-color--transparent: rgba(255,107,94,.12);
+  --md-typeset-a-color: #ff7a6e;
+}
+.md-header__button.md-logo { display: inline-flex; align-items: center; padding: .2rem .4rem; }
+.md-header__button.md-logo img { height: 1.7rem; width: auto; }
+.md-header__button.md-logo::after { content: "Zero"; margin-left: .45rem; padding: .05rem .4rem; border: 1px solid #d7382f;
+  border-radius: .7rem; color: #fff; font-size: .62rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: 1.4; }
+/* the wordmark already names the system: the header shows the page title only */
+.md-header__title .md-header__topic:first-child { display: none; }
+.md-header__title .md-header__topic + .md-header__topic { opacity: 1; transform: none; z-index: 0; pointer-events: auto; }
+.md-tabs { background-color: #1b1b1b; }
+.md-typeset .brand-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
 .md-typeset .admonition.user, .md-typeset details.user { border-color: #2e9d5b; }
 .md-typeset .user > .admonition-title, .md-typeset .user > summary { background-color: rgba(46,157,91,.12); }
 .md-typeset .user > .admonition-title::before, .md-typeset .user > summary::before {

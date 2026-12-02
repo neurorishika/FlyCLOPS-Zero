@@ -1,16 +1,20 @@
 """Shared dark theme for the operator GUIs (run console, calibration wizard, simulator).
 
 ``app()`` returns the QApplication, creating it with the Fusion style, the dark palette and
-the common style sheet if none exists yet. Widgets opt into the accented looks through
+the common style sheet and the FlyCLOPS window icon if none exists yet. Widgets opt into the accented looks through
 object names: ``primary`` (green action button), ``danger`` (red), ``seg`` (segmented
 toggle), ``chip`` (dim secondary text), ``tag`` (monospace), ``problems`` (red), ``big``.
 """
 
 from __future__ import annotations
 
+import os
 from typing import List, Optional
 
 from PySide2 import QtGui, QtWidgets
+
+# the FlyCLOPS lens mark (docs/assets/brand/), the window and taskbar icon of every GUI
+ICON = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "assets", "brand", "flyclops_mark.png")
 
 GOOD, BAD, WARN, DIM, ACCENT = "#4caf50", "#ef5350", "#ffa726", "#9e9e9e", "#42a5f5"
 
@@ -55,4 +59,6 @@ def app(argv: Optional[List[str]] = None) -> QtWidgets.QApplication:
         pal.setColor(QtGui.QPalette.Disabled, QtGui.QPalette.ButtonText, QtGui.QColor("#777"))
         a.setPalette(pal)
         a.setStyleSheet(STYLE)
+        if os.path.exists(ICON):
+            a.setWindowIcon(QtGui.QIcon(ICON))
     return a

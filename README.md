@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/flyclops_logo_dark.png">
-    <img src="docs/assets/brand/flyclops_logo_light.png" alt="FlyCLOPS: Closed Loop Optogenetic Projection System" width="640">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/flyclops_logo_on_dark.png">
+    <img src="docs/assets/brand/flyclops_logo_on_light.png" alt="FlyCLOPS: Closed Loop Optogenetic Projection System" width="640">
   </picture>
 </p>
 
@@ -9,7 +9,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.9-blue.svg)](https://www.python.org/downloads/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue)](docs/index.md)
+[![Docs](https://img.shields.io/badge/docs-online-d7382f)](https://neurorishika.github.io/FlyCLOPS-Zero/)
 [![Tests](https://img.shields.io/badge/tests-hardware--free-brightgreen)](tests/)
 
 **Real-time closed-loop projection rig for freely walking *Drosophila*.**
@@ -83,7 +83,7 @@ Finished runs are read-only; data and calibrations are backed up nightly
 
 ## 📚 Documentation
 
-A full MkDocs Material site with an operator guide (screenshots of every GUI page), the experiment catalogue, a
+**Online: <https://neurorishika.github.io/FlyCLOPS-Zero/>**. A full MkDocs Material site with an operator guide (screenshots of every GUI page), the experiment catalogue, a
 technical guide, CLI/config/data references and the Python API:
 
 ```bash

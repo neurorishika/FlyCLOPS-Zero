@@ -3,12 +3,12 @@ hide:
   - navigation
 ---
 
-# FlyCLOPS-Zero
+# FlyCLOPS-Zero { .brand-title }
 
-![FlyCLOPS: Closed Loop Optogenetic Projection System](assets/brand/flyclops_logo_light.png#only-light){ width="640" }
-![FlyCLOPS: Closed Loop Optogenetic Projection System](assets/brand/flyclops_logo_dark.png#only-dark){ width="640" }
+![FlyCLOPS: Closed Loop Optogenetic Projection System](assets/brand/flyclops_logo_on_light.png#only-light){ width="640" }
+![FlyCLOPS: Closed Loop Optogenetic Projection System](assets/brand/flyclops_logo_on_dark.png#only-dark){ width="640" }
 
-**Closed-loop projection rig for *Drosophila* behaviour.** A camera watches flies walking in a 75 mm-radius arena,
+**FlyCLOPS-Zero** is the software for the FlyCLOPS **closed-loop projection rig for *Drosophila* behaviour**. A camera watches flies walking in a 75 mm-radius arena,
 an experiment decides what light to draw where, and a projector draws it on the arena floor about 35 ms after the
 camera saw the flies — fast enough to react to each fly as it walks.
 

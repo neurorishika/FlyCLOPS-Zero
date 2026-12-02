@@ -351,3 +351,19 @@ from `docs/assets/experiments/catalogue.yaml` (curated order). `--check` exits 1
 `tests/test_experiments.py::test_docs_catalogue_covers_every_experiment` fails when an experiment has no entry.
 The family pages' fact panels and picture tabs were produced once by a restyle script (registry facts at the time);
 edit them by hand from now on.
+
+## Branding (2026-12-02)
+
+- Originals (not published): `assets/brand/flyclops_logo_source_black.png` (white lettering on black, the source of
+  everything below) and `flyclops_logo_source_white.png` (the user's light version, kept for reference).
+- `docs/tools/brand_assets.py` writes `docs/assets/brand/flyclops_logo_on_dark.png`, `flyclops_logo_on_light.png`
+  (transparent backgrounds; light version: neutral lettering and the lens's outer ring turned #212121, the P set to
+  the logo red #d7382f) and `flyclops_wordmark.png` (header: no tagline). Black is removed by colour-to-alpha; the
+  lens disk (found as the most disk-like bright component, the P outline is the runner-up) stays opaque; the glow
+  behind the P is dropped (pixels with alpha < 0.5 more than 3 px from solid) because off pure black it shows as a
+  grey square.
+- Site: black header (`primary: custom` / `accent: custom`, colours in `extra.css`), the wordmark as `theme.logo`
+  with a CSS "Zero" tag, the site-name topic hidden (the wordmark names the system), links and accent in the logo
+  red (#b8302a light, #ff7a6e dark). The landing page H1 is visually hidden (`.brand-title`) under the logo.
+- GUIs: `utils/theme.app()` sets `flyclops_mark.png` as the window icon. `favicon.png` and `flyclops_mark.png` are
+  the lens mark (2026-12-01). The old purple/amber `docs/assets/favicon.svg` was removed.

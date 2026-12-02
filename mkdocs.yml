@@ -3,6 +3,9 @@ site_description: Closed-loop projection rig for Drosophila behaviour — operat
 site_author: Rutalab
 copyright: Rutalab · FlyCLOPS-Zero documentation
 repo_name: FlyCLOPS-Zero
+repo_url: https://github.com/neurorishika/FlyCLOPS-Zero
+site_url: https://neurorishika.github.io/FlyCLOPS-Zero/
+edit_uri: edit/flyclops-v1/docs/
 docs_dir: docs
 site_dir: site
 strict: false
@@ -10,20 +13,20 @@ strict: false
 theme:
   name: material
   language: en
-  logo: assets/brand/flyclops_mark.png
+  logo: assets/brand/flyclops_wordmark.png
   favicon: assets/brand/favicon.png
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: deep purple
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: deep purple
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
