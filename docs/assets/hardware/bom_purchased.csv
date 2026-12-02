@@ -1,5 +1,5 @@
 subsystem,parent,cad_name,source_element,vendor,vendor_pn,quantity,bodies,material,mass
-Arena,Arena,Arena Plate,Arena Parts,,,1.0,1,Acetal (Delrin),0.563 lb
+Arena,Arena,Arena Plate,Arena Parts,,,1.0,1,Acetal (Delrin),0.561 lb
 Arena,Arena,Body,Arena Parts,,,1.0,1,PLA,0.945 lb
 Arena,Arena,Glass,Arena Parts,,,1.0,1,Glass,0.619 lb
 Arena,Arena,Led Array Cap,Arena Parts,,,1.0,1,,

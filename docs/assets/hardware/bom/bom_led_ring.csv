@@ -1,0 +1,11 @@
+subsystem,item,role,qty,unit,vendor,part_number,url,unit_price_usd,extended_usd,price_basis,status,notes
+led_ring,WS2812B 8 × 32 flexible LED matrix,"LED ring around the arena (2 halves), kept black by the software",2,pc,Amazon (WESIRI),B07P5TSKX8,https://www.amazon.com/dp/B07P5TSKX8,31.98,63.96,paid (historical),confirmed,64 × 8 LEDs total = hardware.led_panel rows/cols
+led_ring,3-pin JST SM connector pairs,LED matrix wiring,1,pack,Amazon (WESIRI),B0BW777LBK,https://www.amazon.com/dp/B0BW777LBK,6.99,6.99,paid (historical),confirmed,
+led_ring,Led Array Support,printed cylinder carrying the two LED matrices,1,pc,made in-house (3D print),CAD part 'Led Array Support',,,,,confirmed,"PLA, 0.40 kg (CAD)"
+led_ring,Led Array Cap,printed top ring of the LED cylinder,1,pc,made in-house (3D print),CAD part 'Led Array Cap',,,,,confirmed,material not set in the CAD
+led_ring,"Raspberry Pi 4 Model B, 2 GB (minimum)",LED panel server (flyprojection-server),1,pc,lab stock,SC0193 (2 GB),https://www.pishop.us/product/raspberry-pi-4-model-b-2gb/,67.50,67.50,list price 2026-12-01,lab stock,the rig has an 8 GB Pi 4 running headless (overkill); 2 GB is enough for the LED server
+led_ring,Raspberry Pi 4 case with heatsink,case for the Pi,1,pc,Amazon (Miuzei),B0C1NJP77D,https://www.amazon.com/dp/B0C1NJP77D,9.99,9.99,paid (historical),confirmed,
+led_ring,CanaKit 3.5 A USB-C power supply,Pi power,1,pc,Amazon (CanaKit),B07TYQRXTK,https://www.amazon.com/dp/B07TYQRXTK,9.99,9.99,paid (historical),confirmed,2 bought
+led_ring,microSD card 16 GB (minimum),Pi operating system,1,pc,lab stock,SanDisk Ultra 16 GB or similar,,8.00,8.00,estimate 2026-12-01,lab stock,the rig has a 64 GB card (overkill)
+led_ring,"5 V 4 A (20 W) AC/DC adapter, 5.5 × 2.1 mm barrel",LED power (512 LEDs; up to ≈ 31 A at full white),1,pc,Adafruit (any equivalent),1466,https://www.adafruit.com/products/1466,14.95,14.95,estimate 2026-12-01,lab stock,"lab adapter one size above the load. The software keeps the LEDs black (≈ 1 mA idle per LED = 0.5 A); full white would need ≈ 31 A, so a lit-LED experiment needs a bigger supply"
+led_ring,SUBTOTAL LED ring and LED server,,,,,,,,181.38,,,2 item(s) without a price

@@ -1,20 +1,32 @@
 # sim
 
 !!! user "In plain words"
-    The experiment simulator. It runs an experiment's real code with pretend flies that walk, stop and follow the
-    wall the way real flies did in darkness recordings. You use it to check an experiment *before* spending flies on
-    it: are the segments in the right order, does the drawing look right, does the task logic fire? It does **not**
-    predict how flies react to a stimulus. How to use the window: [Experiment simulator](../../user-guide/simulator.md).
+    The experiment simulator: it runs an experiment's real code with pretend flies, to check an experiment *before*
+    spending flies on it. It does **not** predict how flies react to a stimulus. How to use the window:
+    [Experiment simulator](../../user-guide/simulator.md).
 
-!!! tech "Overview"
-    | Module | Purpose | Key names |
-    |---|---|---|
-    | `sim.flymodel` | The baked fly model (JSON in `assets/fly_models/`) and a vectorised simulator of N flies in a circular arena: walk/stop bouts from measured duration quantiles, speed and angular velocity as Gaussian-copula OU processes, wall following, neighbour-distance heading pull/repulsion and stop/start hazard. Produces the same `Fly` fields as the tracker. | `FlyModel` (`load`), `FlySim`, `measure`, `simulate_frames` |
-    | `sim.bake` | Fits ("bakes") a `FlyModel` from recorded tracking: legacy sessions (`data.h5:/data`, px, ~22 Hz) and FlyCLOPS-Zero sessions (`/tracking`, mm). Implausible sessions and jump frames are excluded. Driven by `scripts/bake_fly_model.py`. | `load_session`, `bake` |
-    | `sim.engine` | `SimRun`: the experiment's own class and config driven by `FlySim`, no hardware, at any speed. Tallies `fly_record` per segment (booleans as fraction of fly-time, numbers as means), records events, honours `fit_duration_s`, and stops with time + traceback on an exception in experiment code. | `SimRun` (`advance_to`, `finished`, `summary_text`) |
-    | `sim.viewer` | The simulator window (PySide2): rasterised scene with flies, clock, speed 1×–max, clickable timeline, records, events, per-segment summary. | `SimWindow`, `SeekTimeline`, `open_window` |
+- The pretend flies walk, stop and follow the wall the way real flies did in darkness recordings.
+- Questions it answers: are the segments in the right order, does the drawing look right, does the task logic fire?
 
-    Model fit numbers and design: [Simulator internals](../../technical/simulator.md).
+## Overview
+
+- **`sim.flymodel`**: The "model fly": how simulated flies walk, stop, turn and keep their distance, learnt from real recordings. The baked fly model (JSON in `assets/fly_models/`) and a vectorised simulator of N flies in a circular arena: walk/stop bouts from measured duration quantiles, speed and angular velocity as Gaussian-copula OU processes, wall following, neighbour-distance heading pull/repulsion and stop/start hazard. Produces the same `Fly` fields as the tracker.
+
+    *Key names:* `FlyModel` (`load`), `FlySim`, `measure`, `simulate_frames`
+
+- **`sim.bake`**: Learns ("bakes") that model fly from recorded runs. Fits ("bakes") a `FlyModel` from recorded tracking: legacy sessions (`data.h5:/data`, px, ~22 Hz) and FlyCLOPS-Zero sessions (`/tracking`, mm). Implausible sessions and jump frames are excluded. Driven by `scripts/bake_fly_model.py`.
+
+    *Key names:* `load_session`, `bake`
+
+- **`sim.engine`**: Runs an experiment with model flies instead of real ones, faster than real time, to check its design. `SimRun`: the experiment's own class and config driven by `FlySim`, no hardware, at any speed. Tallies `fly_record` per segment (booleans as fraction of fly-time, numbers as means), records events, honours `fit_duration_s`, and stops with time + traceback on an exception in experiment code.
+
+    *Key names:* `SimRun` (`advance_to`, `finished`, `summary_text`)
+
+- **`sim.viewer`**: The simulator window where you watch the model flies and the stimulus. The simulator window (PySide2): rasterised scene with flies, clock, speed 1×–max, clickable timeline, records, events, per-segment summary.
+
+    *Key names:* `SimWindow`, `SeekTimeline`, `open_window`
+
+Model fit numbers and design: [Simulator internals](../../technical/simulator.md).
 
 ## Example: a headless simulation
 

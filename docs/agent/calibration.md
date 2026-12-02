@@ -131,8 +131,9 @@ little smaller than the machined edge.
   - The operator clicks each marker (a few marks at irregular angles) on an **unwrapped view of the whole rim**
     (`rim_mosaic`: 4 strips of 90°, radius ×2.5) of a projector-lit image (`capture_rim_image`). `set_machined_edge`
     fits the circle: ≥ 4 points, largest angular gap ≤ 200°.
-- Real rig, from the by-eye ring: the coating sits at about 73.7 mm with the rim at 75 mm. Using the IR edge as 75 mm
-  therefore gives a 1.8 % scale error (legacy's clicked circle was r 940, close to the IR edge).
+- Real rig, measured (calibrations of 2026-11-27/28/30): the coating edge is at ≈ 72.6 mm with the rim at 75 mm (an
+  earlier by-eye estimate said 73.7 mm). Using the IR edge as 75 mm therefore gives a ≈ 3.3 % scale error (legacy's
+  clicked circle was r 940 px, close to the IR edge). Corrected 2026-12-01.
 - `python scripts/calibrate.py --edges` re-measures both circles for the active calibration and writes
   `<name>_edges_<ts>.h5` (maps unchanged; `save_edges`).
 

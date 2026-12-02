@@ -1,12 +1,18 @@
 # Supervisor & shutdown
 
 !!! user "In plain words"
-    The **supervisor** is the "manager" program of a run. It creates the session folder, switches on the IR
-    backlight, starts the seven stage programs, and then keeps an eye on them: if one stops answering or crashes,
-    it stops the run. At the end (schedule finished, **Stop** pressed, ++ctrl+c++, or a failure) it shuts the
-    stages down **in a fixed order**, so the videos and `data.h5` are always complete and readable, then switches
-    the backlight off and writes the run's outcome. You never start it by hand: the run console and
-    `scripts/run_experiment.py` use it.
+    The **supervisor** is the "manager" program of a run. It starts the stage programs, keeps an eye on them, and
+    shuts them down **in a fixed order** so the videos and `data.h5` are always complete and readable. You never
+    start it by hand: the run console and `scripts/run_experiment.py` use it.
+
+What it does, in order:
+
+1. creates the session folder and switches on the IR backlight;
+2. starts the seven stage programs;
+3. keeps an eye on them: if one stops answering or crashes, it stops the run;
+4. at the end (schedule finished, **Stop** pressed, ++ctrl+c++, or a failure) shuts the stages down in a fixed
+   order;
+5. switches the backlight off and writes the run's outcome.
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `scripts/run_experiment.py`, `src/flyclopszero/run/session.py`, `src/flyclopszero/core/runtime.py`, `src/flyclopszero/io/power.py`, `src/flyclopszero/io/led.py`, `scripts/fault_matrix.py`
@@ -19,6 +25,8 @@ Source: `src/flyclopszero/run/session.py` (supervisor), `src/flyclopszero/core/r
 `src/flyclopszero/io/led.py`.
 
 ## Life of a run
+
+Every run, whether started from the run console or the terminal, goes through the same five calls: prepare, start, watch, finish, post-process. Knowing them helps you read the terminal output and the stage logs when something goes wrong.
 
 ```python
 from flyclopszero.run.session import prepare_run
@@ -41,29 +49,46 @@ the run console (`run/console.py`) calls the same methods from a Qt timer and ru
 worker threads.
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}, "sequence": {"actorFontSize": 16, "messageFontSize": 16, "noteFontSize": 16}}}%%
 sequenceDiagram
     participant S as Supervisor
     participant L as logger
     participant St as other stages
     participant C as camera
-    S->>S: prepare_run: config, calibration (sha1), session folder, experiment snapshot
-    S->>S: start: create shm rings, session.json, IR backlight + LED panel
-    S->>L: spawn logger, wait ≤10 s for ready
-    S->>C: spawn camera
-    S->>St: spawn tracker, experiment, renderer, recorders
-    St-->>S: set_ready (each)
-    C->>C: open camera, set_ready, wait_all_ready(≤120 s)
-    C->>C: clock sync, stream frames
-    loop poll()
-        S->>S: exit codes, heartbeats (>10 s stale = failure)
+    S->>S: 1. prepare_run
+    S->>S: 2. start
+    S->>L: 3. spawn logger
+    S->>C: 4. spawn camera
+    S->>St: 5. spawn other stages
+    St-->>S: 6. set_ready
+    C->>C: 7. open camera, ready
+    C->>C: 8. stream frames
+    loop 9. poll()
+        S->>S: exit codes, heartbeats
     end
-    Note over St: experiment sets stop when the schedule ends
-    S->>C: stop → join in STAGE_ORDER
-    S->>L: logger_stop → drain, close data.h5
-    S->>S: hardware off, close rings, summary.json, metadata.json run status
+    Note over St: 10. stop at schedule end
+    S->>C: 11. stop, join in order
+    S->>L: 12. logger_stop
+    S->>S: 13. finish
 ```
 
+1. `prepare_run`: config, calibration (sha1), session folder, experiment snapshot.
+2. `start`: create shm rings, `session.json`, IR backlight + LED panel.
+3. Spawn the logger, wait ≤ 10 s for it to be ready.
+4. Spawn the camera.
+5. Spawn tracker, experiment, renderer, recorders.
+6. Each stage calls `set_ready`.
+7. The camera opens the camera, calls `set_ready`, then `wait_all_ready` (≤ 120 s).
+8. The camera does the clock sync and streams frames.
+9. `poll()` loop: exit codes, heartbeats (> 10 s stale = failure).
+10. The experiment sets `stop` when the schedule ends.
+11. `stop` → join the stages in `STAGE_ORDER`.
+12. `logger_stop` → drain, close `data.h5`.
+13. Hardware off, close rings, `summary.json`, `metadata.json` run status.
+
 ### `prepare_run`
+
+Everything that can be checked before any hardware is touched: the config, the calibration, the session folder and, for dataset runs, the metadata. A mistake found here stops the run before the backlight comes on.
 
 - Loads the config (`config.yaml` + experiment YAML + overrides, validated) and applies command-line style
   overrides (`apply_overrides`: `camera`, `replay`, `preview`, `headless`, `no_record`, `duration` →
@@ -89,6 +114,8 @@ Nothing runs yet; `prepare_run` returns a `RunSession`.
 
 ### `RunSession.start`
 
+Sets up the shared memory, switches on the rig hardware and starts the stage programs, the logger first so that nothing logged early is lost.
+
 1. Creates the shared-memory rings: `camera` (`camera.height × camera.width` uint8, `camera.ring_slots` slots,
    default 128) and, if the stimulus recorder is enabled, `stimulus` (`display.thumb_size` RGB, 120 slots). Names are
    `fcz_<pid>_<ms>_cam` / `_stim` in `/dev/shm`.
@@ -102,6 +129,8 @@ Nothing runs yet; `prepare_run` returns a `RunSession`.
    enabled recorders.
 
 ### The `ProcessContext`
+
+The shared "notice board" every stage can read and write: the stop flag, the ready flags, the heartbeats and the one-line status the console shows for each stage.
 
 One picklable object (`core/runtime.py`) passed to every stage:
 
@@ -119,6 +148,8 @@ One picklable object (`core/runtime.py`) passed to every stage:
 
 ### The ready barrier
 
+The camera waits until every other stage has finished starting before it sends the first frame. That is why a slow start never costs frames at the beginning of a run.
+
 Every stage calls `ctx.set_ready(name)` once its sockets, calibration, GL context, experiment etc. are set up. The
 **camera** opens the device, sets its own ready flag, then calls `ctx.wait_all_ready(timeout=120)` and starts
 streaming only when every other stage is ready. So no stage misses the first frames, and a slow start (GL
@@ -127,6 +158,8 @@ is set while waiting (a stage died during start-up), the camera logs `not all st
 sets `stop`.
 
 ### Supervision: `poll()`
+
+While the run is going, the supervisor checks about five times a second that every stage is still alive and still answering. A stage that crashes, or goes silent for more than 10 s, ends the run as `failed` with the stage named.
 
 Called every ~0.2 s. For each stage, in order:
 
@@ -151,10 +184,17 @@ stimulus window, or by the operator (`request_stop()`).
     that it really is on. If it cannot, the run does not start, because tracking needs that light. It also sets
     the LED panel to black. At the end it switches the backlight off again.
 
-| device | module | config | behaviour |
-|---|---|---|---|
-| IR backlight (Kasa smart plug) | `io/power.py` `KasaPlug` (python-kasa, 5 s timeouts) | `hardware.ir_backlight.enabled` (true), `.host` (`192.168.0.1`), `.required` (true), `.off_at_end` (true) | `set(True)` switches and **reads the state back**. Not on and `required` → `RuntimeError`, run not started. `required: false` → warning, run continues. Switched off in `teardown_hardware` when `off_at_end`. |
-| LED panel (WS2812B via `LEDClient.py` on the Pi) | `io/led.py` `LEDPanel` | `hardware.led_panel.enabled` (true), `.host` (`flyprojection-server`), `.port` (65432), `.rows` (64), `.cols` (8), `.color` (`[0, 0, 0]`), `.autostart` (true), `.ssh_user` (`flyprojection`), `.client_dir` (`ws2812b_controller`) | `connect_or_start`: connect; if refused and `autostart`, start the client over SSH (`start_remote_client`, key login, `sudo -n`, detached, log `~/LEDClient.log` on the Pi) and retry for 15 s; then `fill(color)`. Failure is a warning only (as legacy did). The socket is closed at teardown, which makes the client blank the panel. |
+**IR backlight (Kasa smart plug)**
+
+- **Module:** `io/power.py` `KasaPlug` (python-kasa, 5 s timeouts)
+- **Config:** `hardware.ir_backlight.enabled` (true), `.host` (`192.168.0.1`), `.required` (true), `.off_at_end` (true)
+- **Behaviour:** `set(True)` switches and **reads the state back**. Not on and `required` → `RuntimeError`, run not started. `required: false` → warning, run continues. Switched off in `teardown_hardware` when `off_at_end`.
+
+**LED panel (WS2812B via `LEDClient.py` on the Pi)**
+
+- **Module:** `io/led.py` `LEDPanel`
+- **Config:** `hardware.led_panel.enabled` (true), `.host` (`flyprojection-server`), `.port` (65432), `.rows` (64), `.cols` (8), `.color` (`[0, 0, 0]`), `.autostart` (true), `.ssh_user` (`flyprojection`), `.client_dir` (`ws2812b_controller`)
+- **Behaviour:** `connect_or_start`: connect; if refused and `autostart`, start the client over SSH (`start_remote_client`, key login, `sudo -n`, detached, log `~/LEDClient.log` on the Pi) and retry for 15 s; then `fill(color)`. Failure is a warning only (as legacy did). The socket is closed at teardown, which makes the client blank the panel.
 
 The result is recorded in `session.json` → `hardware` (`ir_backlight`: `on` / `FAILED to switch on` /
 `error: …`; `led_panel`: `connected, color [0, 0, 0]` / `started, …` / `unavailable: …`).
@@ -167,10 +207,14 @@ The result is recorded in `session.json` → `hardware` (`ir_backlight`: `on` / 
 ## Ordered shutdown: `finish()`
 
 !!! user "In plain words"
-    Shutting down takes a few seconds to a few minutes (the video encoder must finish). The order matters: first the
-    camera stops making frames, then each stage finishes its work, and the data file is closed **last**, after
-    every other stage has handed over its final rows. Do not close the terminal or kill the program while it says
-    "shutting down…".
+    Shutting down takes a few seconds to a few minutes (the video encoder must finish). Do not close the terminal
+    or kill the program while it says "shutting down…".
+
+The order matters:
+
+1. the camera stops making frames;
+2. each stage finishes its work;
+3. the data file is closed **last**, after every other stage has handed over its final rows.
 
 1. Record which stages had **already failed** (exit code not 0) and set `stop`.
 2. Join the producers in `STAGE_ORDER = [camera, experiment, tracker, renderer, recorder_stimulus, recorder_camera]`
@@ -214,6 +258,8 @@ run completed (schedule_complete)
 
 ## Run status and exit codes
 
+Every run ends with one status word (`completed`, `truncated`, `stopped` or `failed`), shown in the console and stored in `metadata.json`. It tells you at a glance whether the run can be used: only a `completed` run can count as an included run of a dataset.
+
 `record_outcome()` combines `experiment_result.json` (written by the experiment stage's `finally` block) with the
 supervisor's own view:
 
@@ -237,6 +283,8 @@ stall, kill, hardware or start-up error); `2` = usage or configuration error (un
 
 ## Signals
 
+What pressing ++ctrl+c++ or closing the terminal does to a running experiment. Press ++ctrl+c++ **once** and wait while the data is finalised; a second press kills the stages and can leave files incomplete.
+
 | signal | effect |
 |---|---|
 | ++ctrl+c++ (SIGINT), first | `request_stop()`: `interrupted = True`, `stop` set → normal ordered shutdown; status `stopped` |
@@ -250,16 +298,23 @@ backlight left on, orphaned stages holding the camera ring.
 
 ## When the supervisor itself dies: the parent watch
 
+If the supervisor program is killed or crashes, every stage notices within about a second and shuts itself down, so the camera is released and `data.h5` is still closed properly.
+
 Stages are not daemonic (they must be able to finish their files), so a SIGKILLed or crashed supervisor would leave
-them running forever. Each stage therefore starts a **parent-watch thread** in `init_stage`
-(`_start_parent_watch`): once per second it checks `os.getppid()`; when the parent is gone it logs
-`supervisor (pid N) is gone; stopping this stage` and sets `stop`. The **logger** additionally waits a 10 s grace
-period for producers to drain, then sets `logger_stop` itself and closes `data.h5` normally. The recorders stop
-after `DRAIN_IDLE_S` without frames (see [Recorder](recorder.md#draining-after-stop)). No `/dev/shm` ring is left
-behind (the fault matrix checks this); a stale segment with the same name would in any case be unlinked when a ring
-of that name is next created (`FrameRing(create=True)`).
+them running forever. Each stage therefore starts a **parent-watch thread** in `init_stage` (`_start_parent_watch`):
+
+1. Once per second it checks `os.getppid()`.
+2. When the parent is gone it logs `supervisor (pid N) is gone; stopping this stage` and sets `stop`.
+3. The **logger** additionally waits a 10 s grace period for producers to drain, then sets `logger_stop` itself and
+   closes `data.h5` normally.
+4. The recorders stop after `DRAIN_IDLE_S` without frames (see [Recorder](recorder.md#draining-after-stop)).
+
+No `/dev/shm` ring is left behind (the fault matrix checks this); a stale segment with the same name would in any
+case be unlinked when a ring of that name is next created (`FrameRing(create=True)`).
 
 ## Calibration identity check
+
+Every stage that needs the calibration checks that it loads exactly the file the run was prepared with, so the tracker, the experiment and the projector can never use different calibrations in one run.
 
 `prepare_run` stores the SHA-1 of the calibration file; each stage that needs geometry (tracker, experiment,
 renderer) loads it with `calibration.model.load_run_calibration(cfg)`, which raises
@@ -273,6 +328,8 @@ on geometry. Since 2026-11-30 `rig.calibration` is the session's own copy (`<ses
 another calibration while a run starts no longer triggers this.
 
 ## Per-stage plumbing: `init_stage`
+
+The common start-up every stage program runs: its own log file, crash tracebacks, CPU and priority settings. When a stage fails, `logs/<stage>.log` in the session folder is the first place to look.
 
 Every stage's `main(ctx)` starts with `log = init_stage(ctx, NAME)` (`core/runtime.py`), which:
 
@@ -290,6 +347,8 @@ closes its ring, sockets and files, so an exception both stops the run and exits
 `StageStats` logs `[<stage>] rate=…Hz work=…ms max=…ms …` every 5 s; `RateLimiter` limits repeated warnings.
 
 ## Fault injection: `FCZ_FAULT`
+
+A developer tool that breaks one stage on purpose during a test run, to prove that the run still ends cleanly with its data saved. It does nothing unless the `FCZ_FAULT` variable is set; experiments never need it.
 
 ```bash
 FCZ_FAULT=tracker:raise:6 python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --duration 20
@@ -310,6 +369,8 @@ python scripts/fault_matrix.py [--stages camera,tracker] [--faults raise,stop,ki
 ```
 
 ## Failure modes and what the operator sees
+
+The messages you may see when a run goes wrong, and the status the run ends with.
 
 | what happens | console / terminal | run status |
 |---|---|---|

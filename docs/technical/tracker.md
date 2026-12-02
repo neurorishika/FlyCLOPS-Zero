@@ -2,11 +2,14 @@
 
 !!! user "In plain words"
     The tracker looks at the newest camera picture, finds the dark flies on the bright infrared background, and
-    keeps each fly's identity (fly 0, fly 1, …) from one picture to the next. For every fly it reports position,
-    body angle, which end is the head, and speed, both in camera pixels and in millimetres. Tracking "starts" once
-    it has seen exactly the expected number of flies for 10 pictures in a row; the experiment clock starts then. If
-    a fly is not found in a picture, it is marked *missing* rather than given an old position, and the tracker
-    picks it up again when it reappears.
+    keeps each fly's identity (fly 0, fly 1, …) from one picture to the next.
+
+- **What it reports**, for every fly: position, body angle, which end is the head, and speed, both in camera
+  pixels and in millimetres.
+- **When tracking starts:** once it has seen exactly the expected number of flies for 10 pictures in a row;
+  the experiment clock starts then.
+- **Missing flies:** a fly not found in a picture is marked *missing* rather than given an old position, and
+  the tracker picks it up again when it reappears.
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `src/flyclopszero/behavior/tracker.py`, `processes/tracker_process.py`, `scripts/view_live.py`, `scripts/check_arena.py`, `scripts/tracker_parity.py`
@@ -19,6 +22,8 @@ API: [behavior](../reference/api/behavior.md).
 
 ## Responsibilities
 
+In short: find the flies in the newest camera picture, keep their identities, and pass positions to the experiment within a few milliseconds.
+
 - Read the **newest** camera frame (`LatestReader`, skipping any backlog) and track it in ~5 ms.
 - Publish the estimates on the `estimates` latest channel (to the experiment stage).
 - Log `tracking` (per fly per frame) and `tracker_frames` (per frame) rows.
@@ -27,6 +32,8 @@ API: [behavior](../reference/api/behavior.md).
 - Emit `tracking_initialized` and `track_reacquired` events.
 
 ## Inputs and outputs
+
+What the tracker reads (camera pictures, calibration) and what it produces (fly positions for the experiment, data rows, the live view).
 
 | | what |
 |---|---|
@@ -41,6 +48,8 @@ Timing used for the filter: `t = t_cam_ns` (camera clock) when available, else `
 </figure>
 
 ## Detection (legacy algorithm)
+
+Flies are found as dark blobs that differ from the empty-arena background, using the same method as the old FlyProjection system so results stay comparable.
 
 The detection is the legacy FlyProjection `FastTracker` pipeline, so results stay comparable:
 
@@ -62,6 +71,8 @@ Cost: 4–5 ms per 2048² frame, restricted to the arena ROI and mask.
 
 ## Initialisation
 
+Tracking starts only once the expected number of flies has been seen reliably. Until then the experiment waits; if it never happens, the run ends as failed.
+
 Tracking is **not initialised** until exactly `n_targets` blobs have been seen in `min_detection_counts` (10)
 consecutive frames; then each track is initialised on one blob and `tracking_initialized` (data: `frame_id`) is
 logged. Until then, the `tracking` table has no rows and the experiment clock does not run (see
@@ -76,6 +87,8 @@ controls).
 
 ## Kalman filter
 
+A standard motion predictor that estimates where each fly will be in the next picture, used to keep identities and to predict ahead.
+
 One OpenCV `KalmanFilter(4, 2)` per fly, state `[x, y, vx, vy]` in px and px/s, measurement `[x, y]`:
 
 - **Real dt**: predicted exactly once per frame with dt from the camera timestamps (`max(1e-4, t − t_prev)`;
@@ -89,11 +102,15 @@ The body angle is not in the filter: the axis is smoothed separately (below).
 
 ## Assignment (Hungarian)
 
+Each picture, every found blob is matched to the fly track it most likely belongs to, based on distance and body angle.
+
 Each frame, cost(track *i*, detection *j*) = ‖prediction_i − detection_j‖ (px) + `angle_cost_weight` ×
 axis difference (rad, period π). `scipy.optimize.linear_sum_assignment` solves it; pairs with cost ≤
 `max_assignment_cost` (25) are accepted (legacy's `max_distance_threshold`).
 
 ## Re-acquisition
+
+When a fly is lost for a moment (for example two flies touching), the tracker picks it up again when it reappears. Each such pick-up is logged so you can check for identity swaps.
 
 Until 2026-11-28, a fly missed for a few frames drifted out of the fixed 25 px gate and was **lost for the rest of
 the run** (on the 2026-02-12 legacy video, 2 of 3 flies were lost within 6 s: 98.7 % of fly-rows missing). Now, when
@@ -119,6 +136,8 @@ restores the old behaviour. Cost: +0.11 ms/frame.
 
 ## Smoothing, velocity, head/tail
 
+How speed, walking direction and which end is the head are computed from the raw positions.
+
 For each matched track:
 
 - **Position** = the measurement (not the filtered state). Missed → `NaN` (or the Kalman prediction if
@@ -137,6 +156,8 @@ For each matched track:
   capture → photon latency, for latency compensation).
 
 ## Output columns
+
+The per-fly values the tracker saves and passes to the experiment.
 
 Per fly per frame (`tracking` table, and the `flies` list of the `estimates` message):
 
@@ -162,6 +183,8 @@ The experiment stage maps these to `Fly` fields (`x`, `y`, `speed`, `speed_smoot
 
 ## Live-view debug image
 
+The live picture with coloured fly markers you see in the run console. It is made small so it does not slow tracking.
+
 Every `debug_every` frames (10 in `config.yaml`; 0 = off) the tracker builds an image (foreground tinted red, a green
 circle, yellow heading line and the id per fly), JPEG-encodes it (quality 70) and publishes it on the `debug`
 channel. The run console and `scripts/view_live.py` show it. It is built directly at `debug_size` (1024 px longest
@@ -169,6 +192,8 @@ side): **2.1 ms**. At full 2048² it cost ~18 ms per image and caused ~10 % skip
 108 fps: skipped 10 % → 1 %, frame → tracked p95 19.8 → 10.5 ms).
 
 ## Arena check
+
+At the start of a run the tracker checks that the arena is where the calibration says. A warning means the camera or arena has moved and the rig should be recalibrated.
 
 During the first `arena_check_frames` (300) frames, the tracker keeps a running max of every 10th raw frame (walking
 flies vanish), then runs `calibration.legacy_method.detect_arena_edge` around the **coating circle**
@@ -184,6 +209,8 @@ line to `WARNING arena centre off by X mm vs calibration - recalibrate`. Disable
 `scripts/check_arena.py` runs the same comparison on demand.
 
 ## Configuration keys
+
+Tracking settings (`tracker:` in `config.yaml`). The defaults are tuned for this rig; change them only for a specific reason.
 
 From `config.yaml` (`tracker:`) and `TrackerParams` defaults (`config_schema.py` accepts every `TrackerParams` field):
 
@@ -212,6 +239,8 @@ From `config.yaml` (`tracker:`) and `TrackerParams` defaults (`config_schema.py`
 
 ## Failure modes
 
+What can go wrong with tracking, where you would see it, and the likely cause.
+
 | symptom | where | likely cause |
 |---|---|---|
 | "flies detected" stays below N; run fails `init_timeout` | console, `experiment_result.json` | fly count wrong, fly outside the mask, backlight off, threshold too high |
@@ -221,6 +250,8 @@ From `config.yaml` (`tracker:`) and `TrackerParams` defaults (`config_schema.py`
 | `arena_check` warning / status "recalibrate" | events, console | camera or arena moved; run `scripts/check_arena.py`, recalibrate |
 
 ## Tracker parity
+
+A check that the tracker still gives the same positions as the old system on a recorded session. Run it after any tracker change.
 
 `scripts/tracker_parity.py` runs `FlyTracker` over a recorded legacy session's video and compares with legacy's
 stored positions (position-error percentiles, missing/lost tracks, identity swaps, velocity correlation). Run it
@@ -235,6 +266,8 @@ p50/p99/p99.9 0.21/0.78/1.16 px, 142 re-acquisitions (0 ambiguous), 2 identity-s
 [Legacy parity](legacy-parity.md).
 
 ## Measured numbers
+
+Measured tracking speed on the real rig.
 
 | metric | value |
 |---|---|

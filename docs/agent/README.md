@@ -18,6 +18,7 @@ the area you are touching before changing it.
 | [performance.md](performance.md) | the hot path: measured latency, CPU layout, before/after numbers to compare against |
 | [legacy-parity.md](legacy-parity.md) | the tracker, trail/strip logic, legacy export, anything that must match legacy |
 | [open-items.md](open-items.md) | planning work; known gaps and accepted deviations |
+| [docs-tooling.md](docs-tooling.md) | the docs' own figures, CAD exports, cut files, BOM build, screenshot scripts (kept off the site) |
 
 Human-facing documentation (operator guide, technical guide, reference) is the MkDocs site in `docs/`; this folder
 is excluded from it (`mkdocs.yml: exclude_docs`). Experiments in detail: [`experiments/README.md`](../../experiments/README.md).

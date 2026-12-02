@@ -2,13 +2,18 @@
 
 !!! user "In plain words"
     In a **strip** experiment the flies see a **straight band of light** through the middle of the arena, or a
-    pattern built around such a band: a **gradient** (bright in the middle, fading to dark), a **grating**
-    (bars moving outwards), or a **surround** (the band is invisible, but a small disk of light follows each
-    fly while it is inside the band). The question is whether flies prefer or avoid the lit band, and how the
+    pattern built around such a band. The question is whether flies prefer or avoid the lit band, and how the
     shape of the light (sharp edge, smooth fade, motion) changes that.
 
-    Most strip experiments show several of these **conditions** one after the other. In the randomised ones
-    the order is **counterbalanced** across runs (see [Counterbalancing](index.md#counterbalancing)).
+The patterns:
+
+- **Strip:** the band itself.
+- **Gradient:** bright in the middle, fading to dark.
+- **Grating:** bars moving outwards.
+- **Surround:** the band is invisible, but a small disk of light follows each fly while it is inside the band.
+
+Most strip experiments show several of these **conditions** one after the other. In the randomised ones
+the order is **counterbalanced** across runs (see [Counterbalancing](index.md#counterbalancing)).
 
 All strip experiments are built from the conditions in `experiments/strip/conditions.py` (see [Under the hood](#shared-building-blocks)).
 
@@ -30,11 +35,12 @@ All strip experiments are built from the conditions in `experiments/strip/condit
 ```
 
 !!! user "In plain words"
-    - **Vertical** means the band runs up–down **on the camera image** (the live view); **horizontal** means
-      left–right on the image. The centreline always goes through the arena centre.
-    - A fly is **on the strip** when its centre is within half the band width of the centreline (for a 20 mm
-      band: within 10 mm).
-    - Everything outside the arena is clipped by the projector mask: only the arena is lit.
+    **Vertical** means the band runs up–down **on the camera image** (the live view); **horizontal** means
+    left–right on the image. The centreline always goes through the arena centre.
+
+- A fly is **on the strip** when its centre is within half the band width of the centreline (for a 20 mm
+  band: within 10 mm).
+- Everything outside the arena is clipped by the projector mask: only the arena is lit.
 
 **Gradient profile** (`Gradient.legacy`, `width` 20 mm, `gradient_width` 20 mm, multiplier *m*): full drive at the
 centreline, falling **linearly in drive level** to the background at 20·*m* mm from it.
@@ -54,6 +60,16 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
     The ramp is linear in **drive level**. The projector's light output is not linear in drive (see
     [Colours and intensities](index.md#colours-and-intensities)), so the light profile is not a straight line.
     The flat-field correction makes a given drive level equally bright everywhere in the arena.
+
+??? tech "Under the hood: centreline, band and clipping"
+    - `Condition.render` uses `geo.strip_distance(fly.pos, axis)`: `|x|` for `vertical`, `|y|` for `horizontal`
+      (offset 0, so the centreline goes through the arena centre). `on_strip = d < width / 2` (strict).
+    - A fly without a valid position gets `dist = inf`, `on_strip = False` and the background colour.
+    - The axis is fixed in each experiment's code, not in YAML: `strip_surround_alternation` and
+      `randomized_strip_surround_smooth` pass `axis="horizontal"`; the others use the `Condition` default `vertical`.
+    - Patterns are drawn to `R + 1` mm; the renderer blacks out everything outside the coating edge
+      (`Calibration.mask_*`, `display.mask_arena: true`, `display.mask_margin_mm: 0.0`).
+    - x and y are the arena mm axes, parallel to the camera image ([Coordinate frames](../technical/calibration.md#coordinate-frames)).
 
 ## Strip sequence
 
@@ -91,6 +107,13 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
       (while its detector used 5 mm). The width here is the visible 10 mm.
     - `noblueback`: the legacy script crashed before drawing; there are no reference sessions.
 
+??? tech "Under the hood: `StripSequence` (`experiments/strip/strip_sequence/experiment.py`)"
+    `LOOP = "open"`. Conditions: `burn_in` = `Blank(background=burn_in_background)` and, for each entry of `strips`,
+    `Strip(width=entry.width, color, background)` with the default **vertical** axis. Schedule: `burn_in`, then each
+    strip for `strip_s`, in list order. The burn-in `Blank` keeps the `Condition` default width of 20 mm, so
+    `on_strip` during `burn_in` means within 10 mm of the centreline. `frame_record` adds `condition` and
+    `stimulus_mode` (the condition's `CODE`).
+
 ## Strip–surround alternation { #strip-surround-alternation }
 
 `strip/strip_surround_alternation` · **mixed** · 30 min · legacy `strip_alternation_surround_noblueback`
@@ -106,10 +129,13 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
 </figure>
 
 !!! user "In plain words"
-    10 min of black, then 10 min of a **horizontal red strip** (open loop), then 10 min where the strip is
-    **invisible** and a red disk of 5 mm radius lights up around each fly **while it is inside the band**
-    (closed loop). Like the trail surround, it asks whether flies stay in a place because they *see* it
-    from afar or because it is lit *where they are*.
+    Like the trail surround, this asks whether flies stay in a place because they *see* it from afar or
+    because it is lit *where they are*.
+
+1. 10 min of black.
+2. 10 min of a **horizontal red strip** (open loop).
+3. 10 min where the strip is **invisible** and a red disk of 5 mm radius lights up around each fly
+   **while it is inside the band** (closed loop).
 
 **Schedule:** `burn_in` 600 s → `strip` 600 s → `surround` 600 s (fixed order).
 
@@ -123,6 +149,11 @@ centreline, falling **linearly in drive level** to the background at 20·*m* mm 
 | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
 Checked against a recorded legacy session (March 2026): on-strip, distance and surround colour agree 100 %.
+
+??? tech "Under the hood: `StripSurroundAlternation` (`experiments/strip/strip_surround_alternation/experiment.py`)"
+    `LOOP = "mixed"`. All three conditions share `band = dict(width, axis="horizontal", color, background)`:
+    `burn_in` = `Blank`, `strip` = `Strip(**band)`, `surround` = `SurroundOnStrip(radius=surround_radius, **band)`.
+    Fixed schedule `burn_in` (`burn_in_s`) → `strip` → `surround` (`condition_s` each); no `balanced_order`.
 
 ## Randomized strip / surround / smooth
 
@@ -153,6 +184,12 @@ the 6 permutations for this dataset × group × sex.
 | `surround_radius` | 5 | mm | surround disk radius |
 | `gradient_width` | 20 | mm | gradient ramp: full drive at the centreline → background at 20 mm |
 | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+
+??? tech "Under the hood: `RandomizedStripSurroundSmooth` (`experiments/strip/randomized_strip_surround_smooth/experiment.py`)"
+    `LOOP = "mixed"`. Horizontal `band` as in strip–surround alternation, plus
+    `gradient = Gradient.legacy(gradient_width=gradient_width, **band)` (ramp 0 → 20 mm with the shipped values).
+    `order = ctx.balanced_order(["strip", "surround", "gradient"], "permutations")`; the schedule is `burn_in` first
+    (not shuffled), then the three in that order.
 
 ## Randomized strip / surround / gradient / grating
 
@@ -187,6 +224,13 @@ the 6 permutations for this dataset × group × sex.
 | `grating.direction` | `outward` | `outward` \| `inward` | bars move away from / towards the centreline |
 | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
+??? tech "Under the hood: `RandomizedStripSurroundGradientGrating` (`experiments/strip/randomized_strip_surround_gradient_grating/experiment.py`)"
+    `LOOP = "mixed"`. `band = dict(width, color, background)` with the default **vertical** axis; conditions
+    `Blank`, `Strip`, `SurroundOnStrip(radius=surround_radius)`, `Gradient.legacy(gradient_width=…)` and
+    `Grating(bar_width, gap_width, speed, direction)` from the `grating:` keys.
+    `ctx.balanced_order(["burn_in", "strip", "surround", "gradient", "grating"], "permutations")` shuffles all five;
+    each segment lasts `burn_in_s` if it is `burn_in`, else `condition_s`.
+
 ## Gradient motion
 
 `strip/gradient_motion` · **open loop** · 21 min · **counterbalanced (6 orders)** · legacy `gradient_motion`
@@ -216,6 +260,12 @@ the 6 permutations for this dataset × group × sex.
 | `grating` | `{bar_width: 5, gap_width: 5, speed: 15, direction: outward}` | mm, mm/s | as above |
 | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
 
+??? tech "Under the hood: `GradientMotion` (`experiments/strip/gradient_motion/experiment.py`)"
+    `LOOP = "open"`. Vertical `band`; conditions `burn_in` = `Blank`, `gradient` = `Gradient.legacy(...)`,
+    `grating` = `Grating(...)`. `ctx.balanced_order(["burn_in", "gradient", "grating"], "permutations")`; `burn_in`
+    lasts `burn_in_s`, the others `condition_s`. The grating's time is `seg.t`, so its bars restart at the
+    beginning of the segment.
+
 ## Gradient width variation
 
 `strip/gradient_width_variation` · **open loop** · 30 min · **counterbalanced (Williams square, 6 orders)** · legacy `gradient_width_variation`
@@ -231,10 +281,13 @@ the 6 permutations for this dataset × group × sex.
 </figure>
 
 !!! user "In plain words"
-    **Darkness** and **five gradients** of different steepness, 5 min each, vertical, red on black. The
-    ramp ends at 5, 10, 20, 40 or 80 mm from the centreline (the 80 mm one still leaves about 6 % drive at
-    the arena edge). The order follows a **Williams square**, so over 6 runs each condition appears once in
-    every position and every condition follows every other exactly once.
+    **Darkness** and **five gradients** of different steepness, 5 min each, vertical, red on black. The order
+    follows a **Williams square**.
+
+- The ramp ends at 5, 10, 20, 40 or 80 mm from the centreline (the 80 mm one still leaves about 6 % drive
+  at the arena edge).
+- With the Williams square, over 6 runs each condition appears once in every position and every condition
+  follows every other exactly once.
 
 **Schedule:** `dark`, `grad_0.25x`, `grad_0.5x`, `grad_1x`, `grad_2x`, `grad_4x` (300 s each), in the least-used row of a 6 × 6 Williams square.
 
@@ -246,6 +299,12 @@ the 6 permutations for this dataset × group × sex.
 | `gradient_width` | 20 | mm | ramp width before scaling |
 | `multipliers` | `[0.25, 0.5, 1, 2, 4]` | — | one gradient per multiplier, named `grad_<m>x` |
 | `color` / `background` | `[1, 0, 0]` / `[0, 0, 0]` | RGB | red on black |
+
+??? tech "Under the hood: `GradientWidthVariation` (`experiments/strip/gradient_width_variation/experiment.py`)"
+    `LOOP = "open"`. `dark` = `Blank`; one `Gradient.legacy(gradient_width, multiplier=m)` per entry of `multipliers`,
+    named `f"grad_{m:g}x"` (ramp 0 → 20·*m* mm). The six names go to `ctx.balanced_order(..., "williams")`; every
+    segment lasts `condition_s`. The `setup()` code is shown under
+    [Shared building blocks](#shared-building-blocks).
 
 ## What is logged
 
@@ -266,7 +325,21 @@ the 6 permutations for this dataset × group × sex.
 Plus the framework columns (see [Experiment stage](../technical/experiment-stage.md#what-is-logged)).
 The chosen order is in `experiment_setup.json` (`order`), the `segment_order` event, and `metadata.json: balance.order`.
 
+??? tech "Under the hood: how the strip rows are written"
+    - `conditions.record(states, fly)` casts every field (`float` distance and colours, `bool` `on_strip`), so
+      column types stay stable; `stimulus_mode` is the active condition's `CODE`.
+    - The logger fixes each column's dtype from the first rows (widest of bool < int < float); a value that does not
+      fit is stored as the fill value and kept as JSON in `_rejected` ([Logger & HDF5 tables](../technical/logger.md)).
+    - Rows are sent without blocking; rows dropped by a full queue are counted in `summary.json: log_rows_dropped`.
+    - With `postprocess.legacy_export: true`, `data_legacy.h5` repeats the rows in the legacy layout:
+      `distance_from_centerline` converted to camera px, colours to 0–255, one row per `fresh` update.
+
 ## How to run
+
+!!! user "In plain words"
+    Real runs start from the run console, inside a dataset, so the order of the conditions can be balanced
+    against the dataset's earlier runs. Before using flies, try the experiment in the simulator or as a short
+    test run with the synthetic camera; neither needs the rig.
 
 === "Run console"
 
@@ -288,6 +361,18 @@ The chosen order is in `experiment_setup.json` (`order`), the `segment_order` ev
     python scripts/simulate_experiment.py strip/gradient_motion --n-flies 3 --no-ui
     python scripts/simulate_experiment.py --dataset CS_gradients      # the dataset's experiment (empty balancing history)
     ```
+
+??? tech "Under the hood: what the flags set"
+    - `datasets.py create --experiment` resolves the name with `registry.resolve` (full id, unique last component
+      or legacy name) and stores the experiment id in `dataset.yaml`.
+    - For a dataset run the supervisor collects the orders of earlier included, completed runs in the same cell
+      (dataset × experiment × genotype × sex) and passes them as `ctx.order_history`; `balanced_order` in `setup()`
+      picks the least-used order. Test runs have an empty history.
+    - `--n-targets` → `experiment.n_targets`, `--fit-duration` → `experiment.fit_duration_s` (every segment scaled by
+      the same factor after `setup()`), `--duration` → `experiment.max_duration_s`, `--headless` → `display.headless`,
+      `--camera synthetic` → `camera.type` (`camera.n_flies`: 4).
+    - Synthetic and replay runs skip the IR plug and the LED panel and are written to `<data_dir>/_unassigned/`
+      ([Test runs](../user-guide/datasets.md#test-runs-data_unassigned)).
 
 ## Shared building blocks
 

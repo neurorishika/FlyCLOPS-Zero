@@ -3,12 +3,15 @@
 !!! user "In plain words"
     *Latency* is the delay between a fly moving and the projector reacting to it. On this rig it is about
     **35 milliseconds** from the moment the camera starts taking a picture to the moment the new stimulus is sent to
-    the projector, plus the projector's own small delay. That is fast enough to follow a walking fly closely. After
-    every run, FlyCLOPS-Zero writes `summary.json` with the measured delays and a count of anything lost (camera
-    frames, video frames, projector refreshes, data rows). If those counts are zero and the delays look like the
-    table below, the run was technically clean.
+    the projector, plus the projector's own small delay: fast enough to follow a walking fly closely.
+
+After every run, FlyCLOPS-Zero writes `summary.json` with the measured delays and a count of anything lost
+(camera frames, video frames, projector refreshes, data rows). If those counts are zero and the delays look
+like the table below, the run was technically clean.
 
 ## Measured numbers (real rig)
+
+The reference values for a healthy run on this rig. If your `summary.json` looks like this, the system performed as designed.
 
 | metric | value | notes |
 |---|---|---|
@@ -38,8 +41,11 @@ open item.
 
 ## How latency is decomposed
 
+The delay from fly to projector is the sum of a few steps (camera, tracking, experiment, display). This breaks it down so you can see which step is slow.
+
 ```mermaid
-flowchart LR
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+flowchart TB
     A["exposure start<br/>t_cam_ns"] -->|"~8.7 ms exposure<br/>+ ~9.5 ms readout & 5GigE"| B["frame on host<br/>t_host_ns"]
     B -->|"ring pick-up 0.18 ms<br/>+ tracking ~5 ms"| C["tracked<br/>t_track_ns"]
     C -->|"ZMQ + update()"| D["scene ready<br/>t_logic_ns"]
@@ -67,6 +73,8 @@ taken. A scene computed just after a latch waits almost a whole period; one comp
 
 ### Late-latch trade-off (real rig)
 
+The renderer waits until just before each projector refresh to pick up the newest stimulus. Waiting longer means less delay but more refreshes missed; 5 ms is the chosen balance.
+
 | `display.late_latch_ms` | frame → vblank p50 | missed vblanks |
 |---|---|---|
 | **5 (kept)** | 16.4 ms | 0–1 / min |
@@ -76,6 +84,8 @@ taken. A scene computed just after a latch waits almost a whole period; one comp
 Less margin means more renders that miss their vblank under load. See [Renderer › timing loop](renderer.md#timing-loop).
 
 ## Reading `summary.json`
+
+`summary.json` is the run's health report, written and printed at the end of every run. This table explains each field and what a good value is.
 
 Written by `analysis/summary.py:summarize_session` after shutdown (also printed at the end of every run). Latency
 fields are dicts of `p50`, `p95`, `p99`, `max` in milliseconds (NaN values excluded; `{}` if no data).
@@ -134,6 +144,8 @@ For dataset runs, a subset (`camera_fps`, `tracker_frames`, `tracker_skipped`, `
 
 ### Checklist for a clean run
 
+Tick these after a run; if all hold, nothing was lost and timing was normal.
+
 - [ ] `camera_video_missing_ids == 0` and no `upstream_gap` events
 - [ ] `recording_done` events say `lost=0` for both recorders
 - [ ] `tracker_skipped` small (0 on the real rig)
@@ -142,6 +154,8 @@ For dataset runs, a subset (`camera_fps`, `tracker_frames`, `tracker_skipped`, `
 - [ ] `log_rows_dropped == {}`, no `rows_rejected`, no `scene_stale` events
 
 ## Real-time scheduling
+
+The time-critical programs (tracker, renderer) are given their own CPU cores and top priority, so other software on the PC cannot slow the stimulus down. This is set once in `config.yaml`; you normally do not touch it.
 
 `realtime:` in `config.yaml`, applied per stage by `init_stage` ([Supervisor](supervisor.md#per-stage-plumbing-init_stage)):
 
@@ -189,6 +203,8 @@ Findings (`src/flyclopszero/core/runtime.py:init_stage` comments and `config.yam
 
 ## Background load
 
+Other busy programs on the rig PC can cause occasional missed projector refreshes. Close heavy programs before a production run.
+
 The residual missed vblanks (≈ 1 per 1–2 min) coincide with other CPU load. The likely cause on the rig PC: VS Code
 unittest-discovery processes using ~60 % CPU each. Close VS Code (or kill those processes) on the rig PC before
 production runs. The one 10-frame upstream gap seen in 11 min also coincided with other load.
@@ -198,6 +214,8 @@ top -o %CPU          # look for anything busy besides the run's stages before a 
 ```
 
 ## Reporting a hot-path change
+
+For developers: how to prove that a code change did not make the live loop slower or lose frames.
 
 Any change to the camera, tracker, experiment or renderer path, the rings or the bus must report **before/after**
 numbers from `summary.json` (project rule). A reproducible procedure:

@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620" font-family="Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 880" width="1000" height="880" font-family="Roboto, Helvetica, Arial, sans-serif">
   <title>How the rig's devices are connected to the PC</title>
   <style>
     .bg{fill:#fafafa;stroke:#d0d0d0}
-    .t{fill:#212121;font-size:13px}
-    .b{fill:#212121;font-size:14px;font-weight:600}
-    .s{fill:#555;font-size:11px}
+    .t{fill:#212121;font-size:18px}
+    .b{fill:#212121;font-size:19px;font-weight:600}
+    .s{fill:#555;font-size:16px}
     .box{fill:#ffffff;stroke:#757575;stroke-width:1.5}
     .pc{fill:#ede7f6;stroke:#673ab7;stroke-width:2}
     .opt{fill:#ffffff;stroke:#9e9e9e;stroke-width:1.5;stroke-dasharray:6 4}
@@ -17,90 +17,113 @@
     <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#673ab7"/></marker>
     <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ef6c00"/></marker>
   </defs>
-  <rect class="bg" x="1" y="1" width="998" height="618" rx="10"/>
+  <rect class="bg" x="1" y="1" width="998" height="878" rx="10"/>
 
   <!-- PC -->
-  <rect class="pc" x="380" y="230" width="240" height="150" rx="8"/>
-  <text class="b" x="400" y="256">Rig PC (Ubuntu 22.04)</text>
-  <text class="s" x="400" y="276">NVIDIA RTX 6000 Ada (render + NVENC)</text>
-  <text class="s" x="400" y="292">i9-14900K</text>
-  <text class="s" x="400" y="312">runs run/session.py and all stages</text>
-  <text class="s" x="400" y="328">repo /mnt/sda1/Rishika/FlyCLOPS-Zero</text>
-  <text class="s" x="400" y="344">data /mnt/sda1/FlyCLOPS-data</text>
-  <text class="s" x="400" y="360">calibrations /mnt/sda1/FlyCLOPS-rig</text>
+  <rect class="pc" x="360" y="250" width="280" height="276" rx="8"/>
+  <text class="b" x="376" y="278">Rig PC (Ubuntu 22.04)</text>
+  <text class="s" x="376" y="302">NVIDIA RTX 6000 Ada</text>
+  <text class="s" x="376" y="322">(render + NVENC)</text>
+  <text class="s" x="376" y="342">i9-14900K</text>
+  <text class="s" x="376" y="366">runs run/session.py</text>
+  <text class="s" x="376" y="386">and all stages</text>
+  <text class="s" x="376" y="410">repo</text>
+  <text class="s" x="376" y="430">/mnt/sda1/Rishika/FlyCLOPS-Zero</text>
+  <text class="s" x="376" y="454">data /mnt/sda1/FlyCLOPS-data</text>
+  <text class="s" x="376" y="478">calibrations</text>
+  <text class="s" x="376" y="498">/mnt/sda1/FlyCLOPS-rig</text>
 
   <!-- camera -->
-  <rect class="box" x="40" y="40" width="250" height="110" rx="8"/>
-  <text class="b" x="56" y="64">Basler ace 2 a2A2448-105g5m</text>
-  <text class="s" x="56" y="82">mono, 5GigE; 2048² ROI at ~108 fps</text>
-  <text class="s" x="56" y="98">+ Kowa LM25SC 25 mm lens</text>
-  <text class="s" x="56" y="114">camera/basler.py (pypylon)</text>
-  <text class="s" x="56" y="130">power: M8 6-pin supply (EO #16-644)</text>
-  <path class="ln" d="M 290 110 C 340 110, 360 200, 420 228"/>
-  <text class="t" x="56" y="172">GigE Ethernet → PC</text>
-  <text class="s" x="56" y="187">frames + device timestamps</text>
-  <text class="s" x="56" y="201">Cat6 SSTP cable 20 m (EO #68-472)</text>
+  <rect class="box" x="20" y="20" width="280" height="200" rx="8"/>
+  <text class="b" x="34" y="46">Basler ace 2</text>
+  <text class="b" x="34" y="70">a2A2448-105g5m</text>
+  <text class="s" x="34" y="96">mono, 5GigE; 2048² ROI</text>
+  <text class="s" x="34" y="116">at ~108 fps</text>
+  <text class="s" x="34" y="138">+ Kowa LM25SC 25 mm lens</text>
+  <text class="s" x="34" y="160">camera/basler.py (pypylon)</text>
+  <text class="s" x="34" y="182">power: M8 6-pin supply</text>
+  <text class="s" x="34" y="202">(EO #16-644)</text>
+  <path class="ln" d="M 300 120 C 350 120, 380 190, 420 248"/>
+  <text class="t" x="34" y="246">GigE Ethernet → PC</text>
+  <text class="s" x="34" y="266">frames + device timestamps</text>
+  <text class="s" x="34" y="286">Cat6 SSTP cable 20 m</text>
+  <text class="s" x="34" y="306">(EO #68-472)</text>
 
   <!-- projector -->
-  <rect class="box" x="710" y="40" width="250" height="110" rx="8"/>
-  <text class="b" x="726" y="64">TI DLP LightCrafter 4500</text>
-  <text class="s" x="726" y="82">evaluation module (EKB Technologies)</text>
-  <text class="s" x="726" y="98">video in: Mini HDMI (TI), up to 1280 × 800</text>
-  <text class="s" x="726" y="114">driven at 1280 × 800, 59.81 Hz</text>
-  <text class="s" x="726" y="130">X screen position (0, 0); renderer vsyncs to it</text>
-  <path class="ln" d="M 590 228 C 650 200, 660 110, 708 100"/>
-  <text class="t" x="720" y="176">display output DP-1</text>
-  <text class="s" x="720" y="191">display.sync_display</text>
-  <text class="s" x="720" y="205">(DP → Mini HDMI cable/adapter</text>
-  <text class="s" x="720" y="219">not documented)</text>
+  <rect class="box" x="700" y="20" width="280" height="200" rx="8"/>
+  <text class="b" x="714" y="46">TI DLP LightCrafter 4500</text>
+  <text class="s" x="714" y="70">evaluation module</text>
+  <text class="s" x="714" y="90">(EKB Technologies)</text>
+  <text class="s" x="714" y="112">video in: Mini HDMI (TI),</text>
+  <text class="s" x="714" y="132">up to 1280 × 800</text>
+  <text class="s" x="714" y="154">driven at 1280 × 800, 59.81 Hz</text>
+  <text class="s" x="714" y="176">X screen position (0, 0);</text>
+  <text class="s" x="714" y="196">renderer vsyncs to it</text>
+  <path class="ln" d="M 580 248 C 620 190, 650 120, 698 120"/>
+  <text class="t" x="714" y="246">display output DP-1</text>
+  <text class="s" x="714" y="266">display.sync_display</text>
+  <text class="s" x="714" y="286">DP → HDMI adapter (Benfei) +</text>
+  <text class="s" x="714" y="306">HDMI → Mini HDMI cable, 6 ft</text>
 
   <!-- operator monitor -->
-  <rect class="box" x="710" y="250" width="250" height="80" rx="8"/>
-  <text class="b" x="726" y="274">Operator monitor</text>
-  <text class="s" x="726" y="292">run console, calibration wizard,</text>
-  <text class="s" x="726" y="308">view_live.py</text>
-  <path class="ln" d="M 620 300 L 708 290"/>
-  <text class="s" x="710" y="350">display output (port not set in config)</text>
+  <rect class="box" x="700" y="340" width="280" height="100" rx="8"/>
+  <text class="b" x="714" y="366">Operator monitor</text>
+  <text class="s" x="714" y="390">run console, calibration wizard,</text>
+  <text class="s" x="714" y="410">view_live.py</text>
+  <path class="ln" d="M 640 390 L 698 390"/>
+  <text class="s" x="714" y="464">display output</text>
+  <text class="s" x="714" y="484">(port not set in config)</text>
 
   <!-- Kasa plug + IR backlight -->
-  <rect class="box" x="40" y="250" width="250" height="80" rx="8"/>
-  <text class="b" x="56" y="274">Kasa smart plug</text>
-  <text class="s" x="56" y="292">host 192.168.0.1 (hardware.ir_backlight)</text>
-  <text class="s" x="56" y="308">io/power.py KasaPlug (python-kasa)</text>
-  <path class="net" d="M 380 290 L 292 290"/>
-  <text class="s" x="300" y="282">network</text>
-  <rect class="box" x="40" y="380" width="250" height="60" rx="8"/>
-  <text class="b" x="56" y="404">IR backlight</text>
-  <text class="s" x="56" y="422">under the arena; mains via the plug</text>
-  <path class="pw" d="M 165 330 L 165 378"/>
-  <text class="s" x="172" y="360">switched power</text>
+  <rect class="box" x="20" y="340" width="266" height="122" rx="8"/>
+  <text class="b" x="34" y="366">Kasa smart plug</text>
+  <text class="s" x="34" y="390">host 192.168.0.1</text>
+  <text class="s" x="34" y="410">(hardware.ir_backlight)</text>
+  <text class="s" x="34" y="432">io/power.py KasaPlug</text>
+  <text class="s" x="34" y="452">(python-kasa)</text>
+  <path class="net" d="M 360 400 L 288 400"/>
+  <text class="s" x="323" y="390" text-anchor="middle">network</text>
+  <rect class="box" x="20" y="530" width="280" height="80" rx="8"/>
+  <text class="b" x="34" y="556">IR backlight</text>
+  <text class="s" x="34" y="580">850 nm strip under the arena; 12 V</text>
+  <text class="s" x="34" y="600">supply → dimmer, switched by the plug</text>
+  <path class="pw" d="M 160 462 L 160 528"/>
+  <text class="s" x="170" y="500">switched power</text>
 
   <!-- Pi + LED -->
-  <rect class="box" x="380" y="470" width="240" height="110" rx="8"/>
-  <text class="b" x="396" y="494">Raspberry Pi "flyprojection-server"</text>
-  <text class="s" x="396" y="512">runs LEDClient.py (~/ws2812b_controller)</text>
-  <text class="s" x="396" y="528">blanks the panel when a client</text>
-  <text class="s" x="396" y="544">disconnects</text>
-  <path class="net" d="M 470 380 L 470 468"/>
-  <path class="net" d="M 530 380 L 530 468"/>
-  <text class="s" x="330" y="420">SSH (user flyprojection):</text>
-  <text class="s" x="330" y="434">start LEDClient.py</text>
-  <text class="s" x="538" y="420">TCP port 65432:</text>
-  <text class="s" x="538" y="434">setup + images (io/led.py)</text>
-  <rect class="box" x="710" y="490" width="250" height="80" rx="8"/>
-  <text class="b" x="726" y="514">WS2812B LED panel</text>
-  <text class="s" x="726" y="532">64 × 8 (led_panel rows/cols), kept black</text>
-  <text class="s" x="726" y="548">CAD: LED ring around the arena</text>
-  <path class="ln" d="M 620 525 L 708 530"/>
-  <text class="s" x="630" y="516">data</text>
+  <rect class="box" x="360" y="640" width="280" height="148" rx="8"/>
+  <text class="b" x="376" y="666">Raspberry Pi</text>
+  <text class="b" x="376" y="690">"flyprojection-server"</text>
+  <text class="s" x="376" y="714">runs LEDClient.py</text>
+  <text class="s" x="376" y="734">(~/ws2812b_controller)</text>
+  <text class="s" x="376" y="758">blanks the panel when a client</text>
+  <text class="s" x="376" y="778">disconnects</text>
+  <path class="net" d="M 470 526 L 470 638"/>
+  <path class="net" d="M 530 526 L 530 638"/>
+  <text class="s" x="456" y="574" text-anchor="end">SSH (user flyprojection):</text>
+  <text class="s" x="456" y="594" text-anchor="end">start LEDClient.py</text>
+  <text class="s" x="540" y="566">TCP port 65432:</text>
+  <text class="s" x="540" y="586">setup + images</text>
+  <text class="s" x="540" y="606">(io/led.py)</text>
+  <rect class="box" x="700" y="650" width="280" height="122" rx="8"/>
+  <text class="b" x="714" y="676">WS2812B LED panel</text>
+  <text class="s" x="714" y="700">64 × 8 (led_panel rows/cols),</text>
+  <text class="s" x="714" y="720">kept black</text>
+  <text class="s" x="714" y="742">2 × 8 × 32 matrices: the LED</text>
+  <text class="s" x="714" y="762">ring around the arena</text>
+  <path class="ln" d="M 640 700 L 698 700"/>
+  <text class="s" x="669" y="690" text-anchor="middle">data</text>
 
   <!-- backup -->
-  <rect class="opt" x="40" y="490" width="250" height="80" rx="8"/>
-  <text class="b" x="56" y="514">Backup share "hermes"</text>
-  <text class="s" x="56" y="532">mounted at /mnt/hermes/FlyCLOPS-Zero</text>
-  <text class="s" x="56" y="548">nightly rsync 02:30 (backup:)</text>
-  <path class="net" d="M 380 400 C 330 430, 220 450, 200 488"/>
-  <text class="s" x="232" y="462">network share</text>
+  <rect class="opt" x="20" y="650" width="280" height="122" rx="8"/>
+  <text class="b" x="34" y="676">Backup share "hermes"</text>
+  <text class="s" x="34" y="700">mounted at</text>
+  <text class="s" x="34" y="720">/mnt/hermes/FlyCLOPS-Zero</text>
+  <text class="s" x="34" y="742">nightly rsync 02:30</text>
+  <text class="s" x="34" y="762">(backup:)</text>
+  <path class="net" d="M 372 526 C 340 580, 300 610, 250 648"/>
+  <text class="s" x="196" y="636" text-anchor="end">network share</text>
 
-  <text class="s" x="40" y="604">Solid: direct cable. Purple dashed: over the network. Orange: mains power. Cable types are only named where a lab purchase record identifies them.</text>
+  <text class="s" x="20" y="830">Solid: direct cable. Purple dashed: over the network. Orange: mains power.</text>
+  <text class="s" x="20" y="852">Cable types are only named where a lab purchase record identifies them.</text>
 </svg>

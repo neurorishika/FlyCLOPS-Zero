@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" font-family="Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 884" width="1000" height="884" font-family="Roboto, Helvetica, Arial, sans-serif">
   <title>Side view of the rig with the light paths (to scale, from the Onshape CAD)</title>
   <style>
     .bg{fill:#fafafa;stroke:#d0d0d0}
-    .t{fill:#212121;font-size:13px} .s{fill:#555;font-size:11px} .h{fill:#212121;font-size:15px;font-weight:600}
-    .d{fill:#555;font-size:11px;text-anchor:middle}
+    .t{fill:#212121;font-size:19px} .s{fill:#555;font-size:16px} .h{fill:#212121;font-size:21px;font-weight:600}
+    .d{fill:#555;font-size:16px;text-anchor:middle}
     .frame{fill:#424242} .metal{fill:#616161} .thin{fill:#9e9e9e} .rail{fill:#cfd8dc;stroke:#90a4ae} .rail2{fill:#b0bec5;stroke:#78909c}
     .wheel{fill:#455a64} .lens{fill:#263238} .cam{fill:#37474f} .proj{fill:#78909c;stroke:#455a64} .post{fill:#bdbdbd;stroke:#9e9e9e}
     .acr{fill:#e3f2fd;stroke:#90caf9} .body{fill:#424242} .plate{fill:#eeeeee;stroke:#9e9e9e} .pocket{fill:#fff8e1;stroke:#ef6c00}
@@ -12,11 +12,14 @@
     .lead{stroke:#9575cd;stroke-width:1} .dim{stroke:#555;stroke-width:1;marker-start:url(#a);marker-end:url(#a)} .tick{stroke:#bdbdbd;stroke-width:1;stroke-dasharray:3 3}
   </style>
   <defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
-  <rect class="bg" x="1" y="1" width="998" height="718" rx="10"/>
-  <text class="h" x="24" y="30">Side view, to scale (0.6 drawing units per mm), Onshape workspace microversion d809141324…</text>
-  <text class="s" x="24" y="48">Purple cone: what the camera sees (arena rim, r 75 mm). Red cone: projector light, clipped to the coating edge (r ≈ 72.6 mm).</text>
-  <polygon class="camcone" points="277.8,221.8 307.8,221.8 337.8,609.3 247.8,609.3"/>
-  <polygon class="pjcone" points="250.2,479.2 259.8,479.2 336.4,609.3 249.2,609.3"/>
+  <rect class="bg" x="1" y="1" width="998" height="882" rx="10"/>
+  <text class="h" x="24" y="34">Side view, to scale (0.6 drawing units per mm)</text>
+  <text class="s" x="24" y="57">Onshape version V2-SimpleArenaPlate (2025-02-13), the rig as built</text>
+  <text class="s" x="24" y="81">Purple cone: what the camera sees (arena rim, r 75 mm).</text>
+  <text class="s" x="24" y="101">Red cone: projector light, clipped to the coating edge (r ≈ 72.6 mm).</text>
+  <g transform="translate(0,56)">
+  <polygon class="camcone" points="276.5,195.9 306.5,195.9 337.9,607.1 247.9,607.1"/>
+  <polygon class="pjcone" points="250.2,479.2 259.8,479.2 336.4,607.1 249.3,607.1"/>
   <rect class="metal" x="155.4" y="637.0" width="274.8" height="7.4"><title>MB18 breadboard</title></rect>
   <rect class="frame" x="155.8" y="88.0" width="15.0" height="549.0"><title></title></rect>
   <rect class="frame" x="414.8" y="88.0" width="15.0" height="549.0"><title></title></rect>
@@ -24,10 +27,10 @@
   <rect class="thin" x="171.0" y="157.0" width="243.6" height="45.6"><title>BA2R bases / 34mm Mounts (at the cage corners)</title></rect>
   <rect class="rail" x="176.4" y="169.6" width="232.8" height="20.4"><title>XT34 side rails</title></rect>
   <rect class="rail2" x="324.0" y="169.6" width="20.4" height="20.4"><title>XT34 cross rail</title></rect>
-  <rect class="rail2" x="311.4" y="101.2" width="4.8" height="152.4"><title>XT34DP vertical dovetail rail</title></rect>
-  <rect class="wheel" x="219.0" y="238.6" width="105.0" height="9.6"><title>RotaryFilter50mm</title></rect>
-  <rect class="lens" x="274.8" y="166.0" width="36.0" height="55.8"><title>Kowa LM25SC lens</title></rect>
-  <rect class="cam" x="283.2" y="131.2" width="21.6" height="37.2"><title>Basler ace 2 + heat sink</title></rect>
+  <rect class="rail2" x="311.4" y="80.1" width="4.8" height="152.5"><title>XT34DP vertical dovetail rail</title></rect>
+  <rect class="wheel" x="233.0" y="198.0" width="77.0" height="9.1"><title>RotaryFilter50mm</title></rect>
+  <rect class="lens" x="277.3" y="140.1" width="28.4" height="55.8"><title>Kowa LM25SC lens</title></rect>
+  <rect class="cam" x="283.6" y="105.2" width="21.6" height="37.3"><title>Basler ace 2 + heat sink</title></rect>
   <rect class="metal" x="201.6" y="632.8" width="15.0" height="4.2"><title>Adapter plate</title></rect>
   <rect class="post" x="205.2" y="449.8" width="7.8" height="183.0"><title>TR12 posts</title></rect>
   <rect class="thin" x="203.4" y="413.2" width="11.4" height="52.2"><title>RA90 clamps</title></rect>
@@ -37,21 +40,59 @@
   <rect class="wheel" x="220.2" y="467.8" width="52.2" height="11.4"><title>RotaryFilter25mm</title></rect>
   <rect class="acr" x="235.0" y="634.3" width="115.7" height="3.0"><title>LED Base</title></rect>
   <rect class="body" x="235.0" y="600.0" width="115.7" height="34.3"><title>Body</title></rect>
-  <rect class="plate" x="239.5" y="605.4" width="106.7" height="7.0"><title>Arena Plate</title></rect>
-  <rect class="pocket" x="247.8" y="605.4" width="90.0" height="3.9"><title>arena pocket</title></rect>
-  <rect class="glass" x="239.5" y="603.3" width="106.7" height="2.1"><title>Glass</title></rect>
+  <rect class="plate" x="239.5" y="605.6" width="106.7" height="4.6"><title>Arena Plate (V2)</title></rect>
+  <rect class="pocket" x="247.9" y="605.6" width="90.0" height="1.5"><title>arena dish, 2.5 mm deep</title></rect>
+  <rect class="glass" x="239.5" y="603.5" width="106.7" height="2.1"><title>Glass</title></rect>
   <rect class="led" x="228.0" y="549.9" width="6.0" height="52.6"><title></title></rect>
   <rect class="led" x="351.6" y="549.9" width="6.0" height="52.6"><title></title></rect>
   
   <!-- dimensions (left) -->
-  <line class="dim" x1="70" y1="221.8" x2="70" y2="609.3"/><line class="tick" x1="62" y1="221.8" x2="300" y2="221.8"/><line class="tick" x1="62" y1="609.3" x2="300" y2="609.3"/>
-  <text class="d" x="64" y="420" transform="rotate(-90 64 420)">≈ 646 mm  arena floor → lens front</text>
-  <line class="dim" x1="112" y1="479.2" x2="112" y2="609.3"/><line class="tick" x1="104" y1="479.2" x2="250" y2="479.2"/>
-  <text class="d" x="106" y="544" transform="rotate(-90 106 544)">≈ 217 mm</text>
+  <line class="dim" x1="70" y1="195.9" x2="70" y2="607.1"/><line class="tick" x1="62" y1="195.9" x2="300" y2="195.9"/><line class="tick" x1="62" y1="607.1" x2="300" y2="607.1"/>
+  <text class="d" x="64" y="402" transform="rotate(-90 64 402)">≈ 685 mm  arena floor → lens front</text>
+  <line class="dim" x1="112" y1="479.2" x2="112" y2="607.1"/><line class="tick" x1="104" y1="479.2" x2="250" y2="479.2"/>
+  <text class="d" x="106" y="544" transform="rotate(-90 106 544)">≈ 213 mm</text>
   <line class="dim" x1="40" y1="73" x2="40" y2="644.4"/><line class="tick" x1="32" y1="73" x2="140" y2="73"/><line class="tick" x1="32" y1="644.4" x2="140" y2="644.4"/>
-  <text class="d" x="34" y="300" transform="rotate(-90 34 300)">952 mm overall (CAD bounding box)</text>
+  <text class="d" x="34" y="358" transform="rotate(-90 34 358)">952 mm overall (CAD bounding box)</text>
 
-  <line class="lead" x1="310.8" y1="148" x2="560" y2="91"/><circle cx="310.8" cy="148" r="2.5" fill="#673ab7"/><text class="t" x="566" y="95">Basler ace 2 camera + heat sink</text><text class="s" x="566" y="109">camera, facing down</text><line class="lead" x1="344.4" y1="179.8" x2="560" y2="136"/><circle cx="344.4" cy="179.8" r="2.5" fill="#673ab7"/><text class="t" x="566" y="140">XT34 rails + dovetail clamps</text><text class="s" x="566" y="154">FreeTranslate3D Camera Mount</text><line class="lead" x1="310.8" y1="196" x2="560" y2="181"/><circle cx="310.8" cy="196" r="2.5" fill="#673ab7"/><text class="t" x="566" y="185">Kowa LM25SC 25 mm lens</text><line class="lead" x1="324" y1="243.4" x2="560" y2="226"/><circle cx="324" cy="243.4" r="2.5" fill="#673ab7"/><text class="t" x="566" y="230">RotaryFilter50mm (camera wheel)</text><text class="s" x="566" y="244">none / polariser / IR</text><line class="lead" x1="429.6" y1="340" x2="560" y2="286"/><circle cx="429.6" cy="340" r="2.5" fill="#673ab7"/><text class="t" x="566" y="290">Arena Cage: XE25L36 rails, RM1G cubes</text><text class="s" x="566" y="304">952 mm tall overall</text><line class="lead" x1="277.2" y1="436" x2="560" y2="331"/><circle cx="277.2" cy="436" r="2.5" fill="#673ab7"/><text class="t" x="566" y="335">Projector: TI DLP LightCrafter 4500 EVM</text><text class="s" x="566" y="349">lens facing down, off-axis</text><line class="lead" x1="272.4" y1="473.8" x2="560" y2="386"/><circle cx="272.4" cy="473.8" r="2.5" fill="#673ab7"/><text class="t" x="566" y="390">RotaryFilter25mm (projector wheel)</text><text class="s" x="566" y="404">none / polariser / red</text><line class="lead" x1="213" y1="550" x2="560" y2="441"/><circle cx="213" cy="550" r="2.5" fill="#673ab7"/><text class="t" x="566" y="445">TR12 posts + RA90 clamps</text><text class="s" x="566" y="459">Projector Assembly, on the Adapter plate</text><line class="lead" x1="357.6" y1="574" x2="560" y2="488"/><circle cx="357.6" cy="574" r="2.5" fill="#673ab7"/><text class="t" x="566" y="492">LED ring (2 LED arrays on a support)</text><text class="s" x="566" y="506">probably the WS2812B panel</text><line class="lead" x1="346.1" y1="604.6" x2="560" y2="528"/><circle cx="346.1" cy="604.6" r="2.5" fill="#673ab7"/><text class="t" x="566" y="532">Borosilicate glass square (3.5 mm in CAD)</text><line class="lead" x1="337.8" y1="607.6" x2="560" y2="568"/><circle cx="337.8" cy="607.6" r="2.5" fill="#673ab7"/><text class="t" x="566" y="572">Arena pocket Ø 150 mm × 6.5 mm</text><text class="s" x="566" y="586">in the Arena Plate (CAD: Delrin)</text><line class="lead" x1="350.4" y1="628" x2="560" y2="608"/><circle cx="350.4" cy="628" r="2.5" fill="#673ab7"/><text class="t" x="566" y="612">Body (PLA) + LED Base (acrylic)</text><text class="s" x="566" y="626">IR backlight not modelled</text><line class="lead" x1="430.2" y1="640.6" x2="560" y2="648"/><circle cx="430.2" cy="640.6" r="2.5" fill="#673ab7"/><text class="t" x="566" y="652">MB18 breadboard 457 × 457 mm</text>
-  <text class="s" x="24" y="700">Heights from CAD bounding boxes in the Rig assembly (z up; breadboard top z = 5 mm, arena floor z ≈ 51 mm). The built rig may differ (focus, mount travel).</text>
-  <text class="s" x="24" y="684">In the CAD the projector body sits partly inside the camera's view cone (open question on the Hardware overview page).</text>
+  <line class="lead" x1="305.2" y1="124" x2="472" y2="74"/><circle cx="305.2" cy="124" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="80">Basler ace 2 camera + heat sink</text>
+  <text class="s" x="478" y="101">camera, facing down</text>
+  <line class="lead" x1="344.4" y1="179.8" x2="472" y2="127"/><circle cx="344.4" cy="179.8" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="133">XT34 rails + dovetail clamps</text>
+  <text class="s" x="478" y="154">FreeTranslate3D Camera Mount</text>
+  <line class="lead" x1="305.8" y1="170" x2="472" y2="180"/><circle cx="305.8" cy="170" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="186">Kowa LM25SC 25 mm lens</text>
+  <line class="lead" x1="310" y1="202.5" x2="472" y2="215"/><circle cx="310" cy="202.5" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="221">RotaryFilter50mm (camera wheel)</text>
+  <text class="s" x="478" y="242">none / polariser / IR</text>
+  <line class="lead" x1="429.6" y1="340" x2="472" y2="268"/><circle cx="429.6" cy="340" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="274">Arena Cage: XE25L36 rails, RM1G cubes</text>
+  <text class="s" x="478" y="295">952 mm tall overall</text>
+  <line class="lead" x1="277.2" y1="436" x2="472" y2="321"/><circle cx="277.2" cy="436" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="327">Projector: TI DLP LightCrafter 4500 EVM</text>
+  <text class="s" x="478" y="348">lens facing down, off-axis</text>
+  <line class="lead" x1="272.4" y1="473.8" x2="472" y2="374"/><circle cx="272.4" cy="473.8" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="380">RotaryFilter25mm (projector wheel)</text>
+  <text class="s" x="478" y="401">none / polariser / red</text>
+  <line class="lead" x1="213" y1="550" x2="472" y2="427"/><circle cx="213" cy="550" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="433">TR12 posts + RA90 clamps</text>
+  <text class="s" x="478" y="454">Projector Assembly, on the Adapter plate</text>
+  <line class="lead" x1="357.6" y1="574" x2="472" y2="480"/><circle cx="357.6" cy="574" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="486">LED ring (2 LED arrays on a support)</text>
+  <text class="s" x="478" y="507">two WS2812B 8 × 32 matrices</text>
+  <line class="lead" x1="346.1" y1="604.6" x2="472" y2="533"/><circle cx="346.1" cy="604.6" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="539">Borosilicate glass square, 1/8"</text>
+  <line class="lead" x1="337.8" y1="607.6" x2="472" y2="568"/><circle cx="337.8" cy="607.6" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="574">Arena dish Ø 150 mm, 2.5 mm deep</text>
+  <text class="s" x="478" y="595">machined white Delrin plate (V2)</text>
+  <line class="lead" x1="350.4" y1="628" x2="472" y2="621"/><circle cx="350.4" cy="628" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="627">Body (PLA) + LED Base (acrylic)</text>
+  <text class="s" x="478" y="648">850 nm IR strip in the gap between them</text>
+  <line class="lead" x1="430.2" y1="640.6" x2="472" y2="674"/><circle cx="430.2" cy="640.6" r="2.5" fill="#673ab7"/>
+  <text class="t" x="478" y="680">MB18 breadboard 457 × 457 mm</text>
+  </g>
+  <text class="s" x="24" y="780">In the CAD the projector body sits partly inside the camera's view cone</text>
+  <text class="s" x="24" y="801">(open question on the Hardware overview page).</text>
+  <text class="s" x="24" y="827">Heights from CAD bounding boxes in the Rig assembly (z up; breadboard top z = 5 mm,</text>
+  <text class="s" x="24" y="848">arena floor z ≈ 55 mm). The built rig may differ (focus, mount travel).</text>
 </svg>

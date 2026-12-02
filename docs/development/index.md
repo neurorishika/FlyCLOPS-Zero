@@ -1,12 +1,16 @@
 # Development
 
 !!! user "In plain words"
-    This section is for whoever changes the rig's software. It explains where things are in the code, the rules the
-    project follows (for example: never touch the old FlyProjection folder, never delete a calibration file), how to
-    run the automatic tests, and how to add a setting or a new experiment. If you only run experiments, you do not
-    need it.
+    This section is for whoever changes the rig's software. If you only run experiments, you do not need it.
+
+It explains where things are in the code, the rules the project follows (for example: never touch the old
+FlyProjection folder, never delete a calibration file), how to run the automatic tests, and how to add a setting or
+a new experiment.
 
 ## Repository layout
+
+Where each part of the software lives in the project folder. Run data and calibrations are deliberately kept
+**outside** it, so updating the code can never touch them.
 
 ```text
 FlyCLOPS-Zero/
@@ -41,6 +45,8 @@ Package-by-package description: [Python API](../reference/api/index.md). Run-tim
 
 ## Environment and branch
 
+Which Python installation and which version of the code (git branch) the rig uses.
+
 - Conda env `flyclops-zero` (Python 3.9): `~/mambaforge/envs/flyclops-zero/bin/python`. The package is installed
   editable from `src/`, so code changes take effect on the next run. Scripts `chdir` to the repo root themselves.
   Setup from scratch: [Installation](../getting-started/installation.md).
@@ -50,6 +56,9 @@ Package-by-package description: [Python API](../reference/api/index.md). Run-tim
   until the switch. Never modify it. Its description: [Legacy FlyProjection](../legacy-flyprojection.md).
 
 ## Conventions and rules
+
+The ground rules every change must keep, so that measurements stay correct and comparable and no data is lost
+without anyone noticing.
 
 !!! tech "The rules (from `AGENTS.md`, *Rules*)"
     **Units and coordinates**
@@ -84,10 +93,16 @@ Package-by-package description: [Python API](../reference/api/index.md). Run-tim
 
 ## Running the tests
 
+The automatic tests check the whole software on a synthetic camera and a simulated rig, so they need no hardware
+and never switch the camera, projector or lights. Run them after every code change.
+
 ```bash title="From the repo root"
-~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests                 # everything (~4.5 min)
-~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests -m "not slow"   # quick loop (~1.5 min)
-~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests/test_config.py  # one file
+# everything (~4.5 min)
+~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests
+# quick loop (~1.5 min)
+~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests -m "not slow"
+# one file
+~/mambaforge/envs/flyclops-zero/bin/python -m pytest -q tests/test_config.py
 ```
 
 | File | Covers |
@@ -122,6 +137,10 @@ See [Command line](../reference/cli.md) for their options.
 
 ## Reporting hot-path changes
 
+The "hot path" is the chain that turns a camera picture into a projector picture; its speed decides how quickly
+the stimulus follows a fly. Any change to it must show, with numbers, that it did not make the rig slower or
+less reliable.
+
 1. Before the change, run the same workload twice and keep the session folders. A replay is the most
    repeatable load; on a quiet machine, for example:
 
@@ -142,6 +161,8 @@ See [Command line](../reference/cli.md) for their options.
 
 ## Adding a configuration key
 
+How to add a new setting so that it is checked for typos like every other setting.
+
 1. Read the key in code with a default, e.g. `cfg.get("display", {}).get("my_key", 1.0)`.
 2. Add it to `schema()` in `src/flyclopszero/utils/config_schema.py` (tracker keys: add a field to
    `TrackerParams`, the schema picks it up; experiment framework keys: `EXPERIMENT_FRAMEWORK_KEYS`).
@@ -153,6 +174,8 @@ See [Command line](../reference/cli.md) for their options.
 Full rules and `--set` syntax: [Configuration keys → Adding a new configuration key](../reference/configuration.md#adding-a-new-configuration-key).
 
 ## Adding an experiment
+
+Where a new experiment's code and numbers go, and the checks to run before it is used with flies.
 
 Each experiment is written out in full in `experiments/<family>/<name>/experiment.py` (one `Experiment` subclass)
 with its numbers in `config.yaml` (or several `<variant>.yaml`) next to it. Shared building blocks live in the family
@@ -167,6 +190,9 @@ Step by step, with a template: [Writing a new experiment](../experiments/writing
 4. On the rig, `--fit-duration 30` compresses the whole schedule for a quick hardware check.
 
 ## Calibration files
+
+Calibrations are measurements of the rig that cannot be recreated later, so the software keeps every one of them
+and never changes a stored file.
 
 !!! safety "Never delete calibration files"
     - Calibrations live outside the repository, in the **calibration store** `<rig.state_dir>/calibrations/`

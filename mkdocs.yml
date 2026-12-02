@@ -10,9 +10,8 @@ strict: false
 theme:
   name: material
   language: en
-  icon:
-    logo: material/bug-outline
-  favicon: assets/favicon.svg
+  logo: assets/brand/flyclops_mark.png
+  favicon: assets/brand/favicon.png
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -152,6 +151,7 @@ nav:
       - Projector: hardware/projector.md
       - Filter wheels: hardware/filters.md
       - Cage & mounting: hardware/mounting.md
+      - Bill of materials: hardware/bom.md
   - Experiments:
       - experiments/index.md
       - Trail family: experiments/trail.md

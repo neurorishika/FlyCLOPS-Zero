@@ -3,9 +3,10 @@
 !!! user "In plain words"
     Find the symptom you see in the left column, then do the fix on the right. Messages in
     `code font` are copied from the software, so you can search this page for the exact words you
-    see (++ctrl+f++). If nothing here helps, keep the session folder as it is (don't delete
-    anything) and ask the person who maintains the rig; the files in its `logs/` folder tell them
-    what happened.
+    see (++ctrl+f++).
+
+If nothing here helps, keep the session folder as it is (don't delete anything) and ask the person
+who maintains the rig; the files in its `logs/` folder tell them what happened.
 
 **Where to look for messages**
 
@@ -32,7 +33,7 @@
 | Terminal: `Python not found at … (conda env 'flyclops-zero')` | The conda environment is missing or moved. | See [Installation](../getting-started/installation.md). |
 | Dialog **Cannot start**: `calibration: no calibration store at '/mnt/sda1/FlyCLOPS-rig' (rig.state_dir)` | The calibration store is not there: the disk `/mnt/sda1` is not mounted, or `rig.state_dir` in `config.yaml` is wrong. Runs refuse to start without a calibration. | Check the disk is mounted and `/mnt/sda1/FlyCLOPS-rig/calibrations/registry.json` exists. Do not copy calibrations around by hand; tell the maintainer. See [Managing calibrations](calibrations.md). |
 | Dialog **Cannot start**: `calibration: … not in the store` (possibly with `(matches: […])`), or `calibration file … not found (not in the store either)` | `rig.calibration` (or `--set rig.calibration=…`) names an id that does not exist, a prefix that matches several, or a missing file. | Use `rig.calibration: active` (the default), or a full id from `python scripts/calibrations.py list --all`. |
-| Dialog **Cannot start**: `camera ROI offset (x, y) != calibration offset (x, y); for a calibration in the store the ROI comes from it (check --set camera.offset_*); for a file outside the store fix config.yaml camera.offset_x/offset_y; or recalibrate` | The ROI is taken from the calibration whenever it records one, so this only happens with a `--set camera.offset_…` override, or a calibration file that does not record its ROI (then `config.yaml`'s values are used and differ). | Drop the override, or fix `config.yaml camera.offset_x/offset_y` for such a file. If the camera was moved on purpose, re-run the [calibration wizard](calibration-wizard.md). |
+| Dialog **Cannot start**: `camera ROI offset (x, y) != calibration offset (x, y); …` (full text below the table) | The ROI is taken from the calibration whenever it records one, so this only happens with a `--set camera.offset_…` override, or a calibration file that does not record its ROI (then `config.yaml`'s values are used and differ). | Drop the override, or fix `config.yaml camera.offset_x/offset_y` for such a file. If the camera was moved on purpose, re-run the [calibration wizard](calibration-wizard.md). |
 | Dialog **Cannot start**: `camera size (…) != calibration camera size (…)` | Same, for the ROI size. | Same as above. |
 | Dialog **Cannot start**: `group '…' (genotype x manipulation) is not part of dataset …; add it first (confirmed by the operator)` | A genotype/manipulation new to this dataset was not confirmed. | Start again and click **Add group to dataset** when asked, or pick another dataset. See [Datasets & groups](datasets.md). |
 | Dialog **Start failed**: `IR backlight unavailable (…); set hardware.ir_backlight.required=false to run anyway` or `IR backlight did not switch on` | The Kasa plug (192.168.0.1) did not answer. | Check the plug has power and its light is on, and that the PC's network is up. Then retry. Do **not** run without the backlight: the camera would see nothing. |
@@ -41,6 +42,20 @@
 | Terminal: `config error: … unknown config key '…' (did you mean '…'?)` | A typo in `config.yaml` or in a `--set` option. | Fix the key name as suggested. |
 | Terminal: `error: --n-targets / --name are for test runs; in a dataset the flies come from the metadata` | These options are only for test runs. | Enter the flies in the run console form instead. |
 | Start stays disabled; problems listed in red on the setup page | A required field is missing (e.g. `starvation (h) is required: 0 if fed`, age not set). | Fix each listed problem. See [Run console](run-console.md). |
+
+The full ROI message reads:
+
+```text
+camera ROI offset (x, y) != calibration offset (x, y); for a calibration in the store the ROI comes from it (check --set camera.offset_*); for a file outside the store fix config.yaml camera.offset_x/offset_y; or recalibrate
+```
+
+??? tech "Under the hood"
+    **Cannot start** is any exception from `prepare_run()` (`run/session.py`): `rig.calibration_error`
+    from `calibration/store.py: apply_to_config()`, `Calibration.check_camera_roi()` (Basler only), or
+    the dataset/group checks. **Start failed** is an exception from `RunSession.start()`, e.g.
+    `setup_hardware()` when the plug does not switch on and `hardware.ir_backlight.required` is true. The
+    `config error` lines come from `utils/config_schema.py: validate()` (with a "did you mean"
+    suggestion). The calibration sha1 check is done by each stage against `cfg["_calibration_sha1"]`.
 
 ## Flies not detected / the clock never starts
 
@@ -78,6 +93,14 @@ entered. Until then the run page shows `waiting to start` and **flies detected**
 | **flies detected** drops briefly (e.g. `4 / 5`) then recovers | Two flies touching, or a fly on the wall. The tracker keeps each fly's track and re-finds it. | Nothing; normal. Each re-find is logged (`track_reacquired` event). |
 | Count stays low for a long time | A fly escaped, died, or is stuck out of view. | Let the run finish or stop it, then reject with the right category. |
 
+??? tech "Under the hood"
+    `src/flyclopszero/behavior/tracker.py`: `detect_blobs()` keeps at most `n_targets` contours, largest
+    first, within the area limits; each fly has its own Kalman filter and track id, and assignment is
+    Hungarian. A track that loses its fly is re-acquired within a gate that grows with time
+    (`reacquire_speed_px_s`, capped at `reacquire_max_px`); each re-find is a `track_reacquired` event
+    (`processes/tracker_process.py`) with the time the fly was missing. Rows for frames where a fly was
+    not seen have `detected = false`. See [Tracker stage](../technical/tracker.md).
+
 ## Stimulus frozen or missing
 
 | Symptom / message | Cause | Fix |
@@ -101,6 +124,12 @@ entered. Until then the run page shows `waiting to start` and **flies detected**
 | Camera log `upstream gap #N: K frames missing before frame F (… ms)`; event `upstream_gap` | Frames were lost between the camera and the PC (network or CPU load). | One short gap per run is normal on this rig (measured: one 100 ms gap in 11 min). Many gaps: close other programs; check the network cable. |
 | Camera log `grab timeout` repeatedly; camera dot amber/red | Camera stopped sending frames (cable, power). | Stop the run; check cable and power; restart the console. |
 | Camera fps on the run page well below ~108 | Exposure too long, or `camera.fps` set. | The wizard caps the experiment exposure at `camera.max_exposure_us` (9200 µs) to keep ~108 fps. |
+
+??? tech "Under the hood"
+    `processes/camera_process.py`: every jump in the camera's (unwrapped) BlockID is counted as an
+    `upstream_gap` event with the number of missing frames, and a grab that returns nothing logs
+    `grab timeout`. The status line `N frames, upstream gaps G` is what the Camera row shows. Camera
+    settings: `camera.exposure_us`, `camera.fps` (0 = free run). See [Camera stage](../technical/camera.md).
 
 ## Missed vblanks (projector frames)
 
@@ -145,6 +174,13 @@ The **review** page shows **missed vblanks**: projector refreshes where no new p
 | `data.h5` won't open: `already open for write` | A crash left the file marked "open". | The summary step repairs this automatically with `h5clear -s`. To do it by hand: `~/mambaforge/bin/h5clear -s data.h5` (make a copy first). |
 | Recorder log `ffmpeg exited unexpectedly (see ffmpeg_<name>.log)` | The video encoder crashed (GPU problem, disk full). | Check disk space. The video is still playable up to the crash (fragmented mp4). |
 | `(legacy export skipped: …)` at the end of a run | Usually the run ended before the experiment started (e.g. `init_timeout`), so there is nothing to export. | Nothing to do if so; otherwise tell the maintainer (the main data is safe). |
+
+??? tech "Under the hood"
+    Free space: `SetupPanel._show_free` (`datasets/form.py`). The `h5clear -s` repair is in
+    `analysis/summary.py` (it looks for `h5clear` on `PATH`, next to the Python, or in `~/mambaforge/bin`).
+    The videos are fragmented MP4 (`recording.<name>.fragmented`, default on; `processes/recorder_process.py`),
+    which is why a crashed encoder still leaves a playable file. Locking: `datasets/store.py:
+    lock_session` / `unlock_session`.
 
 !!! safety "Data safety"
     Never delete a session folder to "make room" during a working day without checking it was
@@ -191,6 +227,12 @@ messages, with times, are in the job's log: `journalctl --user -u flyclops-backu
 | Log: `warning: LED panel unavailable: could not start the client (…) (continuing, as legacy did)` | The PC could not log in to `flyprojection-server` over SSH, or `sudo` asked for a password. | The run **continues** normally (the panel is kept dark anyway). Tell the maintainer; check the Pi has power and network. |
 | Log: `… client started but not listening after 15 s (see ~/LEDClient.log on flyprojection-server)` | The program on the Pi started but crashed. | Same: run continues. The maintainer can read `~/LEDClient.log` on the Pi. |
 | Log: `LED panel: client not running; starting LEDClient.py on flyprojection-server over ssh` | Normal: first run after the Pi rebooted. | Nothing. |
+
+??? tech "Under the hood"
+    `LEDPanel.connect_or_start()` (`src/flyclopszero/io/led.py`) returns `connected`, `started` or
+    `unavailable: <reason>`; with `hardware.led_panel.autostart` it runs `start_remote_client()` (ssh
+    `BatchMode=yes`, `sudo -n python3 -u LEDClient.py` detached, output to `~/LEDClient.log`) and waits up
+    to 15 s for the port. `setup_hardware()` (`run/session.py`) only logs a warning for `unavailable`.
 
 ## After the run
 

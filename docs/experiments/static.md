@@ -5,8 +5,8 @@
     a **black** arena (baseline behaviour in darkness) or four **coloured quadrants** (colour or place
     preference). The flies are still tracked and recorded the whole time.
 
-    The **example** (`examples/sample`) is not a real assay. It is the smallest complete experiment and the
-    starting point for programmers who want to [write a new one](writing.md).
+The **example** (`examples/sample`) is not a real assay. It is the smallest complete experiment and the
+starting point for programmers who want to [write a new one](writing.md).
 
 ## Darkness, no stimulus
 
@@ -38,6 +38,18 @@
 **Logged:** no per-fly fields beyond the framework columns (`seq`, `frame_id`, `fresh`, `t`, `id`); per update
 `segment_index`, `segment`. The tracking itself is in the `tracking` table of `data.h5`.
 
+??? tech "Under the hood: darkness (`experiments/static/darkness_no_stimulus/experiment.py`)"
+    - `LOOP = "open"`, `ASSAY = "darkness"`. The scene is a single `Scene.disk` of radius `R` (arena radius from the
+      calibration) in `background`, so the renderer and `stimulus.mp4` run exactly as in any other run.
+    - `fly_record` is not overridden (the base returns `{}`), so the `experiment` table holds only the framework
+      columns; positions, speeds and headings are in `tracking`.
+    - The clock starts once the tracker has initialised on `n_targets` (5) flies (`start_on: tracking`); with the
+      wrong number of flies the run fails after `init_timeout_s` (300 s).
+    - The IR backlight is switched on as in every real run (`hardware.ir_backlight`), and the camera's IR longpass
+      filter blocks the projector, so tracking is the same whatever is projected ([Filters](../hardware/filters.md)).
+    - The simulator's model flies come from 16 legacy sessions of this paradigm: `scripts/bake_fly_model.py` →
+      `assets/fly_models/darkness_baseline.json` ([Experiment simulator](../user-guide/simulator.md)).
+
 ## Thermal quadrants
 
 `static/thermal_quadrants` · **open loop** · 60 min · legacy `thermal_quadrants`
@@ -54,9 +66,10 @@
 
 !!! user "In plain words"
     Four static **quadrants** of colour for one hour. It records which quadrant each fly is in, so you can
-    measure a preference. "Top" and "bottom" are as on the **camera image** (live view). The legacy script
-    asked for the colours in pop-up dialogs; here they are in the config file, and tracking is now logged
-    (legacy did not track or save anything).
+    measure a preference. "Top" and "bottom" are as on the **camera image** (live view).
+
+The legacy script asked for the colours in pop-up dialogs; here they are in the config file, and tracking
+is now logged (legacy did not track or save anything).
 
 **Schedule:** one segment, `quadrants`, `duration_s` (3600 s).
 
@@ -84,6 +97,17 @@ a = (np.arctan2(fly.y, fly.x) - self.rot) % (2 * np.pi)
     `seed`), so `--set experiment.rotation_deg=45` is refused. To use a rotation or another darkness
     colour, add the key to the YAML, preferably as a new variant file (a changed file changes the run's
     `code_hash`).
+
+??? tech "Under the hood: quadrant drawing and test (`experiments/static/thermal_quadrants/experiment.py`)"
+    - `update` draws four `Scene.sector((0, 0), R, a0 + rot, a1 + rot, colour)` from `SECTORS`. Angles are in the
+      y-down arena frame (0 = +x, positive towards +y), so `bottom_right` is 0 → π/2.
+    - `fly_record`: `a = (atan2(y, x) − rot) mod 2π`, then the first sector with `a0 ≤ a < a1` (a fly exactly on a
+      boundary belongs to the sector that starts there). A fly without a position logs `""`.
+    - Membership is computed from geometry only; the projector image is never read back.
+    - The arena mm axes are parallel to the camera image ([Coordinate frames](../technical/calibration.md#coordinate-frames)),
+      so "top" is the top of the camera image, not a fixed direction on the rig.
+    - Colours are drive levels per channel, made uniform across the arena by the flat-field (`display.flatfield: true`);
+      `[0, 0, 0]` is no light.
 
 ## Sample (example for programmers) { #sample }
 
@@ -125,6 +149,17 @@ examples/sample: simulated 132 / 132 s with 4 model flies (darkness baseline (le
   events: experiment_finished x1
 (2.0 s wall, x67)
 ```
+
+??? tech "Under the hood: `SampleExperiment` (`experiments/examples/sample/experiment.py`)"
+    - `setup` reads every YAML key with `c["..."]` (no code defaults), so a missing key fails at setup.
+    - `update` stores `geo.on_ring(f.pos, r, w)` (`ring_distance < w/2`, strict) in `f.state["on_trail"]` for every
+      valid fly in every segment; `fly_record` returns it (`False` before a fly's first update) and
+      `geo.ring_distance(fly.pos, r)`, which is NaN for a fly without a position.
+    - It never calls `self.entered(seg)`, so there are no `segment` events; segment changes are still in
+      `experiment_frames` (`segment_index`, `segment` from the default `frame_record`).
+    - `n_targets: 4` equals the synthetic camera's default `camera.n_flies` (4), so synthetic runs need no `--n-targets`.
+    - `registry.describe("examples/sample")` gives `loop: open`, `assay: sample`, `duration_s: 132.0`,
+      `balanced: False`; it is one of the 28 ids that `tests/test_experiments.py` runs through the whole schedule.
 
 ## How to run
 

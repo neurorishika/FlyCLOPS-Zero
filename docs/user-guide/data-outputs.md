@@ -7,12 +7,15 @@ disk space runs take.
 
 !!! user "In plain words"
     - One run = one folder: `/mnt/sda1/FlyCLOPS-data/<dataset>/<group>/<run tag>/`.
-    - When the run is finished, its files are **locked** (read-only), except `metadata.json`.
     - The most important files are **`metadata.json`** (what was run, and your review),
       **`data.h5`** (all the numbers) and **`camera.mp4`** (the full video).
-    - To *see* a run quickly, watch **`overlay_x20.mp4`**.
-    - To *check* a run, look at the Review page or at **`summary.json`**.
     - Never edit, rename or delete files inside a session folder.
+
+More in short:
+
+- When the run is finished, its files are **locked** (read-only), except `metadata.json`.
+- To *see* a run quickly, watch **`overlay_x20.mp4`**.
+- To *check* a run, look at the Review page or at **`summary.json`**.
 
 ---
 
@@ -31,6 +34,14 @@ disk space runs take.
   (`session saved to /…`). After the run, the status bar shows `ready · last session /…`.
 - Test runs go to `<data folder>/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`
   (see [Datasets & groups](datasets.md#test-runs-data_unassigned)).
+
+??? tech "Under the hood"
+    The data root is, in order: `--data-dir`, the folder the console remembers (Qt `QSettings`
+    `FlyCLOPS-Zero/run-console`, key `data_dir`, plus up to 8 recent folders), else `data_dir` in
+    `config.yaml` (`scripts/run_experiment.py`, `run/console.py`). The group folder comes from
+    `schema.group_label()` / `group_folder()` and the run tag from `schema.run_tag()`
+    (`src/flyclopszero/datasets/schema.py`); if that folder already exists, the run number is raised until
+    the name is free (`prepare_run` in `run/session.py`).
 
 ---
 
@@ -57,24 +68,30 @@ stimulus.mp4            545 kB    ← what the projector showed
 summary.json            2.8 kB    ← latency and dropped-frame statistics
 ```
 
-| File | What it is | Open it to… | Open with |
-|---|---|---|---|
-| **`metadata.json`** | The run's record: fly details (`pre`), counterbalancing (`balance`), outcome (`run`), review (`post`). | check what was run and how it was judged | any text editor; [example below](#metadatajson) |
-| **`data.h5`** | All tables: tracking per fly per frame (px and mm), experiment values per fly, the stimulus parameters, every projector frame with timestamps, video indexes, events. | analyse behaviour | Python (`h5py`, `pandas`), HDFView. Full column list: [Data files & tables](../reference/data-files.md) |
-| **`camera.mp4`** | Every camera frame, full resolution (2048 × 2048), at the camera rate (~108 fps). The original recording. | re-track, check what really happened | VLC, any video player (large) |
-| **`stimulus.mp4`** | What the projector drew, as 512 × 512 images in camera coordinates, at the projector rate (59.81 Hz). | see exactly what the flies were shown | any video player |
-| **`overlay_x20.mp4`** | Camera image (1024 px) with the stimulus blended on top, 20× faster than real time. Made after the review. | **look at a run quickly** | any video player |
-| **`data_legacy.h5`** | The same data in the old FlyProjection layout. Made after the review. | use the old `observer.ipynb` analysis | Python |
-| **`summary.json`** | Statistics: camera fps, skipped/lost frames, missed projector frames, latencies, events. | **check the run was technically OK** | text editor; [how to read it](#checking-a-run-with-summaryjson) |
-| **`session.json`** | Everything needed to reproduce the run: full configuration, code version (git commit), calibration (store id, original file, checksum), start time, command line. | answer "which settings/calibration was this?" | text editor |
-| **`calibration.h5`** | A copy of the calibration the run used (px ↔ mm, projection map, flat-field), checked against the original by SHA-1. Every stage of the run loaded this copy, so the session stays self-contained whatever later happens to the calibration store. | re-compute mm from px, or check the calibration of an old run | Python (`flyclopszero.calibration.model.load_calibration`); [Managing calibrations](calibrations.md) |
-| **`experiment_setup.json`** | The schedule the experiment chose (segment names, start times, durations) and the counterbalanced order. | check the segment order and timing | text editor |
-| **`experiment_result.json`** | How the experiment ended: `reason` (`schedule_complete`, `max_duration`, `stopped`, `init_timeout`, `error`), end time, planned total. | see why a run ended | text editor |
-| **`experiment_source/`** | A copy of the experiment's code and settings as they ran, with `MANIFEST.json` (file checksums). | know exactly which experiment version ran | file browser |
-| **`source_diff.patch`**, **`source_untracked.tar.gz`** | Only present if the software had changes not yet committed to git: the exact changes. | (for the maintainer) | — |
-| **`logs/`** | One log per stage (`camera.log`, `tracker.log`, `experiment.log`, `renderer.log`, `recorder_camera.log`, `recorder_stimulus.log`, `logger.log`), the video encoders' logs (`ffmpeg_camera.log`, `ffmpeg_stimulus.log`), and others (below). | find out why a run failed | text editor |
+| File | What it is | Open it to… (with) |
+|---|---|---|
+| **`metadata.json`** | The run's record: fly details (`pre`), counterbalancing (`balance`), outcome (`run`), review (`post`). | check what was run and how it was judged (any text editor; [example below](#metadatajson)) |
+| **`data.h5`** | All tables: tracking per fly per frame (px and mm), experiment values per fly, the stimulus parameters, every projector frame with timestamps, video indexes, events. | analyse behaviour (Python (`h5py`, `pandas`), HDFView. Full column list: [Data files & tables](../reference/data-files.md)) |
+| **`camera.mp4`** | Every camera frame, full resolution (2048 × 2048), at the camera rate (~108 fps). The original recording. | re-track, check what really happened (VLC, any video player (large)) |
+| **`stimulus.mp4`** | What the projector drew, as 512 × 512 images in camera coordinates, at the projector rate (59.81 Hz). | see exactly what the flies were shown (any video player) |
+| **`overlay_x20.mp4`** | Camera image (1024 px) with the stimulus blended on top, 20× faster than real time. Made after the review. | **look at a run quickly** (any video player) |
+| **`data_legacy.h5`** | The same data in the old FlyProjection layout. Made after the review. | use the old `observer.ipynb` analysis (Python) |
+| **`summary.json`** | Statistics: camera fps, skipped/lost frames, missed projector frames, latencies, events. | **check the run was technically OK** (text editor; [how to read it](#checking-a-run-with-summaryjson)) |
+| **`session.json`** | Everything needed to reproduce the run: full configuration, code version (git commit), calibration (store id, original file, checksum), start time, command line. | answer "which settings/calibration was this?" (text editor) |
+| **`calibration.h5`** | A copy of the calibration the run used (px ↔ mm, projection map, flat-field), checked against the original by SHA-1. Every stage of the run loaded this copy, so the session stays self-contained whatever later happens to the calibration store. | re-compute mm from px, or check the calibration of an old run (Python (`flyclopszero.calibration.model.load_calibration`); [Managing calibrations](calibrations.md)) |
+| **`experiment_setup.json`** | The schedule the experiment chose (segment names, start times, durations) and the counterbalanced order. | check the segment order and timing (text editor) |
+| **`experiment_result.json`** | How the experiment ended: `reason` (`schedule_complete`, `max_duration`, `stopped`, `init_timeout`, `error`), end time, planned total. | see why a run ended (text editor) |
+| **`experiment_source/`** | A copy of the experiment's code and settings as they ran, with `MANIFEST.json` (file checksums). | know exactly which experiment version ran (file browser) |
+| **`source_diff.patch`**, **`source_untracked.tar.gz`** | Only present if the software had changes not yet committed to git: the exact changes. | (for the maintainer) |
+| **`logs/`** | One log per stage, the video encoders' logs, and others (all listed below). | find out why a run failed (text editor) |
 
-**Inside `logs/`**, besides the stage logs:
+**Inside `logs/`**:
+
+- one log per stage: `camera.log`, `tracker.log`, `experiment.log`, `renderer.log`,
+  `recorder_camera.log`, `recorder_stimulus.log`, `logger.log`;
+- the video encoders' logs: `ffmpeg_camera.log`, `ffmpeg_stimulus.log`;
+
+and besides those:
 
 - `<stage>.crash`: **normally empty (0 bytes)**. If a stage crashed hard, its last trace is here.
 - `camera_info.json`: the camera model, image size and frame rate.
@@ -91,6 +108,20 @@ summary.json            2.8 kB    ← latency and dropped-frame statistics
       That is normal.
     - Do not open `data.h5` while a run is still writing it.
 
+??? tech "Under the hood: where the extra files come from"
+    - `calibration.h5`: `prepare_run()` (`run/session.py`) copies the resolved calibration and refuses to start
+      if the copy's SHA-1 differs; every stage checks it loaded that SHA-1 (`_calibration_sha1`).
+    - `experiment_source/`: `experiments/registry.py: snapshot()` copies the experiment folder plus the files of
+      each family folder above it, with `MANIFEST.json` (SHA-256 per file); `metadata.json: code_hash` is
+      computed from it.
+    - `source_diff.patch` / `source_untracked.tar.gz`: `git_info()` (`run/session.py`) on a dirty tree:
+      `git diff HEAD --binary` over `src`, `processes`, `experiments`, `scripts`, `config.yaml`, and untracked
+      `.py`/`.yaml`/`.json` files under 1 MB; names and hashes are in `session.json: git`.
+    - `logs/<stage>.log`: each stage process (`core/runtime.py`) logs there, including its stdout/stderr;
+      `<stage>.crash` is its `faulthandler` file, written only on a hard crash (e.g. a segfault in a native library).
+    - `logs/camera_info.json` and `logs/camera_clock.json` come from `processes/camera_process.py`;
+      `logs/supervisor.log` from `scripts/run_experiment.py` after a SIGHUP (terminal closed).
+
 ---
 
 ## Which file for what
@@ -105,6 +136,18 @@ summary.json            2.8 kB    ← latency and dropped-frame statistics
 | use the old analysis notebook | `data_legacy.h5` |
 | look at a single frame in full detail | `camera.mp4` |
 | find out why a run failed | the Review page's reason, then `logs/<stage>.log` named in it |
+
+??? tech "Under the hood: reading the files"
+    - Each `data.h5` table is a 1-D structured HDF5 dataset (`core/tables.py`):
+      `pd.DataFrame(h5py.File(p, "r")["tracking"][()])` loads one; string columns come back as bytes.
+    - Joins: `tracking` with `tracker_frames` and `video_camera` on `frame_id`; `experiment` with
+      `experiment_frames` on `seq`. `video_camera.video_index` is the frame number in `camera.mp4`.
+    - Columns ending in `_ns` are monotonic nanoseconds; wall clock = `session.json: wall_ns_at_monotonic0` + value.
+    - `runs.csv` is rebuilt by `Dataset.write_index()` (`datasets/store.py`) from every session's `metadata.json`
+      (lab template columns, then status, decision, rejection category and reason, `order`, `session` …), so edit
+      the review, not the CSV.
+    - `data_legacy.h5` is written by `analysis/export_legacy.py: export_legacy` (`postprocess.legacy_export`).
+    - Recipes and every column: [Data files & tables](../reference/data-files.md#recipes-python-pandas).
 
 ---
 
@@ -248,8 +291,8 @@ than the real-rig values below.)
 ---
 
 <figure markdown="span">
-  ![camera.mp4 vs stimulus.mp4](../assets/real/real_camera_vs_stimulus.png){ loading=lazy width="900" }
-  <figcaption>The two videos of the same moment from a run on real fly footage: <code>camera.mp4</code> (left) and <code>stimulus.mp4</code> (right, the stimulus in camera coordinates, so it lines up pixel for pixel after scaling).</figcaption>
+  [![camera.mp4 vs stimulus.mp4](../assets/real/real_camera_vs_stimulus.png){ loading=lazy width="900" }](../assets/real/real_camera_vs_stimulus.png)
+  <figcaption>The two videos of the same moment from a run on real fly footage: <code>camera.mp4</code> (left) and <code>stimulus.mp4</code> (right, the stimulus in camera coordinates, so it lines up pixel for pixel after scaling). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 ## The overlay video
@@ -283,6 +326,15 @@ python -m flyclopszero.analysis.export_legacy <session folder>      # data_legac
 (`--speedup 1`, the default, writes `overlay.mp4` at real speed.) A missing file can be written into a
 [locked session](#locked-sessions) (the folder stays writable), but replacing an existing
 `overlay_x20.mp4` or `data_legacy.h5` needs `python scripts/datasets.py unlock <session folder>` first.
+
+??? tech "Under the hood"
+    `make_overlay()` in `src/flyclopszero/analysis/overlay.py`. Each camera frame is paired with the last
+    stimulus frame flipped before it arrived, using the host timestamps of the `video_camera` and
+    `video_stimulus` tables in `data.h5` (not by frame count, so the two rates need not match). Every
+    `speedup`-th camera frame is kept and written at the camera rate; stimulus pixels brighter than 8 are
+    blended with `alpha = 0.45`; each frame is labelled with time and `frame_id`. Encoded by piping raw
+    frames to `ffmpeg` (`h264_nvenc`). Settings for the automatic one: `postprocess.overlay_speedup`
+    (20, 0 = off) and `postprocess.overlay_size` (1024).
 
 ---
 
@@ -343,6 +395,12 @@ red below 20 GB. **Do not start a run when it is red.**
     differ a little from these numbers. Check with
     `du -sh /mnt/sda1/FlyCLOPS-data/<dataset>/*/*/` after your first runs.
 
+??? tech "Under the hood"
+    The camera video is NVENC H.264 at constant quantiser (`recording.camera`: `codec: h264_nvenc`,
+    `preset: p4`, `qp: 20`, `scale: 1`; `scale: 2` records 1024 × 1024); the stimulus video uses `qp: 23`
+    (`recording.stimulus`). The free-space chip is `SetupPanel._show_free` in
+    `src/flyclopszero/datasets/form.py` (`shutil.disk_usage`; amber < 100 GB, red < 20 GB).
+
 ---
 
 ## Backing up
@@ -354,17 +412,23 @@ share, `/mnt/hermes/FlyCLOPS-Zero/`. You don't have to copy anything by hand; yo
 then that it worked.
 
 !!! user "In plain words"
-    - **What:** every finished run in every dataset (the whole dataset folder: `dataset.yaml`,
-      `runs.csv`, group and session folders), plus the calibration store. Test runs in
-      `_unassigned/` are **not** backed up.
-    - **Where:** `/mnt/hermes/FlyCLOPS-Zero/data/<dataset>/…` (the same folders as on the rig) and
-      `/mnt/hermes/FlyCLOPS-Zero/calibrations/…`.
-    - **One way:** nothing on the rig is changed or deleted. Nothing in the backup is ever deleted
-      either, even if it is deleted on the rig. The backed-up files are read-only.
-    - **Never during a run:** if an experiment is running at 02:30, the backup waits for it to end
-      (up to 3 hours). A run that is still being recorded is copied the next night.
-    - **Only the configured data folder:** if you chose another folder in the console's **Data
-      folder** selector, that folder is **not** backed up. Tell the maintainer.
+    Every finished run in every dataset, plus the calibration store, is copied to
+    `/mnt/hermes/FlyCLOPS-Zero/` every night. Nothing is ever deleted, on the rig or in the backup.
+    Only the configured data folder is backed up.
+
+The details:
+
+- **What:** every finished run in every dataset (the whole dataset folder: `dataset.yaml`,
+  `runs.csv`, group and session folders), plus the calibration store. Test runs in
+  `_unassigned/` are **not** backed up.
+- **Where:** `/mnt/hermes/FlyCLOPS-Zero/data/<dataset>/…` (the same folders as on the rig) and
+  `/mnt/hermes/FlyCLOPS-Zero/calibrations/…`.
+- **One way:** nothing on the rig is changed or deleted. Nothing in the backup is ever deleted
+  either, even if it is deleted on the rig. The backed-up files are read-only.
+- **Never during a run:** if an experiment is running at 02:30, the backup waits for it to end
+  (up to 3 hours). A run that is still being recorded is copied the next night.
+- **Only the configured data folder:** if you chose another folder in the console's **Data
+  folder** selector, that folder is **not** backed up. Tell the maintainer.
 
 ### Check that it worked
 

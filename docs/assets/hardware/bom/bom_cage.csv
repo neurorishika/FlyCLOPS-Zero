@@ -1,0 +1,10 @@
+subsystem,item,role,qty,unit,vendor,part_number,url,unit_price_usd,extended_usd,price_basis,status,notes
+cage,"MB18 aluminium breadboard 18"" × 18"" × 1/2"", 1/4""-20 taps",base of the whole rig,1,pc,Thorlabs,MB18,https://www.thorlabs.com/thorproduct.cfm?partnumber=MB18,333.95,333.95,list price 2026-12-01,lab stock,imperial; metric equivalent MB4545/M
+cage,"XE25L36 25 mm construction rail, 36""",cage uprights,4,pc,Thorlabs,XE25L36,https://www.thorlabs.com/thorproduct.cfm?partnumber=XE25L36,49.9,199.60,paid (historical),confirmed,
+cage,"XE25L36 25 mm construction rail, 36"" (cut)",top frame: 4 pieces of ≈ 406 mm,2,pc,Thorlabs,XE25L36,https://www.thorlabs.com/thorproduct.cfm?partnumber=XE25L36,53.39,106.78,list price 2026-12-01,confirmed,"cut to 4 pieces of ≈ 406 mm for the top frame; cut ends tapped 1/4""-20 in-house"
+cage,RM1G construction cube,top corners of the cage,4,pc,Thorlabs,RM1G,https://www.thorlabs.com/thorproduct.cfm?partnumber=RM1G,20.43,81.72,paid (historical),confirmed,
+cage,"Socket cap screw 1/4""-20 × 1-1/4""",cube → rail ends (3 per cube),12,pc,lab stock (e.g. HW-KIT2),,,,,,inferred - confirm,
+cage,"XE25T1 drop-in T-nut, 1/4""-20 (10-pack)","uprights → breadboard, with 1/4""-20 screws",1,pack,Thorlabs,XE25T1,https://www.thorlabs.com/thorproduct.cfm?partnumber=XE25T1,36.56,36.56,list price 2026-12-01,confirmed,metric: XE25T1/M
+cage,"Socket cap screw 1/4""-20 (length to suit)",uprights → breadboard (into the XE25T1 T-nuts),4,pc,lab stock (e.g. HW-KIT2),,,,,,confirmed,count: one per upright (not recorded)
+cage,Insect incubator (temperature + humidity control),houses the whole rig; the breadboard sits on its lowest rack,1,pc,lab stock,,,,,,lab stock,exact model not important; no breadboard feet
+cage,SUBTOTAL Cage and breadboard,,,,,,,,758.61,,,3 item(s) without a price

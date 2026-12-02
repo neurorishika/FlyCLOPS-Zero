@@ -60,13 +60,22 @@ flies will be shown, when, and in which order**, before you spend real flies on 
 The simulator never touches the rig, so you can use it while the console is open (but not
 during a run).
 
+??? tech "Under the hood"
+    **Simulate…** → `Console.open_simulator()` (`run/console.py`) → `sim/viewer.py: open_window()` with
+    the form's fly count, its `pre` metadata and `Dataset.order_history()` for the form's balancing
+    cell; the windows are kept in `Console.sims` and closed by `start_run()`. From a terminal,
+    `scripts/simulate_experiment.py` resolves the experiment (`experiments/registry.py: resolve`, or
+    `Dataset.experiment` for `--dataset`, with no order history) and loads the active calibration only
+    for the arena radius. `--set` is passed to `SimRun(overrides=…)` only on the `--no-ui` path; the
+    window is built without it.
+
 ---
 
 ## The window
 
 <figure markdown="span">
-  ![Simulator window with numbered callouts](../assets/screenshots/sim/sim_annotated.png){ loading=lazy width="900" }
-  <figcaption>The simulator running <code>strip/gradient_motion</code> at “Max” (3 flies). Callouts ①–⑭ are explained below.</figcaption>
+  [![Simulator window with numbered callouts](../assets/screenshots/sim/sim_annotated.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_annotated.png)
+  <figcaption>The simulator running <code>strip/gradient_motion</code> at “Max” (3 flies). Callouts ①–⑭ are explained below. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **① Arena view.** The arena seen from above: the experiment's own stimulus (drawn exactly as
@@ -126,8 +135,8 @@ in red if the experiment code fails (see [Errors](#errors-in-the-experiment-code
 ### Flies tab: per-fly records
 
 <figure markdown="span">
-  ![Flies tab](../assets/screenshots/sim/sim_flies_tab.png){ loading=lazy width="900" }
-  <figcaption>Flies tab, paused at 11:40 in the gradient segment: one row per model fly.</figcaption>
+  [![Flies tab](../assets/screenshots/sim/sim_flies_tab.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_flies_tab.png)
+  <figcaption>Flies tab, paused at 11:40 in the gradient segment: one row per model fly. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 One row per fly, updated live: `id`, `speed` (mm/s), then the experiment's **per-fly record**
@@ -142,8 +151,8 @@ walks onto the strip? Does `red_at_position` match the colour under the fly?
 ### Summary tab: per segment
 
 <figure markdown="span">
-  ![Summary at the end](../assets/screenshots/sim/sim_finished_summary.png){ loading=lazy width="900" }
-  <figcaption>Summary after a full simulated run: one column per segment, in the order they occurred.</figcaption>
+  [![Summary at the end](../assets/screenshots/sim/sim_finished_summary.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_finished_summary.png)
+  <figcaption>Summary after a full simulated run: one column per segment, in the order they occurred. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 One column per segment, in the order they occurred; one row per per-fly record field:
@@ -169,8 +178,8 @@ Values like *fraction on strip 0.19* only describe model flies that ignore the s
 ### Events tab
 
 <figure markdown="span">
-  ![Events tab](../assets/screenshots/sim/sim_events_tab.png){ loading=lazy width="900" }
-  <figcaption>Events: the order chosen and each segment start, with experiment time.</figcaption>
+  [![Events tab](../assets/screenshots/sim/sim_events_tab.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_events_tab.png)
+  <figcaption>Events: the order chosen and each segment start, with experiment time. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 Every event the experiment logs, with its experiment time: `segment_order` (the order chosen
@@ -179,9 +188,20 @@ engagements in trail experiments), `experiment_finished` at the end. These are t
 events a real run writes to `data.h5` (see [Events](../reference/events.md)).
 
 <figure markdown="span">
-  ![Simulator on a closed-loop trail experiment](../assets/screenshots/sim/sim_trail.png){ loading=lazy width="900" }
-  <figcaption><code>trail/closed_loop_trail/blueback</code> with 5 flies: the magenta trail on a blue background; the summary shows engaged / in_task fractions per segment.</figcaption>
+  [![Simulator on a closed-loop trail experiment](../assets/screenshots/sim/sim_trail.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_trail.png)
+  <figcaption><code>trail/closed_loop_trail/blueback</code> with 5 flies: the magenta trail on a blue background; the summary shows engaged / in_task fractions per segment. <i>Click the image to enlarge.</i></figcaption>
 </figure>
+
+??? tech "Under the hood: the window"
+    - `SimWindow` (`src/flyclopszero/sim/viewer.py`) owns one `SimRun`. The speed buttons are `SPEEDS` (1, 10,
+      60, 300, unlimited), 60× preselected; the fly count (0–50) and seed (0–9999) boxes call `restart()`.
+    - `running at ×N` is simulated seconds divided by wall seconds, averaged over about 1 s.
+    - A timeline click calls `jump(t)`: forward, `advance_to(t, budget_s=0.08)` per tick without drawing;
+      backward, `restart(keep_playing=False)` first.
+    - Flies are drawn with `FLY_COLOURS` (8 colours, repeating by id) in an arena of the calibration's radius.
+    - Line 2 is `SimRun.frame_info()` (scalar fields of `frame_record(t)`); Flies = `fly_rows()` (`id`, `speed`,
+      scalar `fly_record` fields), first 9 columns; Events = the experiment's `ctx.log_event` calls plus
+      `experiment_finished`. Panels refresh at most every 0.2 s.
 
 ---
 
@@ -197,6 +217,11 @@ If the experiment code fails, the simulation **stops at that moment**:
 A failure here would also crash a real run at the same moment. **Do not run real flies
 on it.** Copy the Events text and give it to whoever maintains the experiment. With
 `--no-ui`, the error is printed as `ERROR …` and the command exits with code 1.
+
+??? tech "Under the hood"
+    `SimRun` (`sim/engine.py`) catches any exception from the experiment's `setup()` or `update()`,
+    stores it in `SimRun.error` (time, segment, traceback) and marks the run finished; the window shows it in
+    the Events tab. `scripts/simulate_experiment.py --no-ui` returns `1 if r.error else 0`.
 
 ---
 
@@ -214,6 +239,11 @@ strip/gradient_motion: simulated 1260 / 1260 s with 4 model flies (darkness base
 
 This is the same per-segment summary as the Summary tab, plus a count of each event type
 and how long it took (here 24.5 s for 21 minutes, 51× real time). Exit code 0 = no error.
+
+??? tech "Under the hood"
+    The `--no-ui` path builds a `SimRun`, calls `advance_to(t + 30 s)` until `finished`, prints
+    `SimRun.summary_text()` and the wall time with the speed-up (`t / wall`). It does not open the Qt
+    viewer (`sim/viewer.py` is imported only for the window).
 
 ---
 

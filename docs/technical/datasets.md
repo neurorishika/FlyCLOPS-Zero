@@ -1,15 +1,17 @@
 # Datasets & metadata internals
 
 !!! user "In plain words"
-    Every real run is filed into a **dataset**: a folder that belongs to one experiment and holds
-    every run of it, sorted by **group** (genotype × manipulation, for example `OrcoCsChr [ATR]`).
-    Each run folder has a `metadata.json` that says which flies were used, how the run ended and
-    whether it was included or rejected in review. A table of all runs, `runs.csv`, is rebuilt from
-    those files after every change, so it is never out of date. The run console fills in most
-    fields for you from earlier runs. The order of conditions in counterbalanced experiments is
-    chosen from the runs already included in the same dataset, group and sex.
+    Every real run is filed into a **dataset**: a folder that belongs to one experiment and holds every run of it,
+    sorted by **group** (genotype × manipulation, for example `OrcoCsChr [ATR]`).
 
-    For the operator's view of the same thing, see [Datasets & groups](../user-guide/datasets.md).
+- Each run folder has a `metadata.json` that says which flies were used, how the run ended and whether it was
+  included or rejected in review.
+- A table of all runs, `runs.csv`, is rebuilt from those files after every change, so it is never out of date.
+- The run console fills in most fields for you from earlier runs.
+- The order of conditions in counterbalanced experiments is chosen from the runs already included in the same
+  dataset, group and sex.
+
+For the operator's view of the same thing, see [Datasets & groups](../user-guide/datasets.md).
 
 This page covers `src/flyclopszero/datasets/`:
 
@@ -25,7 +27,8 @@ and how `src/flyclopszero/run/session.py`, `src/flyclopszero/run/console.py`,
 `scripts/run_experiment.py`, `scripts/datasets.py` and `scripts/backup_data.py` use them.
 
 ```mermaid
-flowchart LR
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+flowchart TB
     A[autofill.suggest_pre] --> B[SetupPanel / pre.json]
     B -->|pre| C[session.prepare_run]
     C -->|metadata.json: pre, balance.cell, code_hash| D[(session folder)]
@@ -79,42 +82,43 @@ path (not with `--metadata` or `--autotest`). For the files inside a session fol
     Two Python objects wrap the folders: `DataRoot` is the whole data folder, `Dataset` is one
     dataset inside it. Everything else (the console, the scripts) goes through them.
 
-!!! tech "Under the hood"
-    **`DataRoot(path)`** (`store.py`)
+**Under the hood.**
 
-    | member | what it does |
-    |---|---|
-    | `datasets(include_archived=False)` | every sub-folder with a `dataset.yaml`, newest activity first (`Dataset.last_activity`) |
-    | `dataset(name)` | one dataset; `KeyError` if missing |
-    | `create(name, experiment, description="", defaults=None, created_by="")` | new dataset folder + `dataset.yaml` + empty `runs.csv`. Name must match `^[A-Za-z0-9][A-Za-z0-9_.-]*$` and not start with `_`; `FileExistsError` if taken |
-    | `unassigned_dir` | `<root>/_unassigned` |
-    | `all_runs()` | metadata of every run in every dataset (archived included), sorted by date and time; each gets `_dataset` |
-    | `next_run_number(date, rig_id)` | 1 + highest `run_number` of that day on that rig, **across all datasets** |
-    | `vocabulary(field, seeds=())` | known values of a field, most recently used first (both sexes for cohort fields), plus seeds |
+**`DataRoot(path)`** (`store.py`)
 
-    **`Dataset(path)`**
+| member | what it does |
+|---|---|
+| `datasets(include_archived=False)` | every sub-folder with a `dataset.yaml`, newest activity first (`Dataset.last_activity`) |
+| `dataset(name)` | one dataset; `KeyError` if missing |
+| `create(name, experiment, description="", defaults=None, created_by="")` | new dataset folder + `dataset.yaml` + empty `runs.csv`. Name must match `^[A-Za-z0-9][A-Za-z0-9_.-]*$` and not start with `_`; `FileExistsError` if taken |
+| `unassigned_dir` | `<root>/_unassigned` |
+| `all_runs()` | metadata of every run in every dataset (archived included), sorted by date and time; each gets `_dataset` |
+| `next_run_number(date, rig_id)` | 1 + highest `run_number` of that day on that rig, **across all datasets** |
+| `vocabulary(field, seeds=())` | known values of a field, most recently used first (both sexes for cohort fields), plus seeds |
 
-    | member | what it does |
-    |---|---|
-    | `info` | parsed `dataset.yaml` |
-    | `experiment`, `groups`, `description`, `defaults`, `archived` | views of `info` |
-    | `add_group(label)` / `group_dir(label)` | append a group (saves `dataset.yaml`) / path of its folder |
-    | `set_archived(bool)`, `save_info()` | status change; atomic rewrite of `dataset.yaml` |
-    | `session_dirs()` | `<group>/<run_tag>/` folders that contain `metadata.json` |
-    | `runs()` | their metadata, oldest first (date, time, run number); each gets `_session_dir`; unreadable files are skipped |
-    | `order_history(cell)` | segment orders of earlier runs in `cell` that count for balancing |
-    | `cell_counts(cell)`, `summary()`, `awaiting_review()` | counts by run state |
-    | `write_index()` | rebuild `runs.csv` |
+**`Dataset(path)`**
 
-    All writes (`dataset.yaml`, `runs.csv`, `metadata.json`) go through `_atomic_write`: a temp
-    file in the same folder, then `os.replace`. A crash mid-write leaves the old file intact.
+| member | what it does |
+|---|---|
+| `info` | parsed `dataset.yaml` |
+| `experiment`, `groups`, `description`, `defaults`, `archived` | views of `info` |
+| `add_group(label)` / `group_dir(label)` | append a group (saves `dataset.yaml`) / path of its folder |
+| `set_archived(bool)`, `save_info()` | status change; atomic rewrite of `dataset.yaml` |
+| `session_dirs()` | `<group>/<run_tag>/` folders that contain `metadata.json` |
+| `runs()` | their metadata, oldest first (date, time, run number); each gets `_session_dir`; unreadable files are skipped |
+| `order_history(cell)` | segment orders of earlier runs in `cell` that count for balancing |
+| `cell_counts(cell)`, `summary()`, `awaiting_review()` | counts by run state |
+| `write_index()` | rebuild `runs.csv` |
 
-    **Session lock** (`store.py`): `lock_session(session_dir)` removes the write bits of every file in a
-    finished session except the top-level `metadata.json` (symlinks skipped) and returns the count;
-    `unlock_session` adds the owner write bit back; `session_locked` checks `data.h5`. Folders stay
-    writable, so `_atomic_write` of `metadata.json` (review, corrections) and new analysis files keep
-    working. Called at the end of `RunSession.postprocess()`; CLI `scripts/datasets.py lock|unlock
-    SESSION_DIR`. Runs before 2026-11-30 are not locked.
+All writes (`dataset.yaml`, `runs.csv`, `metadata.json`) go through `_atomic_write`: a temp
+file in the same folder, then `os.replace`. A crash mid-write leaves the old file intact.
+
+**Session lock** (`store.py`): `lock_session(session_dir)` removes the write bits of every file in a
+finished session except the top-level `metadata.json` (symlinks skipped) and returns the count;
+`unlock_session` adds the owner write bit back; `session_locked` checks `data.h5`. Folders stay
+writable, so `_atomic_write` of `metadata.json` (review, corrections) and new analysis files keep
+working. Called at the end of `RunSession.postprocess()`; CLI `scripts/datasets.py lock|unlock
+SESSION_DIR`. Runs before 2026-11-30 are not locked.
 
 ---
 
@@ -342,6 +346,8 @@ Each write is followed by `Dataset.write_index()`, so `runs.csv` always matches.
 
 ### `pre`: field conventions
 
+The units and formats of the setup-form fields (dates, ages, temperature, fly batches), so that values from different runs and operators can be compared.
+
 !!! tech "Under the hood"
     - Dates and DOB: `YYYYMMDD`; `time`: local `HH:MM:SS` at run start; temperature °C; humidity %;
       `arena`: diameter in mm (from the calibration: `2 × arena_radius_mm`); ages in days;
@@ -357,6 +363,8 @@ Each write is followed by `Dataset.write_index()`, so `runs.csv` always matches.
 
 ### `run.status` values
 
+The outcome of the run as the software saw it, written automatically when the run ends. It is separate from your review decision (include or reject).
+
 | status | when (`RunSession.record_outcome`) |
 |---|---|
 | `running` | set by `prepare_run`; left as is if the supervisor died before finishing |
@@ -369,6 +377,8 @@ Each write is followed by `Dataset.write_index()`, so `runs.csv` always matches.
 `render_frames`, `camera_video_missing_ids` and `frame_to_flip_ms` from `summary.json`.
 
 ### `post` and recorded corrections
+
+What the review after each run stores: your include/reject decision, the reviewer, and any metadata you corrected, with both the old and the new value kept.
 
 !!! tech "Under the hood"
     `ReviewPanel.collect` compares every `pre` field with the stored value (ignoring `time` and
@@ -407,6 +417,8 @@ and reason `automatic: run <status>`; `reviewed_by: "auto"`, `verified: false`.
 (`form.review_runs`). `--all` re-reviews every run.
 
 ### Run states
+
+One word that combines the run's outcome and your review, shown by the console and `datasets.py`. Only `included` runs count towards counterbalancing.
 
 `store.run_state(meta)` gives one of four states, used by the console, `datasets.py list/show`
 and the cell counts:
@@ -567,6 +579,8 @@ non-negative counts; for each present sex a genotype and a DOB not after the run
 
 ## `code_hash`
 
+A short fingerprint of the exact experiment code and config a run used. Runs with the same `code_hash` ran identical experiment code; check it before pooling runs from before and after a change.
+
 !!! tech "Under the hood"
     `prepare_run` snapshots the experiment folder plus its family's shared files into
     `experiment_source/` (`registry.snapshot`), with `MANIFEST.json` mapping each file to its
@@ -652,6 +666,8 @@ Verified output of `pre_from_file` on a fresh dataset: without `--add-group` it 
 
 ## The run console's use of datasets
 
+What the run console reads and writes in the dataset at each step: setup form, start, finish, review, next run.
+
 !!! tech "Under the hood"
     `src/flyclopszero/run/console.py` (one window: setup → run → review → next):
 
@@ -672,6 +688,8 @@ Verified output of `pre_from_file` on a fresh dataset: without `--add-group` it 
 ---
 
 ## Command-line management
+
+Dataset tasks without the console: list, create, review later, archive, rebuild `runs.csv`, lock or unlock a session folder, and slim down old test runs.
 
 ```bash
 python scripts/datasets.py list [--all]                         # datasets, run counts, awaiting review
@@ -700,25 +718,29 @@ python scripts/backup_data.py install | uninstall               # nightly system
 ## Backups
 
 !!! user "In plain words"
-    Every night at 02:30 the rig copies its finished runs and its calibration store to the lab's
-    backup share, `/mnt/hermes/FlyCLOPS-Zero/`. The copy only adds and updates files: nothing on
-    the rig is touched, nothing in the backup is ever deleted, and the backed-up files are
-    read-only. If an experiment is running, the backup waits for it (up to 3 hours) so it can never
-    cost the rig frames. A run still being recorded is picked up the next night. If the share is not
-    reachable the backup fails rather than writing somewhere else; `scripts/backup_data.py status`
-    shows the last attempt and the last success. How to check it:
-    [Daily checklist](../user-guide/daily-checklist.md#end-of-day),
-    [Troubleshooting → Backup](../user-guide/troubleshooting.md#backup).
+    Every night at 02:30 the rig copies its finished runs and its calibration store to the lab's backup share,
+    `/mnt/hermes/FlyCLOPS-Zero/`. The copy only adds and updates files: nothing on the rig is touched, and
+    nothing in the backup is ever deleted.
+
+- The backed-up files are read-only.
+- If an experiment is running, the backup waits for it (up to 3 hours) so it can never cost the rig frames.
+- A run still being recorded is picked up the next night.
+- If the share is not reachable the backup fails rather than writing somewhere else;
+  `scripts/backup_data.py status` shows the last attempt and the last success.
+
+How to check it: [Daily checklist](../user-guide/daily-checklist.md#end-of-day),
+[Troubleshooting → Backup](../user-guide/troubleshooting.md#backup).
 
 Code: `src/flyclopszero/datasets/backup.py` (logic) and `scripts/backup_data.py` (CLI, timer
 install). Settings: [`config.yaml: backup`](../reference/configuration.md#backup). Commands:
 [`backup_data.py`](../reference/cli.md#backup_datapy). Set up on the rig PC on 2026-11-30.
 
 ```mermaid
-flowchart LR
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+flowchart TB
     T[flyclops-backup.timer<br/>02:30 + ≤ 5 min] --> N[backup_data.py nightly]
     N -->|backup.enabled?| W{run in progress?<br/>/dev/shm/fcz_PID_*_cam}
-    W -->|yes: poll every 5 min,<br/>≤ wait_for_run_min| W
+    W -->|yes| Q[poll every 5 min,<br/>≤ wait_for_run_min] --> W
     W -->|still busy| S[skip: exit 3,<br/>recorded as failed]
     W -->|idle| P[plan: jobs, skipped, unfinished]
     P --> R[rsync per job<br/>ionice -c3, nice 19]
@@ -727,6 +749,8 @@ flowchart LR
 ```
 
 ### What is copied
+
+Each dataset, the calibration store and, if enabled, the test runs are copied as separate jobs. Runs still being recorded wait for the next night, and one dataset can be left out with `backup_data.py exclude NAME`.
 
 !!! tech "Under the hood"
     `plan(data_dir, cfg, calibrations_dir, only)` builds one job per source:
@@ -753,39 +777,44 @@ flowchart LR
 
 ### How it copies
 
-!!! tech "Under the hood"
-    `run_backup` checks first: `dest` set, `os.path.isdir(dest)` (an unmounted share is never
-    written to and never created), `rsync` on `PATH`; each failure returns `ok: false` with an
-    `error`. Then, per job, `rsync_command`:
+The copy uses `rsync` at the lowest priority and never deletes anything, on the rig or on the share. Copied files are made read-only.
 
-    ```text
-    ionice -c3 nice -n 19 rsync -rt --inplace --chmod=Du+rwx,Fu+rw --modify-window=2 --timeout=600
-          --exclude=.*.tmp --out-format=%i %n [--bwlimit=KB/s] [--dry-run] [--exclude=/<group>/<run>/ …] SRC/ DEST/
-    ```
+**Under the hood.**
 
-    - **No `--delete`:** files removed or pruned at the source (e.g. `_unassigned` pruning) stay in
-      the backup. Files that changed at the source (mtime or size; `-t` with a 2 s window) are
-      copied again and replace the old copy, so the backup holds the latest version, not a history.
-    - **Read-only copies:** a `--dry-run` pass first lists the files about to be sent and adds the
-      owner write bit to existing copies (unconditionally: on the share, `actimeo` caching can show
-      a just-locked file as writable). After the real pass, `finish_copies` waits `settle_s` (2 s),
-      sets each sent file's atime/mtime from the source (`os.utime(ns=…)`) and clears all write
-      bits (on the SMB share: the read-only attribute). Files it cannot finish are counted in
-      `not_finished` and fail the job.
-    - **Why `--inplace` and re-stamping (measured 2026-11-30 on hermes):** on the SMB share, a file
-      written to a temporary name and renamed lost the mtime rsync set; and the client keeps a closed
-      handle for `closetimeo` (1 s) and the server stamps the current time when it really closes. Either
-      way every file looked changed and was re-sent on every run. With both fixes a second run sends 0
-      files (`test_backup_layout_and_rules` checks this locally).
-    - **Rig safety:** the copy runs at idle I/O class and nice 19 (also set in the service unit:
-      `Nice=19`, `IOSchedulingClass=idle`); `bwlimit_mbps` can cap it. `active_runs()` finds live runs
-      by their camera ring in `/dev/shm` (`fcz_<pid>_<n>_cam`, counted only if `/proc/<pid>` exists, so a
-      stale ring after a crash does not block the backup). `nightly` calls `wait_for_idle(wait_for_run_min)`
-      (poll every 300 s); `now` calls it with 0 (refuse at once) unless `--during-run` or `--dry-run`.
-    - **One at a time:** `BackupLock` takes a non-blocking `flock` on `<rig.state_dir>/backup/lock`;
-      a second invocation prints `another backup is running` and exits 1.
+`run_backup` checks first: `dest` set, `os.path.isdir(dest)` (an unmounted share is never
+written to and never created), `rsync` on `PATH`; each failure returns `ok: false` with an
+`error`. Then, per job, `rsync_command`:
+
+```text
+ionice -c3 nice -n 19 rsync -rt --inplace --chmod=Du+rwx,Fu+rw --modify-window=2 --timeout=600
+      --exclude=.*.tmp --out-format=%i %n [--bwlimit=KB/s] [--dry-run] [--exclude=/<group>/<run>/ …] SRC/ DEST/
+```
+
+- **No `--delete`:** files removed or pruned at the source (e.g. `_unassigned` pruning) stay in
+  the backup. Files that changed at the source (mtime or size; `-t` with a 2 s window) are
+  copied again and replace the old copy, so the backup holds the latest version, not a history.
+- **Read-only copies:** a `--dry-run` pass first lists the files about to be sent and adds the
+  owner write bit to existing copies (unconditionally: on the share, `actimeo` caching can show
+  a just-locked file as writable). After the real pass, `finish_copies` waits `settle_s` (2 s),
+  sets each sent file's atime/mtime from the source (`os.utime(ns=…)`) and clears all write
+  bits (on the SMB share: the read-only attribute). Files it cannot finish are counted in
+  `not_finished` and fail the job.
+- **Why `--inplace` and re-stamping (measured 2026-11-30 on hermes):** on the SMB share, a file
+  written to a temporary name and renamed lost the mtime rsync set; and the client keeps a closed
+  handle for `closetimeo` (1 s) and the server stamps the current time when it really closes. Either
+  way every file looked changed and was re-sent on every run. With both fixes a second run sends 0
+  files (`test_backup_layout_and_rules` checks this locally).
+- **Rig safety:** the copy runs at idle I/O class and nice 19 (also set in the service unit:
+  `Nice=19`, `IOSchedulingClass=idle`); `bwlimit_mbps` can cap it. `active_runs()` finds live runs
+  by their camera ring in `/dev/shm` (`fcz_<pid>_<n>_cam`, counted only if `/proc/<pid>` exists, so a
+  stale ring after a crash does not block the backup). `nightly` calls `wait_for_idle(wait_for_run_min)`
+  (poll every 300 s); `now` calls it with 0 (refuse at once) unless `--during-run` or `--dry-run`.
+- **One at a time:** `BackupLock` takes a non-blocking `flock` on `<rig.state_dir>/backup/lock`;
+  a second invocation prints `another backup is running` and exits 1.
 
 ### When it runs
+
+A systemd timer starts the backup every night at 02:30, even when nobody is logged in. A night missed because the PC was off is caught up when the timer next starts.
 
 !!! tech "Under the hood"
     `backup_data.py install` writes two systemd **user** units (`unit_files`) to
@@ -826,34 +855,39 @@ flowchart LR
 
 ### Records and failure handling
 
-!!! tech "Under the hood"
-    Every attempt (also dry runs and a run-in-progress skip) is appended as one JSON line to
-    `<rig.state_dir>/backup/history.jsonl` (`/mnt/sda1/FlyCLOPS-rig/backup/` on the rig). A real
-    attempt also atomically replaces `last.json`, a successful one `last_ok.json`; `status` reads
-    these two. Report fields: `started`, `dest`, `data_dir`, `dry_run`, `jobs` (per job: `name`,
-    `src`, `dest`, `files` sent, `excluded` sessions, rsync `rc`, `not_finished`, and `error` = the
-    tail of rsync's stderr), `ok`, `skipped_datasets` (`dataset`, `reason`), `unfinished`, `seconds`,
-    or `error` for a failure before any copy.
+Every attempt is logged, and `python scripts/backup_data.py status` shows the last attempt and the last success. A failed night is simply retried the next night.
 
-    | failure | message | exit | recorded? |
-    |---|---|---|---|
-    | `backup.dest` unset | `no destination (config.yaml: backup.dest)` | 2 | yes |
-    | share not mounted / folder missing | `destination … does not exist (share not mounted?)` | 2 | yes |
-    | no rsync | `rsync not installed` | 2 | yes |
-    | an rsync job fails (network drop, permission, `--timeout=600` without I/O) | `<job>: rsync failed (exit N): …`; the other jobs still run | 2 | yes (`ok: false`, that job's `rc`, `error`) |
-    | copied files not re-stamped / made read-only | `<job>: N copied file(s) could not be re-stamped / made read-only` | 2 | yes |
-    | run in progress | `a run is in progress[ for over 180 min]: backup skipped (--during-run to force)` | 3 | yes (`error`) |
-    | second backup started | `another backup is running` | 1 | no |
-    | `nightly` with `enabled: false` | `backup.enabled is false: nothing to do` | 0 | no |
+**Under the hood.**
 
-    There is no retry within a night and no notification: a failed night is simply retried by the
-    next night's timer (the copy is incremental, so nothing is lost but time), or by
-    `backup_data.py now`. The operator's check is `status` (or `last.json`), see
-    [Troubleshooting → Backup](../user-guide/troubleshooting.md#backup).
+Every attempt (also dry runs and a run-in-progress skip) is appended as one JSON line to
+`<rig.state_dir>/backup/history.jsonl` (`/mnt/sda1/FlyCLOPS-rig/backup/` on the rig). A real
+attempt also atomically replaces `last.json`, a successful one `last_ok.json`; `status` reads
+these two. Report fields: `started`, `dest`, `data_dir`, `dry_run`, `jobs` (per job: `name`,
+`src`, `dest`, `files` sent, `excluded` sessions, rsync `rc`, `not_finished`, and `error` = the
+tail of rsync's stderr), `ok`, `skipped_datasets` (`dataset`, `reason`), `unfinished`, `seconds`,
+or `error` for a failure before any copy.
+
+| failure | message | exit | recorded? |
+|---|---|---|---|
+| `backup.dest` unset | `no destination (config.yaml: backup.dest)` | 2 | yes |
+| share not mounted / folder missing | `destination … does not exist (share not mounted?)` | 2 | yes |
+| no rsync | `rsync not installed` | 2 | yes |
+| an rsync job fails (network drop, permission, `--timeout=600` without I/O) | `<job>: rsync failed (exit N): …`; the other jobs still run | 2 | yes (`ok: false`, that job's `rc`, `error`) |
+| copied files not re-stamped / made read-only | `<job>: N copied file(s) could not be re-stamped / made read-only` | 2 | yes |
+| run in progress | `a run is in progress[ for over 180 min]: backup skipped (--during-run to force)` | 3 | yes (`error`) |
+| second backup started | `another backup is running` | 1 | no |
+| `nightly` with `enabled: false` | `backup.enabled is false: nothing to do` | 0 | no |
+
+There is no retry within a night and no notification: a failed night is simply retried by the
+next night's timer (the copy is incremental, so nothing is lost but time), or by
+`backup_data.py now`. The operator's check is `status` (or `last.json`), see
+[Troubleshooting → Backup](../user-guide/troubleshooting.md#backup).
 
 ---
 
 ## Tests
+
+The automatic tests that cover datasets and backups; how to run them is in [Testing & fault matrix](testing.md).
 
 `tests/test_datasets.py`: `test_run_tag_and_normalise`, `test_dataset_store_and_balancing`,
 `test_counts_for_balancing`, `test_autofill`, `test_prepare_run_enforces_dataset`,

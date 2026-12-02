@@ -6,16 +6,26 @@
     shared start/stop/heartbeat signals. If a run is slow or loses frames, the cause is usually found here or in the
     stage that uses it.
 
-!!! tech "Overview"
-    | Module | Purpose | Key names |
-    |---|---|---|
-    | `core.shm` | Fixed-size shared-memory frame ring (default 128 slots). One writer, many readers; a per-slot seqlock carries `frame_id`, `t_cam_ns`, `t_host_ns`. Memory is bounded by construction. | `RingSpec`, `FrameMeta`, `FrameRing`, `LatestReader` (control path: newest frame, counts skips, polls every 100 µs), `SequentialReader` (recorders: every frame, counts overwrites as lost) |
-    | `core.bus` | ZeroMQ helpers; every sockopt set before bind/connect. *Latest* channels (PUB/SUB + `CONFLATE`, single-part only) for fly estimates and scenes; *stream* channels (PUSH/PULL, never-blocking sender) for log rows. | `LatestPublisher`, `LatestSubscriber`, `StreamSender`, `StreamReceiver`, `pack`, `unpack` |
-    | `core.tables` | Append-only HDF5 tables with buffered writes (flush every 1 s), dtype inferred from the first block (widest type per field), misfit values to `_rejected`, gzip 1 + shuffle, HDF5 1.8 (v108) format. | `Table`, `TableFile`, `infer_dtype`, `infer_dtype_rows` |
-    | `core.runtime` | Process plumbing shared by every stage: the `ProcessContext` (stop, ready barrier, heartbeats, logger stop, addresses), per-stage logging, the parent watch that stops an orphaned stage, and `FCZ_FAULT` fault injection. | `ProcessContext`, `init_stage`, `RateLimiter`, `StageStats` |
+## Overview
 
-    Design notes and measured numbers: [Frames & messages](../../technical/frames-and-messages.md),
-    [Logger & HDF5 tables](../../technical/logger.md), [Supervisor & shutdown](../../technical/supervisor.md).
+- **`core.shm`**: The shared memory through which every camera frame is handed from the camera program to the tracker and the video recorder. Fixed-size shared-memory frame ring (default 128 slots). One writer, many readers; a per-slot seqlock carries `frame_id`, `t_cam_ns`, `t_host_ns`. Memory is bounded by construction.
+
+    *Key names:* `RingSpec`, `FrameMeta`, `FrameRing`, `LatestReader` (control path: newest frame, counts skips, polls every 100 µs), `SequentialReader` (recorders: every frame, counts overwrites as lost)
+
+- **`core.bus`**: The messaging between the programs of a run: newest fly positions, newest stimulus picture, and the rows for the data file. ZeroMQ helpers; every sockopt set before bind/connect. *Latest* channels (PUB/SUB + `CONFLATE`, single-part only) for fly estimates and scenes; *stream* channels (PUSH/PULL, never-blocking sender) for log rows.
+
+    *Key names:* `LatestPublisher`, `LatestSubscriber`, `StreamSender`, `StreamReceiver`, `pack`, `unpack`
+
+- **`core.tables`**: Writes the tables of `data.h5`. Append-only HDF5 tables with buffered writes (flush every 1 s), dtype inferred from the first block (widest type per field), misfit values to `_rejected`, gzip 1 + shuffle, HDF5 1.8 (v108) format.
+
+    *Key names:* `Table`, `TableFile`, `infer_dtype`, `infer_dtype_rows`
+
+- **`core.runtime`**: The start-up and safety plumbing every stage shares: log files, "still alive" signals, and stopping cleanly. Process plumbing shared by every stage: the `ProcessContext` (stop, ready barrier, heartbeats, logger stop, addresses), per-stage logging, the parent watch that stops an orphaned stage, and `FCZ_FAULT` fault injection.
+
+    *Key names:* `ProcessContext`, `init_stage`, `RateLimiter`, `StageStats`
+
+Design notes and measured numbers: [Frames & messages](../../technical/frames-and-messages.md),
+[Logger & HDF5 tables](../../technical/logger.md), [Supervisor & shutdown](../../technical/supervisor.md).
 
 ## Example: the two ring readers
 

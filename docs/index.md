@@ -5,20 +5,24 @@ hide:
 
 # FlyCLOPS-Zero
 
+![FlyCLOPS: Closed Loop Optogenetic Projection System](assets/brand/flyclops_logo_light.png#only-light){ width="640" }
+![FlyCLOPS: Closed Loop Optogenetic Projection System](assets/brand/flyclops_logo_dark.png#only-dark){ width="640" }
+
 **Closed-loop projection rig for *Drosophila* behaviour.** A camera watches flies walking in a 75 mm-radius arena,
 an experiment decides what light to draw where, and a projector draws it on the arena floor about 35 ms after the
 camera saw the flies — fast enough to react to each fly as it walks.
 
 <figure markdown="span">
-  ![The run console during a live run](assets/screenshots/console_real/2_running_3.png){ width="900" }
-  <figcaption>The run console tracking 3 real flies (a recorded OrcoCsChr session replayed through the closed-loop trail experiment): progress, timeline and pipeline health on the left; live tracking with the projected trail (inset) on the right.</figcaption>
+  [![The run console during a live run](assets/screenshots/console_real/2_running_3.png){ width="900" }](assets/screenshots/console_real/2_running_3.png)
+  <figcaption>The run console tracking 3 real flies (a recorded OrcoCsChr session replayed through the closed-loop trail experiment): progress, timeline and pipeline health on the left; live tracking with the projected trail (inset) on the right. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 !!! user "In plain words"
     You put flies in the arena, fill in a short form about them in the **run console**, press **Start**, and watch.
     The computer tracks every fly, shows the light stimulus the experiment asks for, records everything, and at the
-    end asks you to **review** the run (keep it or reject it). These docs tell you how to do each step and what to do
-    when something looks wrong.
+    end asks you to **review** the run (keep it or reject it).
+
+These docs tell you how to do each step and what to do when something looks wrong.
 
 !!! tech "Under the hood"
     One supervisor process (`run/session.py`) spawns a process per stage — camera, tracker, experiment, renderer,
@@ -122,7 +126,7 @@ the rig or the code.
 ## The loop in one picture
 
 ```mermaid
-flowchart LR
+flowchart TB
     C["📷 Camera<br/>108 fps, IR light"] -- every frame --> T["🔎 Tracker<br/>finds each fly"]
     T -- fly positions in mm --> E["🧪 Experiment<br/>decides what to draw"]
     E -- scene --> R["🖥️ Renderer<br/>warps through calibration"]

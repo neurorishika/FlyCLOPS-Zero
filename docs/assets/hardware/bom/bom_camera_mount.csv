@@ -1,0 +1,11 @@
+subsystem,item,role,qty,unit,vendor,part_number,url,unit_price_usd,extended_usd,price_basis,status,notes
+camera_mount,BA2R mounting base,the four '34mm Mount' feet: rail ends → cage uprights,4,pc,Thorlabs,BA2R,https://www.thorlabs.com/thorproduct.cfm?partnumber=BA2R,21.86,87.44,paid (historical),confirmed,
+camera_mount,"XT34RL2 34 mm rail, 2 m",cut to 3 × 387 mm: two side rails + one cross rail,1,pc,Thorlabs,XT34RL2,https://www.thorlabs.com/thorproduct.cfm?partnumber=XT34RL2,70.09,70.09,paid (historical),confirmed,
+camera_mount,XT34RA2 right-angle bracket,cross rail → side rails,2,pc,Thorlabs,XT34RA2,https://www.thorlabs.com/thorproduct.cfm?partnumber=XT34RA2,30.6,61.20,paid (historical),confirmed,
+camera_mount,XT34C2 double dovetail clamp,'Dovetail Clamp' sliders on the rails,4,pc,Thorlabs,XT34C2,https://www.thorlabs.com/thorproduct.cfm?partnumber=XT34C2,22.93,91.72,paid (historical),confirmed,6 bought
+camera_mount,XT34RD double dovetail rotation clamp,vertical rail → cross rail,1,pc,Thorlabs,XT34RD,https://www.thorlabs.com/thorproduct.cfm?partnumber=XT34RD,155.62,155.62,paid (historical),confirmed,
+camera_mount,XT34DP-500 double dovetail rail,vertical camera rail (cut to 254 mm),1,pc,Thorlabs,XT34DP-500,https://www.thorlabs.com/thorproduct.cfm?partnumber=XT34DP-500,52.56,52.56,paid (historical),confirmed,
+camera_mount,XT34HP dovetail mounting clamp,camera (heat sink) → vertical rail,1,pc,Thorlabs,XT34HP,https://www.thorlabs.com/thorproduct.cfm?partnumber=XT34HP,62.67,62.67,paid (historical),confirmed,
+camera_mount,SH6M10LP M6 low-profile channel screws (pack of 100),BA2R bases → XE25 uprights (2 per base),1,pack,Thorlabs,SH6M10LP,https://www.thorlabs.com/thorproduct.cfm?partnumber=SH6M10LP,27.56,27.56,paid (historical),confirmed,8 used here; the rest are spares
+camera_mount,Socket cap screw M3 × 8,"XT34RL2 rail ends → BA2R (4 per end, ends tapped M3)",16,pc,lab stock,,,,,,confirmed,operator: M3 screws into tapped holes; count (4 per end) from the CAD
+camera_mount,SUBTOTAL Camera mount,,,,,,,,608.86,,,1 item(s) without a price

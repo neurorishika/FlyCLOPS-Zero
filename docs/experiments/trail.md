@@ -2,13 +2,20 @@
 
 !!! user "In plain words"
     In a **trail** experiment the flies see a **ring of light** (the "trail") on a dark or blue background.
-    The question is whether flies find, follow and stay on such a trail. Some versions help the flies onto the
-    ring: when a fly walks towards the ring, a curved path of the same colour (a **lasso**) appears in front
-    of it and leads onto the ring. Other versions hide the ring and only light a small disk around a fly
-    while it stands where the ring would be (**surround**).
+    The question is whether flies find, follow and stay on such a trail.
 
-    For each fly and each moment the experiment records whether it is **in the task** (on or near the trail),
-    whether a lasso is shown for it (**engaged**), its distance from the ring and the colour under it.
+Versions differ in how they help the flies:
+
+- **Lasso:** when a fly walks towards the ring, a curved path of the same colour (a **lasso**) appears in
+  front of it and leads onto the ring.
+- **Surround:** the ring is hidden, and only a small disk around a fly is lit while it stands where the
+  ring would be.
+
+For each fly and each moment the experiment records:
+
+- whether it is **in the task** (on or near the trail);
+- whether a lasso is shown for it (**engaged**);
+- its distance from the ring and the colour under it.
 
 All trail experiments share the building blocks in `experiments/trail/task.py` (see [Under the hood](#shared-building-blocks)).
 
@@ -31,17 +38,18 @@ All trail experiments share the building blocks in `experiments/trail/task.py` (
 </figure>
 
 !!! user "In plain words"
-    - **On the trail** means: the fly's centre is within half the ring width of the ring's middle line
-      (for a 5 mm ring: within 2.5 mm).
-    - **In the task**: a fly enters the task when it steps onto the trail. How it **leaves** depends on the rule:
-        - **closed-loop rule** (lasso experiments): it leaves when it goes farther than 5 mm beyond the trail's
-          edge, or when it has been off the trail for more than 10 s.
-        - **timer rule** (no-lasso experiments): it leaves only after **10 s continuously off** the trail.
-    - **Lasso**: when a fly that is *not* in the task walks **towards** the ring, fast and fairly straight
-      (at least about 12 mm/s, turning less than 45°/s) and is more than 5 mm beyond the ring's edge, a curved
-      path in the trail colour appears from the fly onto the ring. The fly is then **engaged**. The lasso
-      disappears when the fly reaches the ring, or when the fly has been off it for more than 3 s. A new
-      lasso is not drawn if it would overlap another fly's lasso.
+    **On the trail** means the fly's centre is within half the ring width of the ring's middle line (for a
+    5 mm ring: within 2.5 mm). **In the task** and **lasso** are defined below.
+
+- **In the task**: a fly enters the task when it steps onto the trail. How it **leaves** depends on the rule:
+    - **closed-loop rule** (lasso experiments): it leaves when it goes farther than 5 mm beyond the trail's
+      edge, or when it has been off the trail for more than 10 s.
+    - **timer rule** (no-lasso experiments): it leaves only after **10 s continuously off** the trail.
+- **Lasso**: a curved path in the trail colour, drawn from the fly onto the ring. The fly is then **engaged**.
+    - **When:** a fly that is *not* in the task walks **towards** the ring, fast and fairly straight (at
+      least about 12 mm/s, turning less than 45°/s), and is more than 5 mm beyond the ring's edge.
+    - **Until:** the fly reaches the ring, or has been off it for more than 3 s.
+    - A new lasso is not drawn if it would overlap another fly's lasso.
 
 ### The closed-loop rule step by step
 
@@ -140,6 +148,14 @@ parameters `LassoParams()` defaults (see [Lasso](#lasso-ode)).
 !!! tip "Empty-arena control"
     The `noblueback.yaml` comment notes it: with `n_targets: 0` the experiment waits for an **empty arena** before its clock starts.
 
+??? tech "Under the hood: `ClosedLoopTrail` (`experiments/trail/closed_loop_trail/experiment.py`)"
+    One class serves all four variant YAMLs (`LOOP = "closed"`). `setup()` builds
+    `Schedule([("burn_in", burn_in_s), ("stim", stim_s)])` and
+    `TrailTask(radius, width, trail_color, background, lasso=True, lasso_params=LassoParams.from_config(cfg.get("lasso_params")), task_rule="closed_loop", task_boundary_mm=5.0, rng=ctx.rng)`.
+    In `burn_in`, `update` calls `task.pause` and returns only a `burn_in_background` disk; in `stim` it calls
+    `task.step` and `task.draw` on a `background` disk. `frame_record` adds `TrailTask.frame_record(shown=seg.name == "stim")`;
+    `fly_record` is `TrailTask.record`.
+
 ## Surround trail with lassos
 
 `trail/surround_trail_lasso` · **closed loop** · 16 min · legacy `closed_loop_trail_surround`
@@ -155,10 +171,14 @@ parameters `LassoParams()` defaults (see [Lasso](#lasso-ode)).
 </figure>
 
 !!! user "In plain words"
-    Same task as the closed-loop trail, but the ring and the lassos are **invisible**. Each fly carries a disk
-    of light of 10 mm radius: it is **magenta while the fly is on the hidden ring or on its own hidden lasso**,
-    and blue (same as the background) otherwise. The fly therefore only sees the trail colour "under its feet".
-    This separates following a *seen* trail from staying on a *felt* (locally lit) one.
+    Same task as the closed-loop trail, but the ring and the lassos are **invisible**: the fly only sees the
+    trail colour "under its feet". This separates following a *seen* trail from staying on a *felt* (locally
+    lit) one.
+
+Each fly carries a disk of light of 10 mm radius:
+
+- **magenta** while the fly is on the hidden ring or on its own hidden lasso;
+- **blue** (same as the background) otherwise.
 
 **Schedule:** `burn_in` 60 s black → `stim` 900 s.
 
@@ -172,6 +192,12 @@ parameters `LassoParams()` defaults (see [Lasso](#lasso-ode)).
 | `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | disk colour off / on the trail |
 
 Differences from legacy: "on the lasso" uses the continuous distance to the path (legacy tested 30 discrete points).
+
+??? tech "Under the hood: `SurroundTrailLasso` (`experiments/trail/surround_trail_lasso/experiment.py`)"
+    Same schedule and update loop as `ClosedLoopTrail`, but the task is built with `mode="surround"` and
+    `surround_radius`: `TrailTask(..., lasso=True, mode="surround", surround_radius=cfg["surround_radius"], task_rule="closed_loop", task_boundary_mm=5.0)`.
+    In surround mode `TrailTask.draw` draws neither the ring nor the lassos, only one disk per tracked fly, in
+    `trail_color` while that fly is on red (ring or its **own** lasso) and in the background colour otherwise.
 
 ## Surround trail
 
@@ -193,6 +219,11 @@ Differences from legacy: "on the lasso" uses the continuous distance to the path
 
 Same schedule and keys as [surround trail with lassos](#surround-trail-with-lassos) (`burn_in_s` 60,
 `stim_s` 900, `radius` 50, `width` 5, `surround_radius` 10, blue / magenta).
+
+??? tech "Under the hood: `SurroundTrail` (`experiments/trail/surround_trail/experiment.py`)"
+    `TrailTask(..., lasso=False, mode="surround", surround_radius=cfg["surround_radius"], task_rule="timer")`,
+    `LOOP = "closed"` (the disk follows the fly). Schedule and `update` are the same as in `SurroundTrailLasso`;
+    with the timer rule the disk is lit only while `d < width/2`.
 
 ## Static trail
 
@@ -234,6 +265,12 @@ Same schedule and keys as [surround trail with lassos](#surround-trail-with-lass
 | `post_s` / `post_background` | — (`long_blueback`: 900 / `[0, 0, 1]`) | s / RGB | optional blank tail; omitted = no `post` segment |
 | `radius` / `width` | 50 / 5 | mm | ring |
 | `background` / `trail_color` | `[0, 0, 1]` / `[1, 0, 1]` | RGB | colours during `stim` |
+
+??? tech "Under the hood: `StaticTrail` (`experiments/trail/static_trail/experiment.py`)"
+    `TrailTask(..., lasso=False, task_rule="timer")`, `LOOP = "open"`. The schedule is `pre`, `stim` and, only if
+    `post_s` is set and non-zero, `post`. In every segment other than `stim`, `update` calls `task.pause` and draws
+    a disk of `pre_background` (in `pre`) or `post_background` (in `post`). `frame_record` passes
+    `shown=seg.name == "stim"`.
 
 ## Expanding trail
 
@@ -284,6 +321,13 @@ The rings restart at the start of each segment.
 
 `distance_from_trail` is the distance to the **nearest** ring; `frame_record` logs `radius` (the oldest ring) and `n_rings`.
 
+??? tech "Under the hood: `ExpandingTrail` (`experiments/trail/expanding_trail/experiment.py`)"
+    `TrailTask(radius=rings.start, ..., lasso=False, task_rule=cfg["in_task_rule"], task_boundary_mm=5.0)`,
+    `LOOP = "open"`. On the first update of each segment (`if self.entered(seg)`) it creates a new
+    [`ExpandingRings`](#shared-building-blocks) from the `rings:` keys; every update then calls
+    `task.set_radii(rings.radii(seg.t))`, also during `burn_in`, so the burn-in distances are to the (undrawn) rings.
+    The rest is the same as `ClosedLoopTrail` without lassos.
+
 ## Background alternation
 
 `trail/background_alternation` · **open loop** · 22 min · legacy `closed_loop_trail_alternation_nolasso`
@@ -318,6 +362,13 @@ The rings restart at the start of each segment.
 In-task is logged with the closed-loop rule and carries over between blocks. The in-task test uses the
 width actually drawn (legacy always used 3 mm). The first block's width is logged during `pre`.
 
+??? tech "Under the hood: `BackgroundAlternation` (`experiments/trail/background_alternation/experiment.py`)"
+    Schedule: `pre`, then the `blocks` names (each `block_s`) repeated `n_repeats` times, then `post`. The task is
+    built from the **first** block: `TrailTask(radius, width=blocks[0].width, ..., lasso=False, task_rule="closed_loop", task_boundary_mm=5.0)`.
+    In each block `update` calls `task.configure(background=, trail_color=, width=)` from that block (task state is
+    kept); in `pre` / `post` it calls `task.pause` on a `blank_background` disk. `frame_record` passes
+    `shown=seg.name in blocks`.
+
 ## Blindness alternation
 
 `trail/blindness_alternation` · **closed loop** · 6 min · legacy `blindness_trail_alternation` (`blindness_verification/closed_loop_trail_alternation*.py`)
@@ -344,6 +395,11 @@ width actually drawn (legacy always used 3 mm). The first block's width is logge
 | `radius` / `width` | 50 / 3 | mm | ring |
 
 Lassos and in-task state carry over from block to block.
+
+??? tech "Under the hood: `BlindnessAlternation` (`experiments/trail/blindness_alternation/experiment.py`)"
+    Same schedule shape as `BackgroundAlternation`, but with lassos and one fixed `width`:
+    `TrailTask(radius, width, ..., lasso=True, lasso_params=LassoParams.from_config(cfg.get("lasso_params")), task_rule="closed_loop", task_boundary_mm=5.0)`,
+    `LOOP = "closed"`. Each block calls `task.configure(background=, trail_color=)`; `pre` / `post` pause the task.
 
 ## Trail–surround alternation { #trail-surround-alternation }
 
@@ -383,6 +439,13 @@ Lassos and in-task state carry over from block to block.
 
 In-task uses the timer rule and carries over from `trail` to `surround`.
 
+??? tech "Under the hood: `TrailSurroundAlternation` (`experiments/trail/trail_surround_alternation/experiment.py`)"
+    `TrailTask(..., lasso=False, surround_radius=cfg["surround_radius"], task_rule="timer")`, `LOOP = "mixed"`.
+    Schedule `burn_in` → `trail` → `surround`. After the burn-in, `update` calls
+    `task.configure(background=, mode="surround" if seg.name == "surround" else "visible")`, so the same task
+    object (and its in-task state) switches from drawing the ring to drawing per-fly disks. `frame_record` passes
+    `shown=seg.name != "burn_in"`.
+
 ## What is logged
 
 !!! user "In plain words"
@@ -412,7 +475,22 @@ Plus the framework columns `seq`, `frame_id`, `fresh`, `t`, `id`.
 During blank segments (`burn_in`, `pre`, `post`) the task is **paused**: distances are logged, `on_stimulus`
 is false, no task time accumulates and no lasso is drawn.
 
+??? tech "Under the hood: how the trail rows are written"
+    - `TrailTask.record(fly)` builds the per-fly dict; `engagement_path` is always a fixed `(path_steps, 2)` array
+      (`LassoParams.path_steps = 30`), filled with NaN when there is no lasso, so the HDF5 column keeps one shape.
+    - Column dtypes are fixed by the logger from the first rows (widest of bool < int < float); a value that does
+      not fit becomes the fill value and goes to `_rejected` as JSON ([Logger & HDF5 tables](../technical/logger.md)).
+    - With `postprocess.legacy_export: true`, `data_legacy.h5` gives the legacy layout: `engaged` → `engagement`,
+      `in_task` → `intask`, `distance_from_trail` and `engagement_path` in camera px (path as `uint16`), colours
+      0–255 in their correct channels (`export_legacy(..., legacy_color_bug=True)` reproduces the old swap).
+    - One legacy row per `fresh` update; flies without a row at that frame keep zeros.
+
 ## How to run
+
+!!! user "In plain words"
+    Real runs start from the run console, inside a dataset. Before using flies, check the experiment in the
+    simulator or as a short test run with the synthetic camera. Remember that most trail experiments expect
+    5 flies and the synthetic camera shows 4.
 
 === "Run console"
 
@@ -446,6 +524,18 @@ is false, no task time accumulates and no lasso is drawn.
     The synthetic camera simulates 4 flies (`camera.n_flies`). Most trail experiments expect 5
     (`n_targets: 5`), so without `--n-targets 4` the run waits for tracking and fails after
     `experiment.init_timeout_s` (300 s) with "tracking did not initialise".
+
+??? tech "Under the hood: overrides and the clock"
+    - `--set key=value` parses the value as YAML and only changes known keys: schema keys for the rig sections,
+      and under `experiment` the keys of the YAML or framework keys such as `seed`. A typo is refused with the
+      nearest valid name (`utils/config_schema.py`).
+    - `--n-targets` → `experiment.n_targets`, `--fit-duration` → `experiment.fit_duration_s` (each segment's
+      duration scaled by the same factor after `setup()`, logged as `schedule compressed`), `--headless` →
+      `display.headless`.
+    - The clock starts when the tracker has initialised on `n_targets` flies (`start_on: tracking`); with
+      `n_targets: 0` (empty-arena control) it waits until no blob is detected.
+    - Synthetic and replay runs skip the IR plug and the LED panel and go to `<data_dir>/_unassigned/`
+      ([Test runs](../user-guide/datasets.md#test-runs-data_unassigned)).
 
 ## Shared building blocks
 

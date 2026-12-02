@@ -29,6 +29,19 @@ flowchart TD
 
 The [Daily checklist](daily-checklist.md) turns this into tick-boxes you can print.
 
+??? tech "Under the hood: what each step leaves behind"
+    - **Start:** `prepare_run()` (`run/session.py`) creates `<data_dir>/<dataset>/<group>/<run tag>/`, copies the
+      calibration, snapshots the experiment and writes `metadata.json` with `run.status = "running"`.
+    - **Watch:** the pipeline dots are `RunSession.stage_health()`: `starting`, `ok`, `stalled` (no heartbeat for
+      3 s) or `exited`.
+    - **Run end:** `record_outcome()` maps `experiment_result.json: reason` to `completed`, `truncated`,
+      `stopped` or `failed`.
+    - **Review:** `metadata.json: post`; `run_state()` gives `included`, `incomplete`, `rejected` or
+      `awaiting_review`. Only completed + included runs count for counterbalancing.
+    - **Before the next run:** `postprocess()` writes `data_legacy.h5` and `overlay_x20.mp4`, then
+      `lock_session()`.
+    - **Night:** the systemd user timer `flyclops-backup.timer` at `backup.time` (02:30).
+
 ## Pages in this guide
 
 <div class="grid cards" markdown>

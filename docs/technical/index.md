@@ -1,11 +1,16 @@
 # Technical guide
 
 !!! user "In plain words"
-    This part of the documentation explains **how FlyCLOPS-Zero works inside**: which programs run during an
-    experiment, how a camera picture becomes a projected stimulus in about 35 milliseconds, where every number in
-    your data comes from, and how the rig is calibrated. You do not need it to run experiments (that is the
-    [Technician guide](../user-guide/index.md)). Read it when you want to understand a number, debug a problem,
-    or change the code.
+    This part of the documentation explains **how FlyCLOPS-Zero works inside**. You do not need it to run
+    experiments (that is the [Technician guide](../user-guide/index.md)). Read it when you want to understand a
+    number, debug a problem, or change the code.
+
+It covers:
+
+- which programs run during an experiment;
+- how a camera picture becomes a projected stimulus in about 35 milliseconds;
+- where every number in your data comes from;
+- how the rig is calibrated.
 
 !!! tech "Under the hood — at a glance"
     Every page in this section is written at the technical level: module and function names, algorithms,

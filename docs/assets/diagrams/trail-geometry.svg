@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="13">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="14">
   <title>Trail geometry: ring, task boundary and a lasso</title>
   <defs><marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 z" fill="#fff"/></marker></defs>
   <rect x="0" y="0" width="640" height="400" fill="#ffffff"/>

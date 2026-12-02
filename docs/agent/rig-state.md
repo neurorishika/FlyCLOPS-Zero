@@ -6,10 +6,29 @@ moved, data moved).
 ## Hardware
 
 - Basler camera (5GigE, IR backlight on a Kasa plug), sensor 2472×2064, 2048² ROI, ~108 fps.
-- Arena: machined acrylic, 75 mm radius, with a slightly smaller sprayed coating (two circles:
-  [calibration.md](calibration.md)).
-- Projector 1280×800 at 59.81 Hz on DP-1.
-- LED panel via `LEDClient.py` on flyprojection-server (Raspberry Pi).
+- Arena (operator, 2026-12-01): the **V2 simple plate**, machined white Delrin 150 (Xometry), 207.8 × 177.8 ×
+  7.58 mm, a 2.5 mm deep dish (rim r 75 mm, flat floor r 55 mm), 5.08 mm sheet; glass lid McMaster 8476K17;
+  floor coated with white Plasti Dip (coating edge ≈ r 72.6 mm; two circles: [calibration.md](calibration.md)).
+  Plate + glass slide into the printed Body from its open side.
+- CAD of the rig as built = Onshape document FlyCLOPS, **named version `V2-SimpleArenaPlate`** (2025-02-13). The
+  live "Main" workspace has the V3 deep-dish agar arena (not in use) and a camera ≈ 44 mm lower; the docs export
+  the version (`docs/tools/onshape_export.py`, `fabrication_files.py`). Hardware docs: `docs/hardware/`, BOM master
+  `docs/assets/hardware/bom/rig_bom.csv`.
+- IR backlight (operator, 2026-12-01): Waveform Lighting 850 nm strip 7041.850.5M (12 V, 14 W/m) stuck on the
+  laser-cut white acrylic LED Base under the Body, Maxmoral 12/24 V dimmer, switched by the Kasa plug.
+  Layout: 16 strips × 175 mm (7 × 25 mm cut segments) along the long edge, 0.5 mm gaps, first strip ≈ 1 cm from
+  the edge = 2.8 m, ≈ 3.3 A at 12 V; fed by a lab 12 V 5 A adapter. The dimmer's listing says 2 A max.
+- Mechanical (operator, 2026-12-01): arena = 4 × #8-32 screws through Body, LED Base and breadboard, fender washer +
+  nut underneath; glass Ø 3 mm hole drilled in-house; cage uprights fixed with XE25T1 T-nuts + 1/4"-20 screws, cut
+  top rails tapped 1/4"-20; camera heat sink → XT34HP 1/4"-20, XT34RL2 → BA2R M3; LightCrafter → TR3 1/4"-20 into its
+  baseplate; Adapter bar aluminium with M4 screws + nuts. The breadboard stands on the lowest rack of an insect
+  incubator. Projector position is set by eye (whole arena in view and covered), not measured.
+  Filter wheels: clamp fit, no screws; camera rotor Ø 128 mm (same part in V2 and Main) with 3 × Ø 50.9 mm pockets
+  for the Ø 50 mm filters.
+- Projector: TI DLP LightCrafter 4500 (EKB DLPCR4500EVM), 1280×800 at 59.81 Hz on DP-1 via a DP → HDMI adapter
+  and a Mini-HDMI cable.
+- LED panel: two WS2812B 8 × 32 matrices (the LED ring) via `LEDClient.py` on flyprojection-server (Raspberry Pi 4,
+  8 GB, headless, 64 GB card; 2 GB is enough). LEDs on a lab 5 V 4 A adapter (rating assumed, see the BOM).
 - Host: i9-14900K (CPU layout: [performance.md](performance.md)), RTX 6000 Ada.
 
 ## Paths

@@ -2,21 +2,34 @@
 
 !!! user "In plain words"
     The **experiment stage** is the process that runs the experiment's script during a run. It receives the
-    newest fly positions from the tracker, asks the experiment what to draw, sends that picture to the
-    projector stage, and writes down what the experiment decided. It also starts the experiment's clock only
-    once all flies are found, ends the run when the schedule is over, and gives up with a clear message if the
-    flies are never all found.
+    newest fly positions from the tracker, asks the experiment what to draw, sends that picture to the projector
+    stage, and writes down what the experiment decided.
+
+It also:
+
+- starts the experiment's clock only once all flies are found;
+- ends the run when the schedule is over;
+- gives up with a clear message if the flies are never all found.
 
 `processes/experiment_process.py` · one process per run, started by the supervisor (`run/session.py`).
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
 flowchart LR
-    TR[tracker stage] -- "estimates (ZMQ latest, CONFLATE)" --> EX[experiment stage<br/>Experiment.update]
-    EX -- "scene (ZMQ latest): packed vertices + timestamps" --> RE[renderer stage]
-    EX -- "experiment, experiment_frames, events (PUSH)" --> LO[logger → data.h5]
-    EX -- "experiment_setup.json, experiment_result.json" --> SD[(session folder)]
-    EX -- "progress: t, n_detected, started" --> SV[supervisor / run console]
+    TR[tracker stage] -- "estimates" --> EX[experiment stage<br/>Experiment.update]
+    EX -- "scene" --> RE[renderer stage]
+    EX -- "log rows" --> LO[logger → data.h5]
+    EX -- "setup / result" --> SD[(session folder)]
+    EX -- "progress" --> SV[supervisor / run console]
 ```
+
+| arrow | carries |
+|---|---|
+| estimates | ZMQ latest (CONFLATE) |
+| scene | ZMQ latest: packed vertices + timestamps |
+| log rows | `experiment`, `experiment_frames`, `events` (PUSH) |
+| setup / result | `experiment_setup.json`, `experiment_result.json` |
+| progress | `t`, `n_detected`, `started` |
 
 ## Loading the experiment
 
@@ -73,13 +86,15 @@ A counterbalanced experiment adds `order`: the dict from `balanced_order` (`orde
 
 !!! user "In plain words"
     The run's clock (the time shown in the console and used by the schedule) does **not** start when you press
-    Start. It starts when the tracker has found **exactly the number of flies you entered**. Until then the
-    projector shows nothing and the console says "waiting for tracking (k/n detected, …s)". If the flies are not
-    all found within **5 minutes**, the run stops and is marked **failed** with the message "tracking did not
-    initialise in 300 s: k of n flies detected". Usually the fly count on the form is wrong, a fly is hiding at
-    the edge, or the arena is not lit.
+    Start. It starts when the tracker has found **exactly the number of flies you entered**.
 
-    For an **empty-arena control** (`n_targets: 0`) the clock starts once the tracker sees **no** flies.
+1. Until then the projector shows nothing and the console says "waiting for tracking (k/n detected, …s)".
+2. If the flies are not all found within **5 minutes**, the run stops and is marked **failed** with the
+   message "tracking did not initialise in 300 s: k of n flies detected".
+
+Usual causes: the fly count on the form is wrong, a fly is hiding at the edge, or the arena is not lit.
+
+For an **empty-arena control** (`n_targets: 0`) the clock starts once the tracker sees **no** flies.
 
 !!! tech "Under the hood"
     While `t0_ns is None`, each loop iteration:
@@ -134,6 +149,8 @@ A counterbalanced experiment adds `order`: the dict from `balanced_order` (`orde
 
 ## The scene message
 
+What the experiment sends to the renderer on every update: the shapes and colours to draw, in arena millimetres, tagged with the camera frame and timestamps they were computed from. The renderer always draws the newest one.
+
 !!! tech "Under the hood"
     One single-part message per update on the `scene` channel (PUB/SUB, `CONFLATE`; multipart would break with
     CONFLATE):
@@ -160,47 +177,48 @@ A counterbalanced experiment adds `order`: the dict from `balanced_order` (`orde
     with which settings). Both carry the camera `frame_id`, so they can be joined with the tracking and the
     videos.
 
-!!! tech "Under the hood"
-    **`experiment_frames`** (one row per update):
+**Under the hood.**
 
-    | column | meaning |
-    |---|---|
-    | `seq` | update counter |
-    | `frame_id` | camera frame the update used (−1 if none yet) |
-    | `fresh` | true if this update was triggered by a new tracking result; false for a fallback-timer tick |
-    | `t` | experiment time (s since the clock started) |
-    | `t_logic_ns` | monotonic ns when `update` returned |
-    | `n_vertices` | vertices in the scene |
-    | `t_cam_ns`, `t_host_ns` | exposure start (camera clock) and host arrival of the frame used |
-    | … | `exp.frame_record(t)`: by default `segment_index`, `segment`; experiments add more (trail: `show`, `radius`, `n_rings`, `width`, `mode`, `lasso`, `background_r/g/b`; strip: `condition`, `stimulus_mode`) |
+**`experiment_frames`** (one row per update):
 
-    **`experiment`** (one row per fly per update): `seq`, `frame_id`, `fresh`, `t`, `id`, then `exp.fly_record(fly)`.
+| column | meaning |
+|---|---|
+| `seq` | update counter |
+| `frame_id` | camera frame the update used (−1 if none yet) |
+| `fresh` | true if this update was triggered by a new tracking result; false for a fallback-timer tick |
+| `t` | experiment time (s since the clock started) |
+| `t_logic_ns` | monotonic ns when `update` returned |
+| `n_vertices` | vertices in the scene |
+| `t_cam_ns`, `t_host_ns` | exposure start (camera clock) and host arrival of the frame used |
+| … | `exp.frame_record(t)`: by default `segment_index`, `segment`; experiments add more (trail: `show`, `radius`, `n_rings`, `width`, `mode`, `lasso`, `background_r/g/b`; strip: `condition`, `stimulus_mode`) |
 
-    **`events`** from this stage (`source = experiment`): `experiment_setup`, `segment_order` (counterbalanced
-    experiments), `experiment_started`, `segment` (from `Experiment.entered`), `tracking_init_timeout`,
-    `experiment_finished` (`t`, `reason`), plus anything the experiment logs with `ctx.log_event`.
+**`experiment`** (one row per fly per update): `seq`, `frame_id`, `fresh`, `t`, `id`, then `exp.fly_record(fly)`.
 
-    Real excerpt (synthetic test run of `trail/closed_loop_trail/blueback`, `--fit-duration 20`, 4 flies):
+**`events`** from this stage (`source = experiment`): `experiment_setup`, `segment_order` (counterbalanced
+experiments), `experiment_started`, `segment` (from `Experiment.entered`), `tracking_init_timeout`,
+`experiment_finished` (`t`, `reason`), plus anything the experiment logs with `ctx.log_event`.
 
-    ```text
-    experiment_frames  {'seq': 1019, 'frame_id': 1026, 'fresh': True, 't': 9.952, 't_logic_ns': 3892654066192704,
-                        'n_vertices': 2307, 't_cam_ns': 3892654060136194, 't_host_ns': 3892654060156725,
-                        'segment_index': 1, 'segment': 'stim', 'show': True, 'radius': 50.0, 'n_rings': 1,
-                        'width': 5.0, 'mode': 'visible', 'lasso': True, 'background_r': 0.0, 'background_g': 0.0,
-                        'background_b': 1.0}
-    experiment         {'seq': 1019, 'frame_id': 1026, 'fresh': True, 't': 9.952, 'id': 2, 'in_task': False,
-                        'engaged': False, 'on_stimulus': False, 'distance_from_trail': 5.73,
-                        'time_since_last_encounter': 4.37, 'red_at_position': 0.0, 'green_at_position': 0.0,
-                        'blue_at_position': 1.0, 'engagement_path': <30 × 2 array>}
-    ```
+Real excerpt (synthetic test run of `trail/closed_loop_trail/blueback`, `--fit-duration 20`, 4 flies):
 
-    2011 update rows in 20 s (100.5 Hz with the synthetic camera at 100 fps), 99.75 % of them `fresh`.
+```text
+experiment_frames  {'seq': 1019, 'frame_id': 1026, 'fresh': True, 't': 9.952, 't_logic_ns': 3892654066192704,
+                    'n_vertices': 2307, 't_cam_ns': 3892654060136194, 't_host_ns': 3892654060156725,
+                    'segment_index': 1, 'segment': 'stim', 'show': True, 'radius': 50.0, 'n_rings': 1,
+                    'width': 5.0, 'mode': 'visible', 'lasso': True, 'background_r': 0.0, 'background_g': 0.0,
+                    'background_b': 1.0}
+experiment         {'seq': 1019, 'frame_id': 1026, 'fresh': True, 't': 9.952, 'id': 2, 'in_task': False,
+                    'engaged': False, 'on_stimulus': False, 'distance_from_trail': 5.73,
+                    'time_since_last_encounter': 4.37, 'red_at_position': 0.0, 'green_at_position': 0.0,
+                    'blue_at_position': 1.0, 'engagement_path': <30 × 2 array>}
+```
 
-    Column types are fixed by the logger from the first rows (widest type per field; see
-    [Logger & HDF5 tables](logger.md)). Rows are sent with `NOBLOCK`: if the logger falls behind and the
-    200 000-row send queue is full, rows are **dropped and counted** per topic; the stage logs
-    `log rows dropped: N {topic: n}` at exit, and the summary lists them in `summary.json: log_rows_dropped`
-    (empty `{}` on a normal run).
+2011 update rows in 20 s (100.5 Hz with the synthetic camera at 100 fps), 99.75 % of them `fresh`.
+
+Column types are fixed by the logger from the first rows (widest type per field; see
+[Logger & HDF5 tables](logger.md)). Rows are sent with `NOBLOCK`: if the logger falls behind and the
+200 000-row send queue is full, rows are **dropped and counted** per topic; the stage logs
+`log rows dropped: N {topic: n}` at exit, and the summary lists them in `summary.json: log_rows_dropped`
+(empty `{}` on a normal run).
 
 ## Fly-state age { #fly-state-age }
 
@@ -277,6 +295,8 @@ A counterbalanced experiment adds `order`: the dict from `balanced_order` (`orde
 
 ## Configuration keys
 
+The few `experiment.*` settings every experiment shares: how many flies to wait for, the random seed, and time limits. Everything else under `experiment:` belongs to the individual experiment.
+
 | key | default | meaning |
 |---|---|---|
 | `experiment.n_targets` | 1 | flies the tracker must find before the clock starts; 0 = wait for an empty arena |
@@ -292,6 +312,8 @@ when the experiment's YAML does not list them. All other `experiment.*` keys bel
 ([Writing a new experiment](../experiments/writing.md#step-3-the-config)).
 
 ## Failure modes
+
+What you see when the experiment stage goes wrong, and what happens to the run.
 
 | symptom | cause | what happens |
 |---|---|---|

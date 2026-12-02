@@ -6,16 +6,26 @@
     `--camera synthetic` or `--replay video.mp4` on the [command line](../cli.md#run_experimentpy); everything
     downstream works the same way.
 
-!!! tech "Overview"
-    | Module | Purpose | Key names |
-    |---|---|---|
-    | `camera.base` | The frame-source interface and factory. A `Grab` is `(frame, frame_id, t_cam_ns)`; `frame` may be a view valid only until the next `grab()`. `make_camera(cfg)` picks the class from `camera.type` (`basler`, `replay`, `synthetic`). | `Grab`, `AbstractCamera`, `make_camera` |
-    | `camera.basler` | pypylon source: `GrabStrategy_OneByOne` with a zero-copy context manager, device `TimeStamp` and `BlockID` kept, gaps counted. `BlockIdUnwrapper` turns the 16-bit GigE BlockID (wraps 65535 → 1 after ~10 min at 108 fps) into a monotonically increasing `frame_id`, also across acquisition restarts. | `BlockIdUnwrapper`, `BaslerCamera` |
-    | `camera.replay` | A recorded video played back as a live camera, paced at its fps. | `ReplayCamera` |
-    | `camera.synthetic` | Seeded synthetic arena with dark moving "flies" on a bright backlight; exposes ground truth for end-to-end tests. | `SyntheticCamera` |
+## Overview
 
-    Configuration: the `camera:` section ([Configuration keys](../configuration.md)). Stage behaviour, clock sync
-    (`TimestampLatch`, `logs/camera_clock.json`) and measured numbers: [Camera stage](../../technical/camera.md).
+- **`camera.base`**: The common shape every camera source follows, and the switch that picks the real, synthetic or replay camera from the settings. The frame-source interface and factory. A `Grab` is `(frame, frame_id, t_cam_ns)`; `frame` may be a view valid only until the next `grab()`. `make_camera(cfg)` picks the class from `camera.type` (`basler`, `replay`, `synthetic`).
+
+    *Key names:* `Grab`, `AbstractCamera`, `make_camera`
+
+- **`camera.basler`**: Talks to the real Basler camera and numbers every frame, so a lost frame is always noticed and counted. pypylon source: `GrabStrategy_OneByOne` with a zero-copy context manager, device `TimeStamp` and `BlockID` kept, gaps counted. `BlockIdUnwrapper` turns the 16-bit GigE BlockID (wraps 65535 → 1 after ~10 min at 108 fps) into a monotonically increasing `frame_id`, also across acquisition restarts.
+
+    *Key names:* `BlockIdUnwrapper`, `BaslerCamera`
+
+- **`camera.replay`**: Plays a recorded video (e.g. a run's `camera.mp4`) back as if it were the live camera, for test runs without flies. A recorded video played back as a live camera, paced at its fps.
+
+    *Key names:* `ReplayCamera`
+
+- **`camera.synthetic`**: Draws made-up flies, so the whole software can be tested without the rig. Seeded synthetic arena with dark moving "flies" on a bright backlight; exposes ground truth for end-to-end tests.
+
+    *Key names:* `SyntheticCamera`
+
+Configuration: the `camera:` section ([Configuration keys](../configuration.md)). Stage behaviour, clock sync
+(`TimestampLatch`, `logs/camera_clock.json`) and measured numbers: [Camera stage](../../technical/camera.md).
 
 !!! safety "Safety"
     `BaslerCamera` opens the real camera. Only one program can hold it: close the run console, calibration wizard or

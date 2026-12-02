@@ -3,18 +3,24 @@
 <span class="lvl lvl-tech">TECHNICAL</span>
 
 !!! user "In plain words: drive level, and why uniform light matters"
-    An experiment never says "this many photons"; it says a **drive level**: a number from 0 to 1 (or
-    0–100 %) per colour, the value sent to the projector. 1.0 is the projector's full output for that
-    colour, 0.5 is "half the input signal", which is *not* half the light (projectors are strongly
-    non-linear: on this rig 50 % drive gives only about 24 % of the full light).
+    An experiment never says "this many photons"; it says a **drive level** per colour (0–1). Because the
+    projector sits off to one side, the same drive level lights one side of the arena more. The **flat-field
+    correction** dims the brighter parts so a drive level gives the **same light everywhere**, at **every** level.
 
-    The projector sits off to one side, so the same drive level lights one side of the arena more than
-    the other (a few percent). For the strip, surround, gradient and grating experiments that would mean
-    a fly on the left sees a different stimulus from a fly on the right. The **flat-field correction**
-    measures this unevenness and dims the brighter parts, so that a given drive level gives the **same
-    light everywhere** in the arena, at **every** level (not just at full brightness). It only ever dims;
-    the whole arena ends up as bright as its dimmest part (about 91–93 % of the peak with the active
-    calibration).
+**Drive level.** A number from 0 to 1 (or 0–100 %) per colour, the value sent to the projector.
+
+- 1.0 is the projector's full output for that colour.
+- 0.5 is "half the input signal", which is *not* half the light: projectors are strongly non-linear, and on
+  this rig 50 % drive gives only about 24 % of the full light.
+
+**Why uniform light matters.** The projector sits off to one side, so the same drive level lights one side of
+the arena more than the other (a few percent). For the strip, surround, gradient and grating experiments that
+would mean a fly on the left sees a different stimulus from a fly on the right.
+
+**What the correction does.** It measures this unevenness and dims the brighter parts, so that a given drive
+level gives the **same light everywhere** in the arena, at **every** level (not just at full brightness). It
+only ever dims: the whole arena ends up as bright as its dimmest part (about 91–93 % of the peak with the
+active calibration).
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `src/flyclopszero/calibration/uniformity.py`, `src/flyclopszero/projection/gl_renderer.py`, `scripts/convert_flatfield.py`
@@ -30,6 +36,8 @@ shader in `src/flyclopszero/projection/gl_renderer.py`. Operator steps:
 
 ## Model
 
+The correction assumes two things: the unevenness has the same shape at every brightness, and each colour's light rises with drive level along one measured curve. Under those assumptions one stored dimming map makes every drive level uniform.
+
 Per channel \(c \in \{\mathrm{red}, \mathrm{green}, \mathrm{blue}\}\), the light at projector pixel \(q\)
 for drive level \(d \in [0, 1]\) is assumed **separable**:
 
@@ -43,16 +51,18 @@ L_c(q, d) = s_c(q)\, R_c(d), \qquad R_c(0) = 0,\; R_c(1) = 1,\; \operatorname{me
 
 <figure markdown="span">
   ![Measured response curves](../assets/figures/uniformity_response.png){ loading=lazy width="900" }
-  <figcaption>The stored <code>flatfield_response</code> of the active calibration (real rig, 2026-11-30), with the 19 measured sweep levels (dots). Left: the curves are S-shaped and flatten near full drive, far from \(d^{2.2}\). Right: log-log; below the lowest level the table continues as a power law.</figcaption>
+  <figcaption>The stored <code>flatfield_response</code> of the active calibration (real rig, 2026-11-30), with the 19 measured sweep levels (dots). Left: the curves are S-shaped and flatten near full drive, far from <i>d</i><sup>2.2</sup>. Right: log-log; below the lowest level the table continues as a power law.</figcaption>
 </figure>
 
 The correction is a **linear-light gain** \(g_c(q) \in (0, 1]\):
 
 \[
-g_c(q) = \frac{t_c}{s_c(q)}, \qquad t_c = \text{the target-percentile (2 \%) of } s_c \text{ in the arena (glare excluded)}
+g_c(q) = \frac{t_c}{s_c(q)}
 \]
 
-and the renderer outputs, per pixel and channel,
+where \(t_c\) is the target percentile (2 %) of \(s_c\) in the arena (glare excluded).
+
+The renderer then outputs, per pixel and channel,
 
 \[
 d_{\mathrm{out}} = R_c^{-1}\big(g_c(q)\, R_c(d_{\mathrm{in}})\big)
@@ -116,16 +126,23 @@ smoothed only lightly (0.5 mm) so glare can be removed **before** the final smoo
 
 ### Response table
 
-Per channel, the arena median (glare excluded, 4×-downsampled) at each level. A level counts only if
-its signal **accumulated over the exposure actually used** is ≥ 3 grey levels (`min_signal`) and the light
-rises with drive. `response_table(levels_ok, medians)` → 256 entries (`RESPONSE_N`, one per 8-bit code):
-log-log interpolation between measured levels (exact for a local power law, no chord error), a power law
-with the slope of the lowest two levels (clipped to 1–4) below the lowest reliable level, monotone,
-plus a tiny ramp so it is strictly increasing (well-defined inverse), normalised to \(R(1)=1\).
-`levels_ok` is reported (`response down to 4%` on the real rig). `gamma` (a power-law fit above 25 %) is
-kept for display only.
+How much light each drive level actually gives, per colour, measured rather than assumed. The correction needs it to dim correctly at mid drive levels, where most experiments run.
+
+Per channel, the arena median (glare excluded, 4×-downsampled) at each level.
+
+- **Which levels count:** only those whose signal **accumulated over the exposure actually used** is ≥ 3 grey
+  levels (`min_signal`) and where the light rises with drive. `levels_ok` is reported (`response down to 4%` on
+  the real rig).
+- **The table:** `response_table(levels_ok, medians)` → 256 entries (`RESPONSE_N`, one per 8-bit code):
+    - log-log interpolation between measured levels (exact for a local power law, no chord error);
+    - below the lowest reliable level, a power law with the slope of the lowest two levels (clipped to 1–4);
+    - monotone, plus a tiny ramp so it is strictly increasing (well-defined inverse);
+    - normalised to \(R(1)=1\).
+- `gamma` (a power-law fit above 25 %) is kept for display only.
 
 ### Specular glare
+
+A bright reflection of the projector lens that only the camera sees, not the flies. It is detected and left out, so the correction does not dim a part of the arena that is not really brighter.
 
 The projector lens reflects off the arena into the camera: a compact spot seen **only by the camera**
 (bottom-centre of projector space on this rig, strongest in green/blue). Correcting it would dim real
@@ -148,15 +165,21 @@ Real rig 2026-11-30: 1.5 % of the arena.
 
 ### Separability check
 
-The model assumes the *pattern* does not change with level. For every reliable level ≥ 10 % (except
-100 %) the normalised pattern is compared with the full-drive one; the worst std of the ratio must be
-≤ `TOL_SEPARABLE` (1 %). Otherwise: red `pattern changes with level (N%)` in the GUI and the log warning
-`the brightness pattern changes with the drive level: one response table cannot flatten every level; …
-(projector picture modes such as dynamic contrast / BrilliantColor off?)`. Real rig 2026-11-30: red and
-green separable (≤ 0.26 %), **blue not** (1.08 % at 60 %), which is the likely cause of the blue 75 %
-failure in that day's verification.
+Checks the model's main assumption: that the unevenness has the same shape at every brightness. If it fails for a colour, one correction cannot make that colour fully even at every level (blue on this rig).
+
+The model assumes the *pattern* does not change with level.
+
+- **Test:** for every reliable level ≥ 10 % (except 100 %) the normalised pattern is compared with the full-drive
+  one; the worst std of the ratio must be ≤ `TOL_SEPARABLE` (1 %).
+- **On failure:** red `pattern changes with level (N%)` in the GUI and the log warning `the brightness pattern
+  changes with the drive level: one response table cannot flatten every level; … (projector picture modes such
+  as dynamic contrast / BrilliantColor off?)`.
+- **Real rig 2026-11-30:** red and green separable (≤ 0.26 %), **blue not** (1.08 % at 60 %), which is the likely
+  cause of the blue 75 % failure in that day's verification.
 
 ### Gain
+
+The per-pixel dimming factor (1 = untouched). Everything is dimmed down to about the dimmest 2 % of the arena, so the correction never asks the projector for more light than it has.
 
 `target = percentile(profile_clean[m_ok], target_percentile)` per channel (`target percentile` field,
 default 2), `gain = clip(target / profile_clean, 0, 1)` inside the mask, extended smoothly outside it
@@ -165,6 +188,8 @@ default 2), `gain = clip(target / profile_clean, 0, 1)` inside the mask, extende
 (p1/p99), `p1`, `p99`.
 
 ## Storage
+
+The correction is stored inside the calibration file, so a run always uses the correction that belongs to its calibration. With *Include correction in calibration* unticked, none is stored.
 
 | Item | Where | Notes |
 |---|---|---|
@@ -183,6 +208,8 @@ Exact at full drive, model-based below 25 % (the old sweeps started there). The 
 `flatfield_powerlaw_old` / `flatfield_powerlaw_old_gamma`.
 
 ## Rendering
+
+The projector stage applies the correction to every frame on the graphics card, so experiments draw plain drive levels and never deal with it. `display.flatfield: false` switches it off.
 
 The warp shader (`gl_renderer.py`, `use_flat == 2`):
 
@@ -252,6 +279,8 @@ prints as `> 2%`).
 
 ### Closed-loop refinement
 
+An optional extra step in the wizard: it measures the unevenness left after correction and adjusts the dimming map, up to three rounds, keeping the best one.
+
 `refine_uniformity(iterations=3)` (button *Refine correction*): while not passing, `refine_gain(res)`
 divides the gain by what is left. Because \(g\) is linear light, no response slope is needed: per channel
 the residual pattern is the geometric mean, over verified levels ≥ 25 %, of each corrected field
@@ -261,6 +290,8 @@ round (lowest worst CV ≥ 25 %) is kept, so a level-dependent pattern cannot ma
 (`refine uniformity: kept the best round …`); `report["uniformity_refine"]` lists the rounds.
 
 ## Simulator
+
+The simulated rig used by the tests imitates the real projector's problems (its response curve, glare, stray light, a level-dependent pattern), so the correction can be tested without hardware.
 
 `SimulatedRig` (`rig.py`) makes these failure modes testable:
 
@@ -279,6 +310,8 @@ uncorrected 5–6 %), which is how the problem was found
 checks the table model passes at every level.
 
 ## Results on the real rig (2026-11-30)
+
+With the active calibration, the corrected arena varies by about 0.3–0.55 % (CV) at every tested level and colour. Blue brightness ramps are the one known weak spot.
 
 Active calibration `20261130-115414-ff`:
 
@@ -300,6 +333,8 @@ Open items: blue's gradient is over 1.5 % (non-separable blue pattern; check pro
 modes), and a **photometer** spot-check has not been done.
 
 ## Caveats
+
+What the measurement cannot see. The correction is judged through the camera, not by a light meter where the fly stands, so small differences can remain.
 
 - **Camera vignetting is included in the measurement.** The camera measures light scattered towards it,
   through its own lens; any fall-off of the camera lens is "corrected" into the projector too. `measure`

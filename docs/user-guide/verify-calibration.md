@@ -5,9 +5,11 @@
 !!! user "In plain words"
     A calibration can go stale: someone bumps the camera, refocuses the projector, or the projector
     ages. **Verification** checks the calibration that experiments currently use against the rig as it
-    is *now*, without changing anything. It takes about 5 minutes and ends with either
-    **CALIBRATION VALID** or **RECALIBRATION NEEDED**, plus a report file. If it fails, the report says
-    which part failed, and that tells you whether you need a full recalibration or just one part of it.
+    is *now*, without changing anything.
+
+It takes about 5 minutes and ends with either **CALIBRATION VALID** or **RECALIBRATION NEEDED**, plus
+a report file. If it fails, the report says which part failed, and that tells you whether you need a
+full recalibration or just one part of it.
 
 ```bash title="Check the active calibration"
 cd /mnt/sda1/Rishika/FlyCLOPS-Zero
@@ -43,22 +45,30 @@ checked, and the usual log in the store's `logs/`.
 ### 1. Verify: setup
 
 <figure markdown="span">
-  ![Verify setup page](../assets/screenshots/verify/v1_setup_ann.png){ loading=lazy width="800" }
-  <figcaption>① the calibration being checked and its map method ② ROI verdict.</figcaption>
+  [![Verify setup page](../assets/screenshots/verify/v1_setup_ann.png){ loading=lazy width="800" }](../assets/screenshots/verify/v1_setup_ann.png)
+  <figcaption>① the calibration being checked and its map method ② ROI verdict. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
-**What to do:** read the two lines and press **Next**. The first names the calibration: its store id
-and status, e.g. `20261130-115414-ff (active)` (a file outside the store shows its file name).
-`ROI: PASS — ROI matches calibration` is good. The camera ROI is taken from the calibration itself
-whenever it records one, so a **FAIL** is rare: it means a `--set camera.…` override, or a file that does
-not record its ROI, e.g. `camera ROI offset (256, 8) != calibration offset (260, 8); for a calibration in the store the ROI comes from it (check --set camera.offset_*); for a file outside the store fix config.yaml camera.offset_x/offset_y; or recalibrate`.
+**What to do:** read the two lines and press **Next**.
+
+- The first line names the calibration: its store id and status, e.g. `20261130-115414-ff (active)`
+  (a file outside the store shows its file name).
+- `ROI: PASS — ROI matches calibration` is good.
+
+The camera ROI is taken from the calibration itself whenever it records one, so a **FAIL** is rare. It
+means a `--set camera.…` override, or a file that does not record its ROI, e.g.:
+
+```text
+camera ROI offset (256, 8) != calibration offset (260, 8); for a calibration in the store the ROI comes from it (check --set camera.offset_*); for a file outside the store fix config.yaml camera.offset_x/offset_y; or recalibrate
+```
+
 If the camera was moved and the ROI changed on purpose, recalibrate.
 
 ### 2. Verify: arena position
 
 <figure markdown="span">
-  ![Verify arena page](../assets/screenshots/verify/v2_arena_ann.png){ loading=lazy width="800" }
-  <figcaption>① Auto exposure (IR) ② Check arena ③ verdict ④ red: the calibration's machined rim (arena circle) ⑤ green: the edge detected now (the coating edge, slightly smaller).</figcaption>
+  [![Verify arena page](../assets/screenshots/verify/v2_arena_ann.png){ loading=lazy width="800" }](../assets/screenshots/verify/v2_arena_ann.png)
+  <figcaption>① Auto exposure (IR) ② Check arena ③ verdict ④ red: the calibration's machined rim (arena circle) ⑤ green: the edge detected now (the coating edge, slightly smaller). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -81,8 +91,8 @@ In verify mode the page starts with the **calibration exposure stored in the cal
 ### 4. Verify: projection accuracy
 
 <figure markdown="span">
-  ![Verify projection page](../assets/screenshots/verify/v4_projection_ann.png){ loading=lazy width="800" }
-  <figcaption>① Check projection ② show held-out / radial / chessboards ③ centred chessboard ④ held-out lattice ⑤ radial grid ⑥ multi-scale chessboards. Right: held-out lattice errors × 50.</figcaption>
+  [![Verify projection page](../assets/screenshots/verify/v4_projection_ann.png){ loading=lazy width="800" }](../assets/screenshots/verify/v4_projection_ann.png)
+  <figcaption>① Check projection ② show held-out / radial / chessboards ③ centred chessboard ④ held-out lattice ⑤ radial grid ⑥ multi-scale chessboards. Right: held-out lattice errors × 50. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do:** press **Check projection** (about 15 s) and read the four lines. All patterns are drawn
@@ -91,8 +101,8 @@ in camera space and projected through the calibration exactly as experiments are
 ### 5. Verify: uniformity
 
 <figure markdown="span">
-  ![Verify uniformity page](../assets/screenshots/verify/v5_uniformity_ann.png){ loading=lazy width="800" }
-  <figcaption>① Check uniformity ② verdict with the corrected CV per colour and level.</figcaption>
+  [![Verify uniformity page](../assets/screenshots/verify/v5_uniformity_ann.png){ loading=lazy width="800" }](../assets/screenshots/verify/v5_uniformity_ann.png)
+  <figcaption>① Check uniformity ② verdict with the corrected CV per colour and level. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do:** projector filter → **none** (camera stays on polariser), press **Check uniformity**
@@ -104,8 +114,8 @@ You can skip this page (press **Next**); uniformity then simply does not appear 
 ### 6. Verify: report
 
 <figure markdown="span">
-  ![Verify report page](../assets/screenshots/verify/v6_report_ann.png){ loading=lazy width="800" }
-  <figcaption>① overall verdict ② one row per check ③ <code>multiboard: n/a</code> (advisory, never fails) ④ Save report ⑤ Close.</figcaption>
+  [![Verify report page](../assets/screenshots/verify/v6_report_ann.png){ loading=lazy width="800" }](../assets/screenshots/verify/v6_report_ann.png)
+  <figcaption>① overall verdict ② one row per check ③ <code>multiboard: n/a</code> (advisory, never fails) ④ Save report ⑤ Close. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **CALIBRATION VALID** needs: `roi`, `arena`, `projection` and `heldout` were all run, and **no check
@@ -116,6 +126,16 @@ Press **Save report**: `<id>/verify/verify_<YYYYMMDD_HHMMSS>.json` in the calibr
 the registry for that calibration (log `verification recorded for <id>`; the run console's Calibration
 line shows it from then on). On the simulated rig the report goes to a temp folder
 (`/tmp/flyclops-verification/`, `_sim` appended). Then **Close**. Put the filters back for experiments (camera IR, projector red/none).
+
+??? tech "Under the hood: the pages"
+    `VERIFY_PAGES` in `src/flyclopszero/calibration/gui.py`: `VSetupPage`, `VArenaPage` (backlight on,
+    projector black, experiment exposure), the wizard's `FilterPage`, `VProjectionPage`,
+    `VUniformityPage`, `VReportPage`. Each page writes its result into the window's `vreport` dict under
+    its report key. `VReportPage.enter()` sets `overall_pass = not missing and no "pass": false`, where
+    `missing` are the required keys `roi`, `arena`, `projection`, `heldout` with no verdict (an advisory
+    `pass: null` never fails it). **Save report** finds the checked file in the store by its sha1, writes
+    `<id>/verify/verify_<time>.json` and calls `CalibrationStore.add_verification()`; a file not in the
+    store gets its report in `calibrations/verification/` under the repository.
 
 ## What each check means
 
@@ -247,6 +267,18 @@ EOF
 `python scripts/calibrations.py show [ID]` lists a calibration's recorded verifications (time,
 `overall_pass`, pass/fail per check, the uniformity message) without opening the reports.
 
+??? tech "Under the hood: how the report is made and stored"
+    - `VReportPage.enter()` (`calibration/gui.py`) sets `overall_pass`: true only if `roi`, `arena`, `projection`
+      and `heldout` all ran and no check has `"pass": false`. `"pass": null` (always `multiboard`, whose result
+      moves to `advisory_pass`) does not count.
+    - **Save report** writes `verify_<YYYYmmdd_HHMMSS>.json` into `<id>/verify/` of the store entry whose SHA-1
+      matches the checked file (`find_sha1`); a file outside the store goes to `calibrations/verification/`, a
+      simulated one to `<tmp>/flyclops-verification/`.
+    - `CalibrationStore.add_verification()` then appends a summary to `registry.json` (time, file,
+      `overall_pass`, each check's `pass`, the first 300 characters of the uniformity message).
+    - The run console's Calibration line reads only the last of these (`calibration_status()`): red if
+      `overall_pass` is false, orange if older than 14 days.
+
 ## What to do when it fails
 
 | Failed check | Likely cause | Action |
@@ -262,6 +294,17 @@ EOF
 
 More symptoms: [Troubleshooting](troubleshooting.md).
 
+??? tech "Under the hood: re-measuring after a failure"
+    - `--uniformity` and `--edges` open only those pages for the active calibration (or `--calibration ID`). The
+      result is a **new** store entry (`ff` / `edges`) whose parent is the checked one
+      (`CalibrationEngine._store_result`); the maps are unchanged.
+    - Projector heat: bright full fields grow the image ~0.08 mm at the rim within 30 s and shift it ~0.1 mm over
+      ~3 min (real rig, 2026-11-27). The engine records when it last showed one (mean drive > 0.6) and
+      `wait_for_cool_projector()` keeps the projector black for up to 240 s before registration.
+    - A failing `roi` uses the same rule as `Calibration.check_camera_roi`, which also refuses every Basler run
+      with that mismatch.
+    - Details: [Calibration internals → Projector heat](../technical/calibration.md#projector-heat-and-the-cool-state-wait).
+
 ## `check_arena.py` in brief
 
 A 10-second camera-only check of the arena position, with the camera on **IR** and the backlight on:
@@ -276,6 +319,12 @@ It prints the calibration's coating edge, the detected edge and the offset in mm
 the start of every experiment (`arena_check` event). Full description:
 [Focus, live view & arena check](focus-live-view.md).
 
+??? tech "Under the hood"
+    `scripts/check_arena.py`: per-pixel max of `--frames` frames, then `detect_arena_edge()`
+    (`calibration/legacy_method.py`) against the calibration's coating circle. Exit codes 0, 2 (centre
+    more than 1 mm off) and 1 (no image or edge). Details:
+    [Focus, live view & arena check → Arena check](focus-live-view.md#arena-check).
+
 ## The older command-line calibration: `scripts/run_calibration.py`
 
 The pre-wizard procedure, a step-for-step port of the legacy FlyProjection calibration with terminal
@@ -289,18 +338,36 @@ python scripts/run_calibration.py --auto-markers  # detect the 18 projected dots
 python scripts/run_calibration.py --simulate      # full dry run on a synthetic rig
 ```
 
-Steps: (1) click ≥ 5 points on the lit projector arena edge (right click undoes, Enter finishes);
-(2) click the projected circle's edge in the camera image (≥ 4, `q` finishes); (3) click the numbered
-marker dots in order (or `--auto-markers`); (4) AprilTag + chessboard → `H_refined`; (5) legacy maps;
-(6) a camera-space chessboard projected through each map, error in px and mm; the better map is chosen.
+Steps:
+
+1. Click ≥ 5 points on the lit projector arena edge (right click undoes, Enter finishes).
+2. Click the projected circle's edge in the camera image (≥ 4, `q` finishes).
+3. Click the numbered marker dots in order (or `--auto-markers`).
+4. AprilTag + chessboard → `H_refined`.
+5. Legacy maps.
+6. A camera-space chessboard projected through each map, error in px and mm; the better map is chosen.
+
 It asks you to switch the camera IR filter **off** first and refuses to continue if the camera cannot see
-the projector. Options: `--detail` (6), `--squares` (20), `--exposure-us` (legacy 40000; config key
+the projector.
+
+Options: `--detail` (6), `--squares` (20), `--exposure-us` (legacy 40000; config key
 `calibration.exposure_us`), `--interpolation cubic|linear`, `--ransac`, `--method auto|distortion|homography`,
-`--reuse-from F`, `--activate`, `--out F`. The result goes into the [calibration store](calibrations.md) as a
-`full` entry: `candidate`, or `active` with `--activate`. Without `--out` the file is staged in the store's
-`.incoming/` and **moved** into the store (simulated: `/tmp/flyclops-calibrations-sim/`, never stored); with
-`--out` the file stays there and a copy is stored. Nothing is written into the repository's `calibrations/`
-(only on a machine without a store, as a fallback). It does not edit `config.yaml`.
+`--reuse-from F`, `--activate`, `--out F`.
+
+Where the result goes:
+
+- Into the [calibration store](calibrations.md) as a `full` entry: `candidate`, or `active` with `--activate`.
+- Without `--out` the file is staged in the store's `.incoming/` and **moved** into the store
+  (simulated: `/tmp/flyclops-calibrations-sim/`, never stored).
+- With `--out` the file stays there and a copy is stored.
+- Nothing is written into the repository's `calibrations/` (only on a machine without a store, as a
+  fallback). It does not edit `config.yaml`.
+
+??? tech "Under the hood"
+    `scripts/run_calibration.py` drives `src/flyclopszero/calibration/legacy_method.py` (`L`): circle
+    fits, AprilTag and chessboard homographies, and the legacy residual maps, composed into one
+    projector→camera map. It writes the file with `calibration/model.py: save_calibration()` and stores it
+    with `CalibrationStore.add(out, "full", status="active" | "candidate")`.
 
 ## Importing a legacy calibration
 
@@ -319,6 +386,12 @@ It has **no coating edge and no flat-field**, so stimuli are masked to the legac
 brightness-corrected. `legacy_20260204.h5` was made this way (Feb 2026, ROI 268, 12); it is stored as
 `20260204-000000-imported`. The import itself only writes the file; `calibrations.py add` puts it in the
 store (with `--activate`, runs use it, with its own camera ROI and exposure). Then run `--verify`.
+
+??? tech "Under the hood"
+    `scripts/compatibility/import_legacy_calibration.py` reads `rig_config.json`, composes the chosen
+    legacy maps (`--method`) into one projector→camera backward map with
+    `calibration/model.py: compose_maps()`, and writes a `Calibration` with `save_calibration()`.
+    Without `coating_*` attrs, `Calibration.mask_*` falls back to the arena circle.
 
 ## Old power-law flat-fields
 
@@ -339,6 +412,17 @@ model-based below (the old files measured the response only from 25 % drive). It
 per colour and the response at 10/25/50/75 %. `--activate` makes the converted calibration the active one.
 It refuses files that already have the new model, have no flat-field, or lack `uniformity_response`.
 
+??? tech "Under the hood: the two flat-field models"
+    - `Calibration.flatfield_mode` (`calibration/model.py`): `lut` when the file has the `flatfield_gain` and
+      `flatfield_response` datasets, `powerlaw` when it has `flatfield` plus the `flatfield_gamma` attribute.
+    - The renderer loads either (`projection/gl_renderer.py`, shader `use_flat` 1 = power law, 2 = table);
+      `processes/renderer_process.py` logs `flat-field correction: OLD power-law model - uniform at full drive only…`.
+    - `scripts/convert_flatfield.py` builds the table with `uniformity.FlatField.from_powerlaw()` from the file's
+      `uniformity_response` (at `uniformity_levels`, or the old wizard levels 0.25–1.0), renames the old dataset
+      to `flatfield_powerlaw_old`, and stores the copy with `CalibrationStore.add(…, "converted", parent=…)`.
+    - It exits with `already has the response-table flat-field`, `has no flat-field to convert`,
+      `has no measured response (uniformity_response)`, or when `--out` already exists.
+
 ## Calibration files
 
 Calibrations live in the **calibration store**, `/mnt/sda1/FlyCLOPS-rig/calibrations/`, not in the
@@ -353,6 +437,18 @@ migration and `_attic/`) is on [Managing calibrations](calibrations.md). In shor
   its id in `session.json`; every stage loads that copy.
 - **Never delete** a stored calibration (old data was recorded with it): mark it `rejected`.
 - The old `calib.h5` (Sep 2025) is stored as `20250909-135711-imported`, status `rejected`.
+
+??? tech "Under the hood: inside `calibration.h5`"
+    - Written by `calibration/model.py: save_calibration()`, read by `load_calibration()`; `Calibration.sha1` is
+      the SHA-1 of the file's bytes.
+    - Datasets: `proj_to_cam` (projector height × width × 2, float32, the backward map into camera px) and the
+      flat-field (`flatfield_gain` + `flatfield_response`, or the old `flatfield`).
+    - Attributes: `camera_size`, `arena_center_px` / `arena_radius_px` / `arena_radius_mm` (machined rim),
+      `coating_center_px` / `coating_radius_px` (sprayed coating; stimuli are clipped to it), `method`,
+      `camera_offset_x/y`, `experiment_exposure_us`, `calibration_exposure_us`.
+    - A legacy `calib.h5` (no `proj_to_cam`) is converted on load: `H_refined_mapx/y` composed with
+      `H_projector_distortion_corrected_<method>_map*` (`rig.calibration_method`).
+    - Full layout: [Calibration internals → File format](../technical/calibration.md#file-format).
 
 ## See also
 

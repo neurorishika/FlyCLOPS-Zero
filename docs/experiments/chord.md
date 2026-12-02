@@ -3,8 +3,10 @@
 !!! user "In plain words"
     In the **chord** experiment, a fly that walks **towards the centre** of the arena makes a straight
     **red line** appear: the line goes through the arena centre, parallel to the direction the fly is walking,
-    and disappears after 3 s. It is a closed-loop stimulus that is always "ahead" of the fly. It comes from the
-    legacy script `closed_loop_chord_blueback` and is used with a single fly.
+    and disappears after 3 s.
+
+It is a closed-loop stimulus that is always "ahead" of the fly. It comes from the legacy script
+`closed_loop_chord_blueback` and is used with a single fly.
 
 ## Closed-loop chord
 
@@ -26,12 +28,14 @@
 ```
 
 !!! user "In plain words"
-    - The arena is **blue** for the whole minute.
-    - A fly counts as **in the task** while its direction of motion points at the arena centre to within **15°**.
-    - When a fly is in the task, walking at least about **12 mm/s** and turning less than **45°/s**, a red
-      line of **100 mm** (50 mm each side of the centre) and **8 mm** width appears through the centre,
-      parallel to the fly's direction.
-    - The line stays **3 s**, then disappears. Only then can the same fly trigger a new one.
+    The arena is **blue** for the whole minute. A fly walking towards the centre makes a red line appear
+    through the centre for 3 s.
+
+- A fly counts as **in the task** while its direction of motion points at the arena centre to within **15°**.
+- When a fly is in the task, walking at least about **12 mm/s** and turning less than **45°/s**, a red
+  line of **100 mm** (50 mm each side of the centre) and **8 mm** width appears through the centre,
+  parallel to the fly's direction.
+- The line stays **3 s**, then disappears. Only then can the same fly trigger a new one.
 
 **Schedule:** one segment, `stim` 60 s. Segments come from the YAML list `segments` (each `{name, duration_s, params}`);
 a segment with `params: {show: false}` runs with the arena blue and the task paused.
@@ -51,6 +55,9 @@ a segment with `params: {show: false}` runs with the arena blue and the task pau
 Not in the YAML (code defaults of `ChordParams`): `max_angular_velocity` π/4 rad/s, `path_steps` 30.
 
 ### What is logged
+
+For every fly at every update: whether it is heading for the centre, whether a line is shown for it, its angle
+to the centre, its distance from the centre and the line's points.
 
 **Per fly** (`experiment` table, `ChordTask.record`):
 

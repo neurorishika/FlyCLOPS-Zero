@@ -8,6 +8,11 @@
 
 ## What the rig PC has
 
+!!! user "In plain words"
+    The rig PC is a Linux computer with a strong NVIDIA graphics card. Besides the Python environment it needs
+    the camera maker's software, a video encoder that uses the graphics card, and network access to the
+    backlight plug and the LED-ring computer.
+
 | Part | What it is for | On the rig PC (checked 2026-11-30) |
 |---|---|---|
 | Ubuntu 22.04 | operating system | Ubuntu 22.04.5 LTS |
@@ -20,6 +25,17 @@
 | python-kasa | switches the IR backlight plug | 0.7.7 |
 | `h5clear` (HDF5 tools) | repairs a `data.h5` left open by a crash | `~/mambaforge/bin/h5clear` |
 | SSH key for `flyprojection-server` | lets a run start the LED panel program on the Raspberry Pi | key login as user `flyprojection` |
+
+??? tech "Under the hood: CPU layout and real-time limits"
+    - The host is an i9-14900K: CPUs 0–15 are 8 P-cores (hyper-threaded pairs), 16–31 are 16 E-cores; the desktop is
+      restricted to 0–15.
+    - `config.yaml` `realtime.cpu_affinity` pins tracker (12–13) and renderer (14–15) to a whole P-core each, with
+      `realtime.sched_fifo` priority 50; the other stages run on the E-cores. Edit or remove it on another machine.
+    - SCHED_FIFO needs `ulimit -r` ≥ 50 for the user (99 on the rig). FIFO is refused for a stage pinned to one CPU.
+    - Measured effect (replay, 14 CPU + memory hogs on 0–15): frame → flip p50/p95 24/36 ms with this layout vs
+      139/301 ms without ([Performance](../technical/performance.md)).
+    - Run data (`/mnt/sda1/FlyCLOPS-data/`) and the calibration store (`/mnt/sda1/FlyCLOPS-rig/calibrations/`) are on
+      the same disk and backed up nightly.
 
 ## 1. The Python environment
 

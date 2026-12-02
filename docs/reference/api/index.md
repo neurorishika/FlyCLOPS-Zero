@@ -5,14 +5,9 @@
     experiments. They are for someone who is changing the code, writing a new experiment or analysing data with
     Python. If you only want to *use* the rig, start at the [Technician guide](../../user-guide/index.md).
 
-!!! tech "How these pages are made"
-    Each package page has a hand-written overview, then one `::: module` block per module, rendered by
-    [mkdocstrings-python](https://mkdocstrings.github.io/python/) (griffe, static analysis: nothing is imported, so
-    no hardware library is loaded). Docstrings use the Sphinx style (`:param x:`, `:returns:`), set in
-    `mkdocs.yml` (`docstring_style: sphinx`). Private names (`_name`) are hidden; members without a docstring are
-    still listed with their signature and source (`show_if_no_docstring: true`), so every public class, function
-    and method appears; an entry with no text under it is an undocumented item (add a docstring in the code).
-    Search paths: `src` (the `flyclopszero` package), `.` and `processes` (the stage entry points).
+!!! tech "Reading these pages"
+    Every public class, function and method is listed with its signature and source. An entry with no text under it
+    has no docstring yet. Private names (`_name`) are hidden.
 
 ## Package map
 
@@ -20,9 +15,9 @@ The installed package is `flyclopszero` (editable install from `src/`). The pipe
 `processes/`, and the experiments themselves in `experiments/` (documented in [Experiments](../../experiments/index.md)).
 
 ```mermaid
-flowchart LR
-  subgraph run["run (supervisor, console)"]
-  end
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+flowchart TB
+  run["run (supervisor, console)"]
   run --> processes
   processes --> core
   processes --> camera

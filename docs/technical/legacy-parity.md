@@ -1,17 +1,22 @@
 # Legacy parity
 
 !!! user "In plain words"
-    FlyCLOPS-Zero replaces the old rig software, **FlyProjection**, which is still used for
-    production until the switch. The new system must give the flies the same experiments and
-    record the same quantities, so that new data can be compared with old data. This page
-    collects the evidence: old recordings replayed through the new experiment code, the new
-    tracker run on old videos, the old calibration maths re-computed, and a converter that writes
-    new sessions in the old file layout. It also lists what was changed **on purpose** (mostly
-    bugs in the old scripts) and how to reproduce the old behaviour when you need to.
+    FlyCLOPS-Zero replaces the old rig software, **FlyProjection**, which is still used for production until the
+    switch. The new system must give the flies the same experiments and record the same quantities, so that new
+    data can be compared with old data. This page collects the evidence.
 
-    The old system itself is described in [Legacy FlyProjection](../legacy-flyprojection.md).
-    The legacy repository (`/mnt/sda1/Rishika/FlyProjection`) is read-only reference; nothing here
-    modifies it.
+The evidence:
+
+1. old recordings replayed through the new experiment code;
+2. the new tracker run on old videos;
+3. the old calibration maths re-computed;
+4. a converter that writes new sessions in the old file layout.
+
+It also lists what was changed **on purpose** (mostly bugs in the old scripts) and how to reproduce the old
+behaviour when you need to.
+
+The old system itself is described in [Legacy FlyProjection](../legacy-flyprojection.md). The legacy
+repository (`/mnt/sda1/Rishika/FlyProjection`) is read-only reference; nothing here modifies it.
 
 Summary of the evidence:
 
@@ -64,6 +69,8 @@ Summary of the evidence:
 
 ### `python -m experiments.trail.legacy_parity`
 
+The command that replays one or more legacy session folders through the new trail code and prints how often old and new decisions agree.
+
 ```bash
 cd /mnt/sda1/Rishika/FlyCLOPS-Zero
 python -m experiments.trail.legacy_parity <legacy_session_dir> [<more sessions>...] \
@@ -87,34 +94,37 @@ $ python -m experiments.trail.legacy_parity /home/rutalab/chidera/20260204/Orco_
 (line breaks added). Up to five mismatches per session are printed as
 `(i, fly, intask_prev, intask_legacy, intask_ours, eng_prev, eng_legacy, eng_ours, dist_mm)`.
 
-!!! tech "Under the hood"
-    `experiments/trail/legacy_parity.py: run(session_dir, calibration, max_frames)`
+**Under the hood.**
 
-    - **Session parameters** (`session_params`) are read from the legacy script copied into the
-      session folder: `actual_radius`, `actual_thickness`, lasso on if the script calls
-      `path = attempt_engagement(`, surround if the file name says so, in-task rule `closed_loop`
-      if the script contains `thickness / 2 + task_boundary`, else `timer`.
-    - **Inputs:** `data.h5:/data` (per fly per frame) and `/metadata` timestamps, converted to mm with
-      the legacy calibration (`legacy_20260204.h5`, imported from legacy `rig_config.json`; in the
-      calibration store as `20260204-000000-imported`). Legacy skipped saving during burn-in (one row then a ~60 s gap); gaps
-      > 1 s are collapsed to one median frame interval. Legacy did not log its encounter timers;
-      they are rebuilt from the logged state sequence with the legacy rules.
-    - **A. Lasso generation:** at every frame where legacy created a lasso (engagement false → true),
-      `make_lasso` is fed the logged fly state and the other flies' lassos (previous frame, current
-      frame, none, in that order) and must give the same 30-point path. Legacy stored it as uint16
-      camera px, so the comparison floors ours and allows ≤ 1 px.
-    - **B. One-step prediction:** for every fly and frame, a fresh `TrailTask` is set to the logged
-      state at frame i−1 (in task, engaged, path, rebuilt timer), other flies' current lassos are
-      added, and `TrailTask.step` is run on frame i. The resulting `in_task` and `engaged` must equal
-      the logged `intask` and `engagement`. Legacy's "red under the fly" (pixel readback) is injected
-      via `on_red_override`, so this tests the **logic**, not the drawing. In surround mode the
-      override is rebuilt as legacy decided it (on the ring, or within w/2 of one of the 30 points
-      of the fly's own previous lasso).
-    - **C. Geometry vs pixel readback:** how often the geometric on-stimulus test (ring ± w/2, or
-      within w/2 of a lasso polyline) agrees with legacy's previous-frame pixel readback. Not a
-      pass/fail check: the differences are the one-frame lag and pixel edges.
+`experiments/trail/legacy_parity.py: run(session_dir, calibration, max_frames)`
+
+- **Session parameters** (`session_params`) are read from the legacy script copied into the
+  session folder: `actual_radius`, `actual_thickness`, lasso on if the script calls
+  `path = attempt_engagement(`, surround if the file name says so, in-task rule `closed_loop`
+  if the script contains `thickness / 2 + task_boundary`, else `timer`.
+- **Inputs:** `data.h5:/data` (per fly per frame) and `/metadata` timestamps, converted to mm with
+  the legacy calibration (`legacy_20260204.h5`, imported from legacy `rig_config.json`; in the
+  calibration store as `20260204-000000-imported`). Legacy skipped saving during burn-in (one row then a ~60 s gap); gaps
+  > 1 s are collapsed to one median frame interval. Legacy did not log its encounter timers;
+  they are rebuilt from the logged state sequence with the legacy rules.
+- **A. Lasso generation:** at every frame where legacy created a lasso (engagement false → true),
+  `make_lasso` is fed the logged fly state and the other flies' lassos (previous frame, current
+  frame, none, in that order) and must give the same 30-point path. Legacy stored it as uint16
+  camera px, so the comparison floors ours and allows ≤ 1 px.
+- **B. One-step prediction:** for every fly and frame, a fresh `TrailTask` is set to the logged
+  state at frame i−1 (in task, engaged, path, rebuilt timer), other flies' current lassos are
+  added, and `TrailTask.step` is run on frame i. The resulting `in_task` and `engaged` must equal
+  the logged `intask` and `engagement`. Legacy's "red under the fly" (pixel readback) is injected
+  via `on_red_override`, so this tests the **logic**, not the drawing. In surround mode the
+  override is rebuilt as legacy decided it (on the ring, or within w/2 of one of the 30 points
+  of the fly's own previous lasso).
+- **C. Geometry vs pixel readback:** how often the geometric on-stimulus test (ring ± w/2, or
+  within w/2 of a lasso polyline) agrees with legacy's previous-frame pixel readback. Not a
+  pass/fail check: the differences are the one-frame lag and pixel edges.
 
 ### Results (full February 2026 sessions, same calibration)
+
+On full recorded sessions the new experiments reproduce the old decisions essentially exactly: every lasso, and at least 99.98 % of the one-step in-task and engagement decisions.
 
 | legacy script | lassos reproduced exactly | one-step in-task | one-step engagement |
 |---|---|---|---|
@@ -126,6 +136,8 @@ $ python -m experiments.trail.legacy_parity /home/rutalab/chidera/20260204/Orco_
 Geometry vs pixel readback: 95–98 % agreement.
 
 ### `tests/test_legacy_parity.py`
+
+The same replay as an automatic test, on shorter pieces of five sessions, so a code change that alters an experiment's decisions is caught.
 
 !!! tech "Under the hood"
     - `test_legacy_session_replay[kind]` for four sessions (`trail_lasso`, `surround_lasso`,
@@ -147,6 +159,8 @@ $ python -m pytest -q tests/test_legacy_parity.py
 ```
 
 ### Legacy quirks reproduced on purpose
+
+Some odd behaviours of the old code changed what the flies saw, so the new experiments copy them by default to keep new data comparable with old data.
 
 !!! tech "Under the hood"
     The replay uncovered legacy behaviours that shape what the flies experienced; they are
@@ -175,35 +189,36 @@ $ python -m pytest -q tests/test_legacy_parity.py
 python scripts/tracker_parity.py /home/rutalab/chidera/20260212/<session> --n-targets 3 --json parity.json
 ```
 
-!!! tech "Under the hood"
-    `scripts/tracker_parity.py` runs `FlyTracker` over every frame of the session's `camera.mp4`
-    (legacy camera timing where available) and matches our flies to legacy's stored positions at
-    every frame legacy tracked (Hungarian assignment). Hardware-free; run it before and after any
-    tracker change (see [Testing](testing.md#scriptstracker_paritypy)).
+**Under the hood.**
 
-    **Feb-12 session, 19,262 frames at 20 fps, 3 flies (57,756 fly-rows):**
+`scripts/tracker_parity.py` runs `FlyTracker` over every frame of the session's `camera.mp4`
+(legacy camera timing where available) and matches our flies to legacy's stored positions at
+every frame legacy tracked (Hungarian assignment). Hardware-free; run it before and after any
+tracker change (see [Testing](testing.md#scriptstracker_paritypy)).
 
-    | | before 2026-11-28 | now (with re-acquisition) |
-    |---|---|---|
-    | fly-rows missing | 56,994 (98.7 %): 2 of 3 flies lost within 6 s, for good | 13 |
-    | long losses | 2 | 0 |
-    | error p50 / p99 / p99.9 | 0.23 / 0.68 / 4.0 px (one tracked fly only) | 0.21 / 0.78 / 1.16 px |
-    | re-acquisitions | — | 142, 0 ambiguous |
-    | identity-swap events in 16 min | 2 | 2 (one right after initialisation), each next to a `track_reacquired` event |
+**Feb-12 session, 19,262 frames at 20 fps, 3 flies (57,756 fly-rows):**
 
-    The old "within 0.4 px" figure counted detected rows only and hid the losses: a missed frame
-    let the Kalman prediction drift out of the fixed 25 px gate and the track never came back.
+| | before 2026-11-28 | now (with re-acquisition) |
+|---|---|---|
+| fly-rows missing | 56,994 (98.7 %): 2 of 3 flies lost within 6 s, for good | 13 |
+| long losses | 2 | 0 |
+| error p50 / p99 / p99.9 | 0.23 / 0.68 / 4.0 px (one tracked fly only) | 0.21 / 0.78 / 1.16 px |
+| re-acquisitions | — | 142, 0 ambiguous |
+| identity-swap events in 16 min | 2 | 2 (one right after initialisation), each next to a `track_reacquired` event |
 
-    **Re-acquisition** (`reacquire_*` tracker keys): tracks left unmatched by the gated pass get the
-    leftover detections, measured from the last measured position, with a gate of
-    25 px + 800 px/s × time missing (cap 600 px). Blobs within 50 px of a detection a live track just
-    took are treated as fragments. An ambiguous match (runner-up within 1.5×) waits up to 1 s, then
-    is assigned and flagged. Cost: +0.11 ms/frame. Details: [Tracker stage](tracker.md).
+The old "within 0.4 px" figure counted detected rows only and hid the losses: a missed frame
+let the Kalman prediction drift out of the fixed 25 px gate and the track never came back.
 
-    Detection itself is the legacy algorithm (uint8 running-max background, threshold, open/close,
-    contours, `fitEllipse`). The differences are in tracking: a Kalman filter with real camera
-    `dt`, Hungarian assignment, head/tail from motion, and misses **flagged** instead of repeating
-    the last position silently as legacy did.
+**Re-acquisition** (`reacquire_*` tracker keys): tracks left unmatched by the gated pass get the
+leftover detections, measured from the last measured position, with a gate of
+25 px + 800 px/s × time missing (cap 600 px). Blobs within 50 px of a detection a live track just
+took are treated as fragments. An ambiguous match (runner-up within 1.5×) waits up to 1 s, then
+is assigned and flagged. Cost: +0.11 ms/frame. Details: [Tracker stage](tracker.md).
+
+Detection itself is the legacy algorithm (uint8 running-max background, threshold, open/close,
+contours, `fitEllipse`). The differences are in tracking: a Kalman filter with real camera
+`dt`, Hungarian assignment, head/tail from motion, and misses **flagged** instead of repeating
+the last position silently as legacy did.
 
 ---
 
@@ -292,7 +307,7 @@ python scripts/tracker_parity.py /home/rutalab/chidera/20260212/<session> --n-ta
 | `thermal_quadrants` | colours from Qt prompts, tracking not logged | colours in config, tracking logged | |
 | missed blobs | last position repeated with no flag | misses flagged (`detected`, `frames_missing`) | |
 | counterbalancing history | `data/order_history/` CSVs | the dataset's own included, completed runs (per group × sex) | see [Datasets](datasets.md#counterbalancing) |
-| calibration arena | clicked circle ≈ coating edge | machined rim as the scale (coating edge as stimulus mask) | 1.8 % scale error otherwise |
+| calibration arena | clicked circle ≈ coating edge | machined rim as the scale (coating edge as stimulus mask) | ≈ 3.3 % scale error otherwise |
 
 The legacy bugs behind most rows are listed in
 [Legacy FlyProjection §10](../legacy-flyprojection.md#10-experiment-level-bugs-dont-port-these).
@@ -301,9 +316,17 @@ The legacy bugs behind most rows are listed in
 
 ## Not ported
 
+Legacy pieces left out on purpose because no experiment depends on them.
+
 - `tests/tracking_tests/full_tracker*.py` (experimental trackers).
 - The Flask/redis web viewer (unused); replaced by `scripts/view_live.py`.
 - `rdp_client.py` (data transfer, not part of the runtime).
+
+Legacy locations (in `/mnt/sda1/Rishika/FlyProjection`): `tests/tracking_tests/full_tracker.py`,
+`full_tracker_clean.py`; `flyprojection/utils/rdp_client.py`. The replacement viewer,
+`scripts/view_live.py`, attaches to the newest running session (or `--session DIR`) and shows the tracker debug
+image published every `tracker.debug_every` frames; it is read-only, and the run console shows the same view
+built in.
 
 ## See also
 

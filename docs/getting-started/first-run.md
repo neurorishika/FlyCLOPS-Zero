@@ -3,9 +3,10 @@
 !!! user "In plain words"
     You can practise everything on this page **without flies and without touching the rig**. The
     software has a **synthetic camera** that invents four moving "flies", and it can draw the
-    stimulus off-screen instead of on the projector. Nothing you do here switches on the
-    backlight, the projector or the LED panel, and nothing is written into the real datasets
-    (as long as you use a practice data folder, as shown below).
+    stimulus off-screen instead of on the projector.
+
+Nothing you do here switches on the backlight, the projector or the LED panel. Nothing is
+written into the real datasets either, as long as you use a practice data folder (shown below).
 
 You will:
 
@@ -71,8 +72,8 @@ created /home/rutalab/fcz_practice/practice
     the remembered folder.
 
 <figure markdown="span">
-  ![Run console, setup page on the synthetic camera](../assets/screenshots/console/1_setup.png){ loading=lazy width="900" }
-  <figcaption>The setup page. ① orange rehearsal banner ② Dataset box: dataset, its experiment, runs so far, data folder and free space ③ Flies box: sex and count, fly batch, genotype, manipulation, age, starvation ④ Run box: experimenter, temperature, humidity ⑤ Next run: the run tag, <b>Start run</b> and <b>Simulate…</b> ⑥ the live view (empty until the run starts).</figcaption>
+  [![Run console, setup page on the synthetic camera](../assets/screenshots/console/1_setup.png){ loading=lazy width="900" }](../assets/screenshots/console/1_setup.png)
+  <figcaption>The setup page. ① orange rehearsal banner ② Dataset box: dataset, its experiment, runs so far, data folder and free space ③ Flies box: sex and count, fly batch, genotype, manipulation, age, starvation ④ Run box: experimenter, temperature, humidity ⑤ Next run: the run tag, <b>Start run</b> and <b>Simulate…</b> ⑥ the live view (empty until the run starts). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **1c. Fill in the flies.**
@@ -91,8 +92,8 @@ created /home/rutalab/fcz_practice/practice
 **1d. Watch the run.**
 
 <figure markdown="span">
-  ![Run console while running](../assets/screenshots/console/2_running.png){ loading=lazy width="900" }
-  <figcaption>The run page. ① clock (elapsed / total) and time remaining ② <b>flies detected</b> (green when it matches) ③ segment timeline with a white cursor ④ Pipeline: one dot per stage ⑤ Log ⑥ live view: the camera image with each fly's id and outline ⑦ <b>Stop run</b>.</figcaption>
+  [![Run console while running](../assets/screenshots/console/2_running.png){ loading=lazy width="900" }](../assets/screenshots/console/2_running.png)
+  <figcaption>The run page. ① clock (elapsed / total) and time remaining ② <b>flies detected</b> (green when it matches) ③ segment timeline with a white cursor ④ Pipeline: one dot per stage ⑤ Log ⑥ live view: the camera image with each fly's id and outline ⑦ <b>Stop run</b>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 What "good" looks like:
@@ -104,8 +105,8 @@ What "good" looks like:
 **1e. Review the run.** After 60 seconds the run finishes and the review page opens.
 
 <figure markdown="span">
-  ![Review page](../assets/screenshots/console/3_review.png){ loading=lazy width="900" }
-  <figcaption>The review page. ① outcome (<b>completed</b>), reason, tracking frames skipped, missed vblanks and the condition order ② the same fields as the setup form, to correct (genotype and manipulation are locked) ③ Decision: the "Metadata above checked" tick, Include / Reject, category and reason ④ <b>Review later</b> and <b>Save review</b>.</figcaption>
+  [![Review page](../assets/screenshots/console/3_review.png){ loading=lazy width="900" }](../assets/screenshots/console/3_review.png)
+  <figcaption>The review page. ① outcome (<b>completed</b>), reason, tracking frames skipped, missed vblanks and the condition order ② the same fields as the setup form, to correct (genotype and manipulation are locked) ③ Decision: the "Metadata above checked" tick, Include / Reject, category and reason ④ <b>Review later</b> and <b>Save review</b>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 1. Tick **Metadata above checked (corrected where needed)**. Until you do, a red hint says
@@ -116,8 +117,8 @@ What "good" looks like:
 **1f. Next run.** The console returns to the setup page, prefilled from the run you just did:
 
 <figure markdown="span">
-  ![Setup page for the next run](../assets/screenshots/console/4_next.png){ loading=lazy width="900" }
-  <figcaption>Ready for the next run: ① the dataset now shows 1 run, 1 included ② the fly batch you used is offered ③ "from today's run 1 …" (temperature and humidity are carried over) ④ the next run number (<code>r02</code>), and "segment order counterbalanced".</figcaption>
+  [![Setup page for the next run](../assets/screenshots/console/4_next.png){ loading=lazy width="900" }](../assets/screenshots/console/4_next.png)
+  <figcaption>Ready for the next run: ① the dataset now shows 1 run, 1 included ② the fly batch you used is offered ③ "from today's run 1 …" (temperature and humidity are carried over) ④ the next run number (<code>r02</code>), and "segment order counterbalanced". <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 Close the window when you are done. If post-processing of the last run is still running, the
@@ -305,8 +306,8 @@ cd /mnt/sda1/Rishika/FlyCLOPS-Zero
 ```
 
 <figure markdown="span">
-  ![Simulator on strip/gradient_motion](../assets/screenshots/sim/sim_strip.png){ loading=lazy width="900" }
-  <figcaption>The simulator. ① the arena with the stimulus (here the red grating) and the model flies with their ids ② experiment clock and speed ③ Pause / Restart, number of flies, random seed ④ speed buttons 1× … Max ⑤ the timeline (click to jump) and the current segment ⑥ tabs: Flies, Summary (per segment), Events.</figcaption>
+  [![Simulator on strip/gradient_motion](../assets/screenshots/sim/sim_strip.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_strip.png)
+  <figcaption>The simulator. ① the arena with the stimulus (here the red grating) and the model flies with their ids ② experiment clock and speed ③ Pause / Restart, number of flies, random seed ④ speed buttons 1× … Max ⑤ the timeline (click to jump) and the current segment ⑥ tabs: Flies, Summary (per segment), Events. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 Try:
@@ -320,8 +321,8 @@ Try:
    reacts to the flies.
 
 <figure markdown="span">
-  ![Simulator on the closed-loop trail](../assets/screenshots/sim/sim_trail.png){ loading=lazy width="900" }
-  <figcaption>The closed-loop trail in the simulator: a 5 mm magenta ring on blue. Fly 1 is engaged with the trail and pulls it along.</figcaption>
+  [![Simulator on the closed-loop trail](../assets/screenshots/sim/sim_trail.png){ loading=lazy width="900" }](../assets/screenshots/sim/sim_trail.png)
+  <figcaption>The closed-loop trail in the simulator: a 5 mm magenta ring on blue. Fly 1 is engaged with the trail and pulls it along. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 !!! warning "Model flies are not real flies"
@@ -345,6 +346,11 @@ mostly video). Finished sessions are locked (read-only files), so plain `rm -r` 
 ```bash
 rm -rf ~/fcz_practice
 ```
+
+??? tech "Under the hood"
+    The lock is `lock_session()` in `src/flyclopszero/datasets/store.py`: it clears the write bits of
+    every file in the session (except a top-level `metadata.json` and symlinks); folders stay writable.
+    `rm` asks because the files are write-protected, not because they belong to someone else.
 
 ## See also
 

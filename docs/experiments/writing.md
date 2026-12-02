@@ -2,13 +2,18 @@
 
 !!! user "In plain words"
     A new experiment is **one folder** with two small files: `experiment.py` (what to draw, and what to write
-    down) and `config.yaml` (the numbers: durations, sizes, colours). You don't touch the camera, tracker,
-    projector or data files: the rig calls your code about 100 times a second with the fly positions in
-    millimetres, and records everything for you.
+    down) and `config.yaml` (the numbers: durations, sizes, colours). The rig handles the camera, tracker,
+    projector and data files for you.
 
-    This page walks through the shipped example `examples/sample` line by line, then builds a slightly bigger
-    experiment, `tutorial/ring_choice`, that has a closed-loop part and a counterbalanced order. Then it shows
-    how to check it with the simulator and the synthetic camera before anyone puts flies in the arena.
+The rig calls your code about 100 times a second with the fly positions in millimetres, and records
+everything.
+
+This page:
+
+1. walks through the shipped example `examples/sample` line by line;
+2. builds a slightly bigger experiment, `tutorial/ring_choice`, that has a closed-loop part and a
+   counterbalanced order;
+3. shows how to check it with the simulator and the synthetic camera before anyone puts flies in the arena.
 
 !!! safety "Before real flies"
     Always run a new experiment in the [simulator](../user-guide/simulator.md) and as a synthetic test run
@@ -18,6 +23,7 @@
 ## The contract in one picture
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}, "sequence": {"actorFontSize": 16, "messageFontSize": 16, "noteFontSize": 15}}}%%
 sequenceDiagram
     participant T as tracker stage
     participant E as your Experiment
@@ -31,7 +37,7 @@ sequenceDiagram
         E->>L: frame_record(t) → experiment_frames
         E->>L: fly_record(fly) per fly → experiment
     end
-    Note over E: is_finished(t) → run ends; teardown()
+    Note over E: is_finished(t) → run ends, then teardown()
 ```
 
 ??? tech "Under the hood"
@@ -44,6 +50,10 @@ sequenceDiagram
     `is_finished(t)` returns true (default: `t >= schedule.total`).
 
 ## Step 1: the folder { #step-1-the-folder }
+
+!!! user "In plain words"
+    Make one folder per experiment inside a family folder. The folder's path becomes the experiment's name;
+    the rig finds it by itself, with nothing to register.
 
 ```text
 experiments/
@@ -59,6 +69,16 @@ experiments/
 - The id is the folder path: `examples/sample`. With several `<variant>.yaml` files instead of `config.yaml`
   you get one id per variant (`trail/closed_loop_trail/blueback`). See [Variants](index.md#variants).
 - Folders starting with `.` or `_` are ignored.
+
+??? tech "Under the hood: discovery and names (`src/flyclopszero/experiments/registry.py`)"
+    - `discover()` walks `experiments/` (sorted, skipping `.`/`_` folders); every folder with an `experiment.py`
+      and at least one `.yaml` is an experiment. `config.yaml` together with variant files is a `RuntimeError`.
+    - `resolve(name)` accepts the full id, a unique last path component or a name listed under `legacy:`; an
+      ambiguous name (e.g. `blueback`) or an unknown one raises `KeyError` with the candidates.
+    - `load_experiment_class` imports `experiments.<family>.<name>.experiment` (the repo root goes on `sys.path`,
+      family folders are packages) and refuses a module with not exactly one subclass or without a valid `LOOP`.
+    - `tests/test_experiments.py::test_layout_and_names` checks that every id lies in a family folder and that
+      every legacy name resolves.
 
 ## Step 2: `experiment.py` { #step-2-experimentpy }
 
@@ -131,6 +151,13 @@ class SampleExperiment(Experiment):  # (2)!
 
 ## Step 3: the config { #step-3-the-config }
 
+!!! user "In plain words"
+    `config.yaml` holds only the experiment's numbers. The keys are checked: a misspelt key on the command line
+    is refused, and a key in the file that no code reads makes the tests fail, so a typo is not silently ignored.
+
+The YAML file holds the experiment's numbers, so a duration or a colour can be changed without touching the
+code. It cannot change anything about the rig itself.
+
 ```yaml title="experiments/examples/sample/config.yaml"
 experiment:
   n_targets: 4
@@ -170,7 +197,25 @@ the YAML doesn't list them):
 | `init_timeout_s` | 300 | fail the run if tracking has not initialised by then (0 = wait forever) |
 | `fit_duration_s` | — | compress the whole schedule into this many seconds (`--fit-duration`) |
 
+??? tech "Under the hood: loading and validation (`utils/config_loader.py`, `utils/config_schema.py`)"
+    - `load_config(exp)` resolves the id, loads the rig `config.yaml`, checks the experiment file with
+      `validate_experiment_file` (only `experiment:` / `legacy:`), drops `legacy:` and deep-merges the rest over the rig config.
+    - `experiment:` is an open section in the schema; `--set experiment.<key>` goes through `validate_override`,
+      which accepts keys present in the merged section or listed in `EXPERIMENT_FRAMEWORK_KEYS`, and suggests the
+      nearest name (`difflib`, cutoff 0.6) otherwise. Values are parsed as YAML; list items as `key[i]`.
+    - `tests/test_config.py::test_every_experiment_key_is_read_by_some_code` searches each YAML key as a whole word
+      in `src/flyclopszero` plus the `.py` files of the experiment folder and its family folders.
+    - `test_every_key_the_code_reads_is_in_the_schema` fails if `processes/` or `run/session.py` read an `ecfg`
+      key that is not in `EXPERIMENT_FRAMEWORK_KEYS`.
+
 ## Step 4: schedules, segments, `entered` { #step-4-schedules }
+
+!!! user "In plain words"
+    A schedule is the run's timetable, e.g. "1 min dark, then 15 min stimulus". The run ends by itself when the
+    timetable is over, and every block is recorded, so the analysis knows what was on at each moment.
+
+The schedule is the run's timetable: a list of named blocks of time. Your code asks it which block is on now
+and how far into it the run is.
 
 ```python
 self.schedule = Schedule([("burn_in", 60), ("stim", 900)])                  # (name, seconds)
@@ -187,7 +232,20 @@ if self.entered(seg):          # first update of this segment: logs a 'segment' 
 - Call `self.entered(seg)` in every `update`, even if you don't need the return value: the `segment`
   events are what the analysis uses to find segment starts. (`examples/sample` is minimal and skips it.)
 
+??? tech "Under the hood: `Schedule` and `Segment` (`src/flyclopszero/experiments/base.py`)"
+    - `Schedule(segments)` stores each segment's `index`, `start` (cumulative) and `duration`; `total` is the sum.
+    - `at(t)` finds the segment by `bisect` on the start times. Before 0 it returns the first segment, after the
+      end the last one, with `Segment.t` clamped to `[0, duration]`. Each call returns a new `Segment`.
+    - `describe()` (index, name, start, duration, params) is written to `experiment_setup.json` after `setup()`.
+      With `fit_duration_s` the stage first rebuilds the schedule with every duration × `fit / total`, params unchanged.
+    - `entered(seg)` remembers the last index in `self._seg_index` and logs `segment` (`index`, `name`, `params`).
+    - The default `is_finished(t)` is `t >= schedule.total`; the run then ends with reason `schedule_complete`.
+
 ## Step 5: a bigger example with closed loop and counterbalancing { #step-5-ring-choice }
+
+!!! user "In plain words"
+    This example shows two things: a stimulus that **follows the flies** (closed loop) and conditions whose
+    **order is balanced** across the runs of a dataset, so no condition is always first.
 
 `tutorial/ring_choice`: after 60 s of blue, a **visible ring** (open loop) and a **surround** condition
 (a disk lights up around each fly while it is on the invisible ring: closed loop), 5 min each, in a
@@ -282,7 +340,10 @@ What `registry.describe("tutorial/ring_choice")` reports (this is what the New d
 
 ### The context { #the-context }
 
-`self.ctx` is an `ExperimentContext`:
+The context is what the rig tells your experiment about this particular run: the arena size, how many flies,
+the random seed, the fly metadata and the orders used by earlier runs.
+
+`self.ctx` is an `ExperimentContext` (`src/flyclopszero/experiments/base.py`):
 
 | attribute | meaning |
 |---|---|
@@ -297,6 +358,16 @@ What `registry.describe("tutorial/ring_choice")` reports (this is what the New d
 | `order_history` | orders of earlier included, completed runs in this balancing cell |
 | `balanced_order(conditions, scheme)` | `"permutations"` or `"williams"` (even number of conditions); see [Counterbalancing](index.md#counterbalancing) |
 | `chosen_order` | set by `balanced_order` |
+
+??? tech "Under the hood: counterbalancing and the catalogue entry"
+    - `balanced_order` calls `ordering.select_balanced_order(conditions, order_history, rng, scheme)`: candidates are
+      all permutations or the rows of a Williams square (`ValueError` for an odd count); the least-used candidate in
+      the history wins, ties broken with `ctx.rng`.
+    - `order_history` holds the orders of earlier included, completed runs of the same dataset × experiment ×
+      genotype × sex; a run rejected in review frees its slot. It is empty outside a dataset.
+    - `ctx.chosen_order` goes into `experiment_setup.json` (`order`); the stage reads it right after `setup()`.
+    - `registry.describe` builds the catalogue entry with a dry setup (R = 75 mm, seed 0, no flies); `balanced` is
+      true when the module source contains `balanced_order(`. `LOOP = "mixed"` makes the run tag `mixed`.
 
 ## Drawing: the Scene API { #scene-api }
 
@@ -339,6 +410,13 @@ Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the
 
 ## Geometry helpers { #geometry-helpers }
 
+!!! user "In plain words"
+    Whether a fly is "on" the stimulus is worked out from its position and the shapes' sizes in millimetres,
+    never by looking at the projected picture. These helpers do that sum the same way in every experiment.
+
+Ready-made tests such as "is this fly on the ring?" or "how far is it from the stripe?", so every experiment
+measures them the same way.
+
 `from flyclopszero.stimulus import geometry as geo` (all in mm):
 
 | function | returns |
@@ -354,6 +432,17 @@ Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the
 | `resample_path(pts, n)` | `n` points evenly spaced in arc length |
 | `wrap_pi(a)` | angle wrapped to [−π, π) |
 | `LEGACY_MM_PER_PX` | 0.0798 mm/px, to convert legacy pixel parameters |
+
+??? tech "Under the hood: edge cases (`src/flyclopszero/stimulus/geometry.py`)"
+    - The membership tests are strict: `on_ring` is `ring_distance < width/2`, `on_strip` is `d < width/2`. A fly
+      exactly on the boundary is outside.
+    - Positions are not checked: a NaN position gives NaN distances and `False` memberships, so test `fly.valid`
+      when the logged value matters (the strip conditions log `inf` instead).
+    - `point_to_polyline_distance` drops non-finite vertices first (NaN-padded lassos work) and returns `inf` for
+      an empty path; it measures to the segments, not only the vertices.
+    - `segments_intersect` / `paths_intersect` use orientation signs (collinear overlap counts as no crossing);
+      `bboxes_overlap` reproduces legacy `paths_intersect`, which only compared bounding boxes.
+    - `LEGACY_MM_PER_PX` is exactly 0.0797585862287513.
 
 ## Units and coordinates { #units }
 
@@ -414,6 +503,16 @@ Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the
 
 4. On the rig, a first run with `--fit-duration 30` checks the whole schedule on the projector in 30 s.
 
+??? tech "Under the hood: what each check exercises"
+    - `test_experiment_runs` is parametrised over `discover()`. It builds an `ExperimentContext` with R = 75 mm, seed 1
+      and `n_targets` from the YAML (3 if unset), then steps `Walker` flies (persistent random walks at 15 mm/s)
+      with `dt = max(0.05, total/400)` until `is_finished`. Every `update` must return a `Scene` with finite
+      vertices, `fly_record` must return a dict, and at least one scene must draw something.
+    - The simulator (`sim/engine.py`, `SimRun`) runs the same class with model flies, honours `fit_duration_s`, and
+      tallies `fly_record` per segment (booleans as fraction of fly-time, numbers as means).
+    - The synthetic run goes through all stages: `--camera synthetic` sets `camera.type`, `--headless` sets
+      `display.headless`, `--fit-duration` sets `experiment.fit_duration_s`; the IR plug and LED panel are skipped.
+
 ## Step 7: what gets recorded about your code { #step-7-snapshot }
 
 !!! user "In plain words"
@@ -433,6 +532,10 @@ Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the
 
 ## Checklist
 
+!!! user "In plain words"
+    Tick these off before the first run with real flies. Most of them are also checked automatically by the
+    tests or when the experiment is loaded.
+
 - [ ] Folder `experiments/<family>/<name>/` with `experiment.py` and `config.yaml` (or variant YAMLs)
 - [ ] Module docstring: first paragraph says what the flies see and why
 - [ ] Exactly one `Experiment` subclass, `LOOP` set, `ASSAY` if the family name is not the assay
@@ -442,6 +545,15 @@ Colours are RGB or RGBA in 0–1, **drive levels** made spatially uniform by the
 - [ ] YAML: only `experiment:` (+ `legacy:`), numbers only, every key used
 - [ ] `pytest tests/test_experiments.py tests/test_config.py` passes
 - [ ] Simulator and a synthetic `--fit-duration` run look right
+
+??? tech "Under the hood: which items are enforced, and where"
+    - One subclass and a valid `LOOP`: `registry.load_experiment_class` raises `RuntimeError` otherwise.
+    - YAML top-level keys: `config_schema.validate_experiment_file` on every load (`ConfigError`).
+    - Every YAML key read by code: `tests/test_config.py::test_every_experiment_key_is_read_by_some_code`.
+    - Whole schedule runs, scenes are finite: `tests/test_experiments.py::test_experiment_runs`.
+    - Stable record types are not enforced: a value that does not fit the column's dtype is stored as the fill value
+      and logged in `_rejected` (`summary.json: rows_rejected`).
+    - Calling `entered()` and computing membership from geometry are conventions; review them by hand.
 
 ## See also
 

@@ -34,6 +34,19 @@
       and `ok`. If it says `never`, shows an older date, or `last attempt:` says `FAILED`, see
       [Troubleshooting → Backup](troubleshooting.md#backup) (runs can still go ahead).
 
+??? tech "Under the hood: what the start of the day touches"
+    - The desktop icon runs `run_experiments.sh`. It refuses with `The camera is in use…` if a Python process
+      runs `scripts/calibrate.py` or `scripts/run_experiment.py` on the real camera (`pgrep`; runs with
+      `--camera synthetic|replay`, `--replay`, `--autotest`, `--simulate` or `--smoke` don't count), then starts
+      `scripts/run_experiment.py` (the run console).
+    - IR backlight: `setup_hardware()` (`src/flyclopszero/run/session.py`) switches the smart plug
+      `hardware.ir_backlight.host` on and checks it, for the Basler camera only. With `required: true` a failure
+      stops the run; `off_at_end: true` switches it off when the run ends.
+    - The LED panel (`hardware.led_panel`) is best effort: `LEDClient.py` is started over ssh if needed
+      (`autostart`) and sent `color` `[0, 0, 0]`; a failure is only a warning.
+    - "Awaiting review" is `run_state()` (`datasets/store.py`) for a run without `post.decision` in its
+      `metadata.json`; `scripts/datasets.py review NAME` opens exactly those (`--all` for every run).
+
 ## Before each run
 
 - [ ] Flies prepared: right genotype and batch, **counted**, sexes as planned, starvation time
@@ -50,6 +63,14 @@
 - [ ] Simulator windows closed (the console closes them when you start, as they use CPU).
 - [ ] Flies loaded into the arena **before** pressing Start (lab procedure; the clock waits for all N flies, max 5 min).
 - [ ] Press **Start run**.
+
+??? tech "Under the hood"
+    The problems under **Next run** are `SetupPanel.problems_list()` (`datasets/form.py`):
+    `schema.validate_pre()` errors plus the post-processing `blocked` text; Start is enabled only when
+    the list is empty. The new-group check and the **Add group to dataset** dialog are `GroupDialog` →
+    `Dataset.add_group()`. `Console.start_run()` closes open simulator windows before `prepare_run()`.
+    The clock waits in `processes/experiment_process.py` until tracking has initialised with all
+    `n_targets` flies.
 
 ## During a run
 
@@ -70,6 +91,13 @@ Watch the run page for the first minute, then check back regularly.
 - [ ] To stop early, press **Stop run** and confirm; the data recorded so far is kept, and the
       run is marked "stopped".
 
+??? tech "Under the hood"
+    Pipeline dots: `RunSession.stage_health()` (`run/session.py`): `starting` until the stage reports
+    ready, `stalled` when its heartbeat is older than 3 s, `exited` when the process died (colours in
+    `HEALTH_COLOURS`, `run/console.py`). The 5-minute limit is `experiment.init_timeout_s` (default 300 s,
+    `processes/experiment_process.py`; reason `init_timeout`, event `tracking_init_timeout`). ++esc++ on
+    the pygame stimulus window sets the stop event in `processes/renderer_process.py`.
+
 ## After each run
 
 - [ ] Wait for `Finalising data…` to finish (videos are being flushed). Don't close the console
@@ -83,6 +111,12 @@ Watch the run page for the first minute, then check back regularly.
 - [ ] Before the next run: wait for post-processing to finish (setup page unblocked; status bar
       `ready`).
 
+??? tech "Under the hood"
+    Post-processing is `RunSession.postprocess()` (`run/session.py`), run by the console in a worker
+    thread: `data_legacy.h5` (`postprocess.legacy_export`), `overlay_x20.mp4`
+    (`postprocess.overlay_speedup: 20`, `overlay_size: 1024`), then `lock_session()` makes the recorded
+    files read-only. While it runs, the console's `busy` text blocks a new run and closing the window.
+
 ## End of day
 
 - [ ] Every run reviewed (or deliberately left for "Review later", noted in the lab book).
@@ -93,6 +127,18 @@ Watch the run page for the first minute, then check back regularly.
 - [ ] Arena cleaned. Projector off or on standby per lab practice.
 - [ ] Anything unusual (warnings, failed runs, stalled stages) written down for the maintainer,
       with the session folder name.
+
+??? tech "Under the hood: closing and the nightly backup"
+    - `Console.closeEvent()` (`run/console.py`): during a run it offers to stop it; while `busy` (finalising,
+      post-processing) it shows the busy text and stays open.
+    - `scripts/backup_data.py now` does not wait for a run: if one is in progress (a `/dev/shm` camera ring owned
+      by a live process, `datasets/backup.py: active_runs()`) it records a failed attempt and exits with code 3
+      (`--during-run` forces it). The nightly job waits up to `backup.wait_for_run_min` (180 min), checking every
+      5 min.
+    - Only finished sessions are copied (`session_finished()`: `summary.json`, locked, a final `run.status`, or
+      untouched for `backup.stale_after_h` = 12 h); the others wait for the next night.
+    - The copy is `rsync` at idle priority (`ionice -c3`, `nice -n 19`), never deletes at the destination and
+      leaves the copies read-only; one backup at a time (`flock` on `<rig.state_dir>/backup/lock`).
 
 ## When to check or recalibrate
 

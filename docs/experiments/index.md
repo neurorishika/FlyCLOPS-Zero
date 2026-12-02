@@ -2,14 +2,18 @@
 
 !!! user "In plain words"
     An **experiment** is a short Python script that decides **what light to draw where, and when**, given
-    where the flies are right now. About a hundred times a second the rig tells the script where every fly
-    is (in millimetres). The script answers with a picture: a ring, a stripe, a disk around a fly, or nothing.
-    The projector shows that picture on the arena. The script also writes down, for every fly, what it saw
-    and what state it was in (for example "on the trail" or "inside the stripe").
+    where the flies are right now. You choose it once, when you create a **dataset**; every run in that
+    dataset uses the same experiment.
 
-    You choose the experiment once, when you create a **dataset**. Every run in that dataset uses the same
-    experiment. This page explains the words used on the experiment pages and lists every experiment
-    that exists.
+How it works during a run:
+
+1. About a hundred times a second the rig tells the script where every fly is (in millimetres).
+2. The script answers with a picture: a ring, a stripe, a disk around a fly, or nothing.
+3. The projector shows that picture on the arena.
+4. The script also writes down, for every fly, what it saw and what state it was in (for example "on the
+   trail" or "inside the stripe").
+
+This page explains the words used on the experiment pages and lists every experiment that exists.
 
 
 !!! info "Pictures on the family pages"
@@ -22,14 +26,14 @@
 ## Closed loop and open loop
 
 !!! user "In plain words"
-    - **Open loop**: the picture does **not** depend on the flies. A static ring, a stripe, a moving grating.
-      The flies are still tracked and recorded.
-    - **Closed loop**: the picture **reacts** to the flies. A path appears in front of a fly walking towards
-      the ring; a disk lights up around a fly while it stands on an invisible ring.
-    - **Mixed**: some parts of the run are open loop and others closed loop (for example 10 min of a visible
-      ring, then 10 min of the "surround" disk).
+    **Open loop**: the picture does **not** depend on the flies. **Closed loop**: the picture **reacts** to
+    the flies. The loop type goes into the run's name (the **run tag**): `co` = closed, `ol` = open, `mixed`.
 
-    The loop type goes into the run's name (the **run tag**): `co` = closed, `ol` = open, `mixed`.
+| loop | run tag | what it means | examples |
+|---|---|---|---|
+| **Open** | `ol` | the picture does not depend on the flies; they are still tracked and recorded | a static ring, a stripe, a moving grating |
+| **Closed** | `co` | the picture reacts to the flies | a path appears in front of a fly walking towards the ring; a disk lights up around a fly while it stands on an invisible ring |
+| **Mixed** | `mixed` | some parts of the run are open loop and others closed loop | 10 min of a visible ring, then 10 min of the "surround" disk |
 
 ??? tech "Under the hood"
     Every experiment class must set `LOOP = "closed" | "open" | "mixed"`; `registry.load_experiment_class`
@@ -42,16 +46,19 @@
 ## Segments and schedules
 
 !!! user "In plain words"
-    A run is split into **segments**: named blocks of time, one after the other. A typical run is
+    A run is split into **segments**: named blocks of time, one after the other. The list of segments is the
+    **schedule**; the run ends by itself when the last segment is over.
 
-    | segment | what the flies see | how long |
-    |---|---|---|
-    | `burn_in` | a black arena (the flies settle) | 60 s |
-    | `stim` | the stimulus | 900 s (15 min) |
+A typical run is
 
-    The list of segments is the **schedule**. The run console shows it as a coloured timeline with a cursor,
-    and the run ends by itself when the last segment is over. Burn-in and other blank segments **are
-    recorded** (camera video and tracking), unlike in the old FlyProjection rig.
+| segment | what the flies see | how long |
+|---|---|---|
+| `burn_in` | a black arena (the flies settle) | 60 s |
+| `stim` | the stimulus | 900 s (15 min) |
+
+- The run console shows the schedule as a coloured timeline with a cursor.
+- Burn-in and other blank segments **are recorded** (camera video and tracking), unlike in the old
+  FlyProjection rig.
 
 ??? tech "Under the hood"
     `flyclopszero.experiments.base.Schedule([("burn_in", 60), ("stim", 900, {...})])` builds an ordered list
@@ -69,18 +76,16 @@
 ## Counterbalancing
 
 !!! user "In plain words"
-    Some experiments show several **conditions** (for example a stripe, a gradient and a grating). If every
-    run showed them in the same order, a fly's tiredness or habituation would mix with the effect of the
-    condition. So these experiments **counterbalance** the order: each new run gets the order that has been
-    used **least** so far, for the same kind of flies.
+    Some experiments show several **conditions** (for example a stripe, a gradient and a grating). So that a
+    fly's tiredness or habituation does not mix with the effect of the condition, each new run gets the order
+    that has been used **least** so far, for the same kind of flies. You don't choose the order.
 
-    "The same kind of flies" means: the same **dataset**, the same **group** (genotype × manipulation, e.g.
-    `OrcoCsChr [ATR]`) and the same **sex**. Only runs that **completed** and that you **included** in the
-    review count. A rejected run frees its slot, so the next run repeats that order. A new dataset starts
-    from zero.
-
-    You don't choose the order. It is picked when you press **Start run**, shown in the review, and stored in
-    the run's `metadata.json`.
+- **"The same kind of flies"** means: the same **dataset**, the same **group** (genotype × manipulation,
+  e.g. `OrcoCsChr [ATR]`) and the same **sex**.
+- **What counts:** only runs that **completed** and that you **included** in the review. A rejected run
+  frees its slot, so the next run repeats that order. A new dataset starts from zero.
+- **When:** the order is picked when you press **Start run**, shown in the review, and stored in the run's
+  `metadata.json`.
 
 Two schemes are used:
 
@@ -163,57 +168,57 @@ Two schemes are used:
 
 Rings ("trails") of light the flies can follow; lassos guide a fly onto the ring. Details: [Trail family](trail.md).
 
-| id | legacy name(s) | loop | duration | what the flies see |
-|---|---|---|---|---|
-| [`trail/closed_loop_trail/blueback`](trail.md#closed-loop-trail) | `closed_loop_trail_blueback` | closed | 16 min | magenta ring r 50 mm, 5 mm wide, on blue; lassos guide flies onto it |
-| [`trail/closed_loop_trail/noblueback`](trail.md#closed-loop-trail) | `closed_loop_trail_noblueback` | closed | 16 min | same, red ring on black |
-| [`trail/closed_loop_trail/thick_blueback`](trail.md#closed-loop-trail) | `closed_loop_thick_trail_blueback` | closed | 16 min | magenta ring r 40 mm, 20 mm wide, on blue, with lassos |
-| [`trail/closed_loop_trail/thin_blueback`](trail.md#closed-loop-trail) | `closed_loop_thin_trail_blueback` | closed | 16 min | magenta ring r 40 mm, 1.5 mm wide, on blue, with lassos |
-| [`trail/surround_trail_lasso`](trail.md#surround-trail-with-lassos) | `closed_loop_trail_surround` | closed | 16 min | invisible ring and lassos; a disk of 10 mm radius around each fly turns magenta while it is on them |
-| [`trail/surround_trail`](trail.md#surround-trail) | `closed_loop_trail_surround_nolasso` | closed | 16 min | invisible ring; a disk of 10 mm radius around each fly turns magenta while it is on the ring |
-| [`trail/static_trail/blueback`](trail.md#static-trail) | `open_loop_trail_nolasso`, `trail_blueback_nolasso` | open | 16 min | static magenta ring r 50 mm on blue, no lassos |
-| [`trail/static_trail/noblueback`](trail.md#static-trail) | `open_loop_trail_noblue_nolasso` | open | 16 min | static red ring r 50 mm on black |
-| [`trail/static_trail/long_blueback`](trail.md#static-trail) | `open_loop_trail_blueback` | open | 60 min | 15 min blue, 30 min magenta ring r 42.5 mm on blue, 15 min blue |
-| [`trail/expanding_trail/blueback_slow`](trail.md#expanding-trail) | `closed_loop_trail_blueback_nolasso_dynamic` | open | 16 min | magenta ring on blue growing 5 → 60 mm over 10 min |
-| [`trail/expanding_trail/noblueback_slow`](trail.md#expanding-trail) | `closed_loop_trail_noblueback_nolasso_dynamic` | open | 16 min | red ring on black growing 5 → 60 mm over 10 min |
-| [`trail/expanding_trail/fast`](trail.md#expanding-trail) | `open_loop_trail_nolasso_dynamic` | open | 16 min | magenta ring on blue growing 5 → 75 mm every 10 s |
-| [`trail/expanding_trail/fast_multi`](trail.md#expanding-trail) | `open_loop_trail_nolasso_dynamic_mult` | open | 4 min 1 s | overlapping expanding magenta rings on blue |
-| [`trail/background_alternation`](trail.md#background-alternation) | `closed_loop_trail_alternation_nolasso` | open | 22 min | 10 min red 3 mm ring on black, then 10 min magenta 5 mm ring on blue |
-| [`trail/blindness_alternation`](trail.md#blindness-alternation) | `blindness_trail_alternation` | closed | 6 min | ring with lassos, magenta-on-blue and red-on-black blocks of 60 s, twice |
-| [`trail/trail_surround_alternation/blueback`](trail.md#trail-surround-alternation) | `trail_alternation_surround_blueback` | mixed | 22 min | 10 min visible magenta ring on blue, then 10 min surround disk |
-| [`trail/trail_surround_alternation/noblueback`](trail.md#trail-surround-alternation) | `trail_alternation_surround_noblueback` | mixed | 22 min | same, red on black |
+| experiment and legacy name | loop, duration | what the flies see |
+|---|---|---|
+| [`trail/closed_loop_trail/blueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_trail_blueback` | closed, 16 min | magenta ring r 50 mm, 5 mm wide, on blue; lassos guide flies onto it |
+| [`trail/closed_loop_trail/noblueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_trail_noblueback` | closed, 16 min | same, red ring on black |
+| [`trail/closed_loop_trail/thick_blueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_thick_trail_blueback` | closed, 16 min | magenta ring r 40 mm, 20 mm wide, on blue, with lassos |
+| [`trail/closed_loop_trail/thin_blueback`](trail.md#closed-loop-trail)<br>legacy: `closed_loop_thin_trail_blueback` | closed, 16 min | magenta ring r 40 mm, 1.5 mm wide, on blue, with lassos |
+| [`trail/surround_trail_lasso`](trail.md#surround-trail-with-lassos)<br>legacy: `closed_loop_trail_surround` | closed, 16 min | invisible ring and lassos; a disk of 10 mm radius around each fly turns magenta while it is on them |
+| [`trail/surround_trail`](trail.md#surround-trail)<br>legacy: `closed_loop_trail_surround_nolasso` | closed, 16 min | invisible ring; a disk of 10 mm radius around each fly turns magenta while it is on the ring |
+| [`trail/static_trail/blueback`](trail.md#static-trail)<br>legacy: `open_loop_trail_nolasso`, `trail_blueback_nolasso` | open, 16 min | static magenta ring r 50 mm on blue, no lassos |
+| [`trail/static_trail/noblueback`](trail.md#static-trail)<br>legacy: `open_loop_trail_noblue_nolasso` | open, 16 min | static red ring r 50 mm on black |
+| [`trail/static_trail/long_blueback`](trail.md#static-trail)<br>legacy: `open_loop_trail_blueback` | open, 60 min | 15 min blue, 30 min magenta ring r 42.5 mm on blue, 15 min blue |
+| [`trail/expanding_trail/blueback_slow`](trail.md#expanding-trail)<br>legacy: `closed_loop_trail_blueback_nolasso_dynamic` | open, 16 min | magenta ring on blue growing 5 → 60 mm over 10 min |
+| [`trail/expanding_trail/noblueback_slow`](trail.md#expanding-trail)<br>legacy: `closed_loop_trail_noblueback_nolasso_dynamic` | open, 16 min | red ring on black growing 5 → 60 mm over 10 min |
+| [`trail/expanding_trail/fast`](trail.md#expanding-trail)<br>legacy: `open_loop_trail_nolasso_dynamic` | open, 16 min | magenta ring on blue growing 5 → 75 mm every 10 s |
+| [`trail/expanding_trail/fast_multi`](trail.md#expanding-trail)<br>legacy: `open_loop_trail_nolasso_dynamic_mult` | open, 4 min 1 s | overlapping expanding magenta rings on blue |
+| [`trail/background_alternation`](trail.md#background-alternation)<br>legacy: `closed_loop_trail_alternation_nolasso` | open, 22 min | 10 min red 3 mm ring on black, then 10 min magenta 5 mm ring on blue |
+| [`trail/blindness_alternation`](trail.md#blindness-alternation)<br>legacy: `blindness_trail_alternation` | closed, 6 min | ring with lassos, magenta-on-blue and red-on-black blocks of 60 s, twice |
+| [`trail/trail_surround_alternation/blueback`](trail.md#trail-surround-alternation)<br>legacy: `trail_alternation_surround_blueback` | mixed, 22 min | 10 min visible magenta ring on blue, then 10 min surround disk |
+| [`trail/trail_surround_alternation/noblueback`](trail.md#trail-surround-alternation)<br>legacy: `trail_alternation_surround_noblueback` | mixed, 22 min | same, red on black |
 
 ### Strip family
 
 Straight bands, gradients and gratings through the arena centre. Details: [Strip family](strip.md).
 
-| id | legacy name | loop | duration | balanced | what the flies see |
-|---|---|---|---|---|---|
-| [`strip/strip_sequence/blueback`](strip.md#strip-sequence) | `closed_loop_trail_strip_blueback` | open | 11 min | no | one vertical 10 mm magenta strip on blue |
-| [`strip/strip_sequence/noblueback`](strip.md#strip-sequence) | `closed_loop_trail_strip_noblueback` | open | 21 min | no | vertical red strip on black, 5 mm then 10 mm |
-| [`strip/strip_surround_alternation`](strip.md#strip-surround-alternation) | `strip_alternation_surround_noblueback` | mixed | 30 min | no | horizontal 20 mm red strip, then a disk of 5 mm radius around each fly inside the (invisible) strip |
-| [`strip/randomized_strip_surround_smooth`](strip.md#randomized-strip-surround-smooth) | `randomized_strip_surround_smooth` | mixed | 30 min | yes (6 orders) | horizontal strip, strip-surround and smooth gradient |
-| [`strip/randomized_strip_surround_gradient_grating`](strip.md#randomized-strip-surround-gradient-grating) | `randomized_strip_surround_gradient_grating` | mixed | 30 min | yes (120 orders) | blank, strip, strip-surround, gradient, moving grating (vertical) |
-| [`strip/gradient_motion`](strip.md#gradient-motion) | `gradient_motion` | open | 21 min | yes (6 orders) | blank, static gradient, moving grating |
-| [`strip/gradient_width_variation`](strip.md#gradient-width-variation) | `gradient_width_variation` | open | 30 min | yes (Williams, 6 orders) | darkness and five gradient widths |
+| experiment and legacy name | loop, duration, balanced | what the flies see |
+|---|---|---|
+| [`strip/strip_sequence/blueback`](strip.md#strip-sequence)<br>legacy: `closed_loop_trail_strip_blueback` | open, 11 min, balanced: no | one vertical 10 mm magenta strip on blue |
+| [`strip/strip_sequence/noblueback`](strip.md#strip-sequence)<br>legacy: `closed_loop_trail_strip_noblueback` | open, 21 min, balanced: no | vertical red strip on black, 5 mm then 10 mm |
+| [`strip/strip_surround_alternation`](strip.md#strip-surround-alternation)<br>legacy: `strip_alternation_surround_noblueback` | mixed, 30 min, balanced: no | horizontal 20 mm red strip, then a disk of 5 mm radius around each fly inside the (invisible) strip |
+| [`strip/randomized_strip_surround_smooth`](strip.md#randomized-strip-surround-smooth)<br>legacy: `randomized_strip_surround_smooth` | mixed, 30 min, balanced: yes (6 orders) | horizontal strip, strip-surround and smooth gradient |
+| [`strip/randomized_strip_surround_gradient_grating`](strip.md#randomized-strip-surround-gradient-grating)<br>legacy: `randomized_strip_surround_gradient_grating` | mixed, 30 min, balanced: yes (120 orders) | blank, strip, strip-surround, gradient, moving grating (vertical) |
+| [`strip/gradient_motion`](strip.md#gradient-motion)<br>legacy: `gradient_motion` | open, 21 min, balanced: yes (6 orders) | blank, static gradient, moving grating |
+| [`strip/gradient_width_variation`](strip.md#gradient-width-variation)<br>legacy: `gradient_width_variation` | open, 30 min, balanced: yes (Williams, 6 orders) | darkness and five gradient widths |
 
 ### Chord family
 
 Details: [Chord family](chord.md).
 
-| id | legacy name | loop | duration | what the flies see |
-|---|---|---|---|---|
-| [`chord/closed_loop_chord_blueback`](chord.md#closed-loop-chord) | `closed_loop_chord_blueback` | closed | 1 min | a red line through the centre, parallel to the fly's heading, when the fly walks towards the centre |
+| experiment and legacy name | loop, duration | what the flies see |
+|---|---|---|
+| [`chord/closed_loop_chord_blueback`](chord.md#closed-loop-chord)<br>legacy: `closed_loop_chord_blueback` | closed, 1 min | a red line through the centre, parallel to the fly's heading, when the fly walks towards the centre |
 
 ### Static family and example
 
 Details: [Static & example](static.md).
 
-| id | legacy name | loop | duration | what the flies see |
-|---|---|---|---|---|
-| [`static/darkness_no_stimulus`](static.md#darkness-no-stimulus) | `darkness_no_stimulus` | open | 10 min | nothing (projector black); tracking and recording only |
-| [`static/thermal_quadrants`](static.md#thermal-quadrants) | `thermal_quadrants` | open | 60 min | four coloured quadrants (blue, red, magenta, black) |
-| [`examples/sample`](static.md#sample) | — | open | 2 min 12 s | example for programmers: 6 s blue, 2 min magenta ring, 6 s blue |
+| experiment and legacy name | loop, duration | what the flies see |
+|---|---|---|
+| [`static/darkness_no_stimulus`](static.md#darkness-no-stimulus)<br>legacy: `darkness_no_stimulus` | open, 10 min | nothing (projector black); tracking and recording only |
+| [`static/thermal_quadrants`](static.md#thermal-quadrants)<br>legacy: `thermal_quadrants` | open, 60 min | four coloured quadrants (blue, red, magenta, black) |
+| [`examples/sample`](static.md#sample)<br>legacy: — | open, 2 min 12 s | example for programmers: 6 s blue, 2 min magenta ring, 6 s blue |
 
 ??? tech "Under the hood"
     The table was produced with `registry.discover()` and `registry.describe(id)` (dry `setup()` with an empty
@@ -234,10 +239,16 @@ Details: [Static & example](static.md).
 ## Colours and intensities
 
 !!! user "In plain words"
-    Colours in the experiment files are three numbers **red, green, blue**, each from 0 to 1:
-    `[1, 0, 0]` = full red, `[0, 0, 1]` = full blue, `[1, 0, 1]` = magenta, `[0, 0, 0]` = black (off).
-    A number like `0.5` means **half the drive** of that projector channel, not half the light. The rig
-    corrects the projector so a given number gives the same brightness everywhere in the arena.
+    Colours in the experiment files are three numbers **red, green, blue**, each from 0 to 1. A number like
+    `0.5` means **half the drive** of that projector channel, not half the light. The rig corrects the
+    projector so a given number gives the same brightness everywhere in the arena.
+
+| colour | meaning |
+|---|---|
+| `[1, 0, 0]` | full red |
+| `[0, 0, 1]` | full blue |
+| `[1, 0, 1]` | magenta |
+| `[0, 0, 0]` | black (off) |
 
 ??? tech "Under the hood"
     Colour values are **drive levels** (the legacy meaning), made spatially uniform by the flat-field
@@ -262,6 +273,9 @@ Details: [Static & example](static.md).
 
 ## How to run an experiment
 
+Real runs with flies go through the **run console** and are saved in a dataset. The command-line test runs
+and the simulator below are for rehearsals and checks: they are not part of any dataset.
+
 === "Run console (normal runs)"
 
     1. Start the console: double-click the **FlyCLOPS-Zero** desktop icon, or run `./run_experiments.sh`.
@@ -272,8 +286,8 @@ Details: [Static & example](static.md).
 === "Command line (test runs)"
 
     ```bash
-    # no hardware: synthetic camera, offscreen rendering, compressed to 30 s
-    python scripts/run_experiment.py trail/closed_loop_trail/blueback --camera synthetic --headless --fit-duration 30
+    # no hardware: synthetic camera (4 flies), offscreen rendering, compressed to 30 s
+    python scripts/run_experiment.py trail/closed_loop_trail/blueback --camera synthetic --headless --n-targets 4 --fit-duration 30
 
     # create a dataset for an experiment (legacy names work)
     python scripts/datasets.py create OrcoCsChr_trail --experiment closed_loop_trail_blueback
@@ -287,6 +301,15 @@ Details: [Static & example](static.md).
     ```
 
     See [Experiment simulator](../user-guide/simulator.md).
+
+??? tech "Under the hood"
+    `scripts/run_experiment.py` treats a run as a **test run** (no dataset, saved under `<data_dir>/_unassigned/`)
+    when `--no-metadata` is given, or, outside the console, when the camera is not `basler` (e.g. `synthetic`,
+    `replay`) or `--fit-duration` or `--headless` is set. `--n-targets` is accepted only for test runs; in a
+    dataset run the fly count comes from the metadata. The synthetic camera draws `camera.n_flies` flies
+    (default 4), so an experiment with another `n_targets` needs `--n-targets 4`, or the experiment stage stops
+    after `experiment.init_timeout_s` (300 s) with "tracking did not initialise". Test runs older than
+    `unassigned_keep_days` (14) lose their large files at the start of a later run.
 
 ## See also
 

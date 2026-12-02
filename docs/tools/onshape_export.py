@@ -4,6 +4,9 @@ Usage (repo root):
     bash -ic 'source ~/.bashrc >/dev/null 2>&1; ~/mambaforge/envs/flyclops-zero/bin/python docs/tools/onshape_export.py'
 
 Options:
+    --version NAME              named Onshape version to export (default "V2-SimpleArenaPlate", the rig as built)
+    --workspace                 export the live "Main" workspace instead of a named version
+    --out DIR                   output folder (default docs/assets/hardware)
     --views-only / --bom-only   export only images, or only BOMs + geometry
     --manifest-only             only refresh manifest.json
     --size WxH                  shaded-view size in px (default 1200x900)
@@ -12,8 +15,9 @@ Credentials: read from the environment variables ONSHAPE_ACCESS_KEY and ONSHAPE_
 the rig PC). They are never printed, logged or written to disk.
 
 READ-ONLY: this script only sends HTTP GET requests (enforced in `_get`). It never modifies the Onshape document.
-It exports the current state of the default WORKSPACE (not a named version) and records the workspace microversion
-and modification date in docs/assets/hardware/manifest.json, so the docs say exactly which CAD state they show.
+By default it exports the named VERSION "V2-SimpleArenaPlate" (2025-02-13): the rig as it is built and used. The
+later workspace state ("Main") carries the V3 deep-dish agar arena, which is not in use. Versions are immutable, so a
+re-export gives the same result; manifest.json records the version (or workspace microversion) that was exported.
 
 Writes to docs/assets/hardware/:
     <slug>_<view>.png        shaded views (iso / front / top), transparent background
@@ -38,6 +42,8 @@ from collections import OrderedDict, defaultdict
 API = "https://cad.onshape.com/api/v6"
 DID = "a6e12e30899b591128fba797"  # document "FlyCLOPS"
 WID = "da58a65acfeee9fbd8c68898"  # default workspace "Main"
+DEFAULT_VERSION = "V2-SimpleArenaPlate"
+WVM = f"w/{WID}"  # set in main(): "v/<version id>" or "w/<workspace id>"
 OUT = os.path.join("docs", "assets", "hardware")
 
 # slug -> (element type, element id, CAD name, views)
@@ -56,7 +62,9 @@ ELEMENTS = OrderedDict([
     ("rotary_filter_25mm", ("assemblies", "c8ec38b3ab270b34183cdf1a", "RotaryFilter25mm", ("iso", "top"))),
     ("rotary_filter_50mm", ("assemblies", "4872213e3d39d7638ba58964", "RotaryFilter50mm", ("iso", "front"))),
     ("mount_34mm", ("assemblies", "993ea911feabf8a91eb0ccd1", "34mm Mount", ("iso",))),
-    ("arena_parts", ("partstudios", "b6551c951d725b57cc7e6cbc", "Arena Parts", ("iso", "top"))),
+    # Arena Parts: no shaded views (its parts are hidden in the V2 version, so Onshape renders an empty image);
+    # the arena drawings come from docs/tools/fabrication_files.py instead.
+    ("arena_parts", ("partstudios", "b6551c951d725b57cc7e6cbc", "Arena Parts", ())),
     ("adapter", ("partstudios", "1695ee76d313d69ccaf59bad", "Adapter", ("iso",))),
 ])
 BOM_ASSEMBLIES = ["rig", "arena", "arena_cage", "camera", "camera_mount", "projector_assembly",
@@ -100,18 +108,69 @@ def _get(path):
             raise RuntimeError(f"GET {path.split('?')[0]} -> HTTP {e.code}") from None
 
 
+def get_raw(path):
+    """GET a binary export (e.g. ``/partstudios/.../stl``). Onshape answers with a redirect to a download URL; the
+    redirect is followed with GET and the credentials are only re-sent to *.onshape.com hosts."""
+    global _HDR
+    if _HDR is None:
+        _HDR = {"Authorization": _auth_header(), "Accept": "application/json"}
+    hdr = dict(_HDR, Accept="*/*")
+
+    class _Redirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            host = urllib.parse.urlparse(newurl).hostname or ""
+            h = hdr if host.endswith("onshape.com") else {"Accept": "*/*"}
+            return urllib.request.Request(newurl, headers=h, method="GET")
+
+    req = urllib.request.Request(API + path, headers=hdr, method="GET")
+    assert req.get_method() == "GET"
+    try:
+        with urllib.request.build_opener(_Redirect).open(req, timeout=300) as f:
+            return f.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"GET {path.split('?')[0]} -> HTTP {e.code}") from None
+
+
+def version_id(name):
+    """Id of the named version ``name`` of the document."""
+    for v in _get(f"/documents/d/{DID}/versions"):
+        if v["name"] == name:
+            return v["id"]
+    raise SystemExit(f"no version named {name!r} in the document")
+
+
 def _w(etype, eid):
-    return f"/{etype}/d/{DID}/w/{WID}/e/{eid}"
+    return f"/{etype}/d/{DID}/{WVM}/e/{eid}"
+
+
+def tidy_figure(im, pad_frac=0.06, min_pad=24):
+    """Crop a white-background render to its content and add an even white margin.
+
+    The margin is ``pad_frac`` of the larger content side (at least ``min_pad`` px) on every side, so all CAD
+    figures share the same clean framing whatever the part's size in the Onshape view.
+    """
+    from PIL import Image, ImageChops
+    im = im.convert("RGB")
+    diff = ImageChops.difference(im, Image.new("RGB", im.size, (255, 255, 255))).convert("L").point(lambda v: 255 if v > 8 else 0)
+    box = diff.getbbox()
+    if box is None:
+        return im
+    im = im.crop(box)
+    pad = max(min_pad, int(pad_frac * max(im.size)))
+    out = Image.new("RGB", (im.width + 2 * pad, im.height + 2 * pad), (255, 255, 255))
+    out.paste(im, (pad, pad))
+    return out
 
 
 def _save_png(data, path):
-    """Flatten Onshape's transparent PNG onto white (black parts stay visible in the dark theme)."""
+    """Flatten Onshape's transparent PNG onto white (black parts stay visible in the dark theme), then crop it to
+    the part with an even white margin (:func:`tidy_figure`)."""
     import io
     from PIL import Image
     im = Image.open(io.BytesIO(data)).convert("RGBA")
     bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
     bg.alpha_composite(im)
-    bg.convert("RGB").save(path, optimize=True)
+    tidy_figure(bg).save(path, optimize=True)
 
 
 def export_views(size):
@@ -145,7 +204,17 @@ def export_boms(elnames):
     rig_rows = None
     for slug in BOM_ASSEMBLIES:
         etype, eid, name, _ = ELEMENTS[slug]
-        b = _get(f"{_w(etype, eid)}/bom?indented=true&multiLevel=true")
+        try:
+            b = _get(f"{_w(etype, eid)}/bom?indented=true&multiLevel=true")
+        except RuntimeError as e:
+            # Named versions made before an assembly had a BOM table return 404: cut the sub-assembly's rows out
+            # of the Rig's multi-level BOM instead (same rows, levels re-based to 0).
+            if rig_rows is None or "HTTP 404" not in str(e):
+                raise
+            rows = _subtree(rig_rows, name)
+            print(f"  bom_{slug}: no BOM in this version; {len(rows)} rows taken from the Rig BOM")
+            files += _write_bom(slug, name, eid, rows)
+            continue
         H = {hd["id"]: hd["name"] for hd in b["headers"]}
         rows = []
         for r in b["rows"]:
@@ -159,19 +228,36 @@ def export_boms(elnames):
                 ("source_element", elnames.get(src.get("elementId"), src.get("elementId"))),
                 ("element_id", src.get("elementId")), ("part_id", src.get("partId") or ""),
             ]))
-        with open(os.path.join(OUT, f"bom_{slug}.json"), "w") as f:
-            json.dump({"assembly": name, "element_id": eid, "rows": rows}, f, indent=1)
-        with open(os.path.join(OUT, f"bom_{slug}.csv"), "w", newline="") as f:
-            wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-            wr.writeheader()
-            wr.writerows(rows)
-        files += [f"bom_{slug}.json", f"bom_{slug}.csv"]
+        files += _write_bom(slug, name, eid, rows)
         print(f"  bom_{slug}: {len(rows)} rows")
         if slug == "rig":
             rig_rows = rows
     if rig_rows:
         files.append(rollup(rig_rows))
     return files
+
+
+def _write_bom(slug, name, eid, rows):
+    with open(os.path.join(OUT, f"bom_{slug}.json"), "w") as f:
+        json.dump({"assembly": name, "element_id": eid, "rows": rows}, f, indent=1)
+    with open(os.path.join(OUT, f"bom_{slug}.csv"), "w", newline="") as f:
+        wr = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        wr.writeheader()
+        wr.writerows(rows)
+    return [f"bom_{slug}.json", f"bom_{slug}.csv"]
+
+
+def _subtree(rows, name):
+    """Rows below the first row called ``name`` in an indented BOM, levels re-based to 0."""
+    for i, r in enumerate(rows):
+        if r["name"].split(" <")[0] == name:
+            base, out = r["level"] + 1, []
+            for q in rows[i + 1:]:
+                if q["level"] < base:
+                    break
+                out.append(OrderedDict(q, level=q["level"] - base))
+            return out
+    raise RuntimeError(f"{name} not found in the Rig BOM")
 
 
 def rollup(rows):
@@ -226,7 +312,7 @@ def export_geometry():
         key = (leaf["elementId"], leaf["partId"])
         if key not in cache:
             pid = urllib.parse.quote(leaf["partId"], safe="")
-            cache[key] = _get(f"/parts/d/{DID}/w/{WID}/e/{key[0]}/partid/{pid}/boundingboxes?includeHidden=true")
+            cache[key] = _get(f"/parts/d/{DID}/{WVM}/e/{key[0]}/partid/{pid}/boundingboxes?includeHidden=true")
         b = cache[key]
         T = np.array(o["transform"]).reshape(4, 4)
         c = np.array([[x, y, z, 1] for x in (b["lowX"], b["highX"]) for y in (b["lowY"], b["highY"])
@@ -244,10 +330,10 @@ def export_geometry():
     # Arena Parts: per-part bbox (part-studio frame), material, mass
     eid = ELEMENTS["arena_parts"][1]
     parts = []
-    for p in _get(f"/parts/d/{DID}/w/{WID}/e/{eid}"):
+    for p in _get(f"/parts/d/{DID}/{WVM}/e/{eid}?includeHidden=true"):
         pid = urllib.parse.quote(p["partId"], safe="")
-        b = _get(f"/parts/d/{DID}/w/{WID}/e/{eid}/partid/{pid}/boundingboxes?includeHidden=true")
-        m = list(_get(f"/parts/d/{DID}/w/{WID}/e/{eid}/partid/{pid}/massproperties")["bodies"].values())[0]
+        b = _get(f"/parts/d/{DID}/{WVM}/e/{eid}/partid/{pid}/boundingboxes?includeHidden=true")
+        m = list(_get(f"/parts/d/{DID}/{WVM}/e/{eid}/partid/{pid}/massproperties")["bodies"].values())[0]
         mass = m.get("mass", [0])[0]
         parts.append({"name": p["name"], "part_id": p["partId"],
                       "material": (p.get("material") or {}).get("displayName"),
@@ -266,20 +352,33 @@ def export_geometry():
 
 
 def main():
+    global WVM, OUT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--views-only", action="store_true")
     ap.add_argument("--bom-only", action="store_true")
     ap.add_argument("--manifest-only", action="store_true", help="only refresh manifest.json (ids, microversion, file list)")
     ap.add_argument("--size", default="1200x900")
+    ap.add_argument("--version", default=DEFAULT_VERSION, help="named version to export (default %(default)s)")
+    ap.add_argument("--workspace", action="store_true", help='export the live "Main" workspace instead')
+    ap.add_argument("--out", default=OUT, help="output folder (default %(default)s)")
     a = ap.parse_args()
+    OUT = a.out
     os.makedirs(OUT, exist_ok=True)
     doc = _get(f"/documents/{DID}")
     ws = next(w for w in _get(f"/documents/d/{DID}/workspaces") if w["id"] == WID)
-    mv = _get(f"/documents/d/{DID}/w/{WID}/currentmicroversion")["microversion"]
-    els = _get(f"/documents/d/{DID}/w/{WID}/elements")
+    if a.workspace:
+        WVM, ver = f"w/{WID}", None
+        mv = _get(f"/documents/d/{DID}/w/{WID}/currentmicroversion")["microversion"]
+    else:
+        ver = next((v for v in _get(f"/documents/d/{DID}/versions") if v["name"] == a.version), None)
+        if ver is None:
+            sys.exit(f"no version named {a.version!r} in the document")
+        WVM, mv = f"v/{ver['id']}", ver.get("microversion")
+    els = _get(f"/documents/d/{DID}/{WVM}/elements")
     elnames = {e["id"]: e["name"] for e in els}
     drawings = [e["name"] for e in els if e.get("elementType") == "DRAWING"]
-    print(f"document {doc['name']}  workspace {ws['name']}  microversion {mv}  modified {ws.get('modifiedAt')}")
+    src = f"version {ver['name']} ({ver.get('createdAt', '')[:10]})" if ver else f"workspace {ws['name']}"
+    print(f"document {doc['name']}  {src}  microversion {mv}")
     files = []
     if not (a.bom_only or a.manifest_only):
         files += export_views(tuple(int(x) for x in a.size.split("x")))
@@ -290,7 +389,12 @@ def main():
         except RuntimeError as e:
             print(f"  geometry.json NOT updated ({e}); re-run later with --bom-only")
     man = OrderedDict([
-        ("document", doc["name"]), ("document_id", DID), ("workspace", ws["name"]), ("workspace_id", WID),
+        ("document", doc["name"]), ("document_id", DID),
+        ("source", "version" if ver else "workspace"),
+        ("version", ver["name"] if ver else None), ("version_id", ver["id"] if ver else None),
+        ("version_created_at", ver.get("createdAt") if ver else None),
+        ("version_description", ver.get("description") if ver else None),
+        ("workspace", ws["name"]), ("workspace_id", WID),
         ("microversion", mv), ("document_modified_at", doc.get("modifiedAt")),
         ("workspace_modified_at", ws.get("modifiedAt")),
         ("exported_at", _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")),

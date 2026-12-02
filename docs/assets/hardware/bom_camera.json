@@ -3,7 +3,7 @@
  "element_id": "7fbee013fcca841e6e754642",
  "rows": [
   {
-   "item": "1",
+   "item": "3.1",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -17,7 +17,7 @@
    "part_id": "JFD"
   },
   {
-   "item": "2",
+   "item": "3.2",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -31,7 +31,7 @@
    "part_id": "JFH"
   },
   {
-   "item": "3",
+   "item": "3.3",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -45,7 +45,7 @@
    "part_id": "JFL"
   },
   {
-   "item": "4",
+   "item": "3.4",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -59,7 +59,7 @@
    "part_id": "JFP"
   },
   {
-   "item": "5",
+   "item": "3.5",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -73,7 +73,7 @@
    "part_id": "JFT"
   },
   {
-   "item": "6",
+   "item": "3.6",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -87,7 +87,7 @@
    "part_id": "JFX"
   },
   {
-   "item": "7",
+   "item": "3.7",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -101,7 +101,7 @@
    "part_id": "JFb"
   },
   {
-   "item": "8",
+   "item": "3.8",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -115,7 +115,7 @@
    "part_id": "JFf"
   },
   {
-   "item": "9",
+   "item": "3.9",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -129,7 +129,7 @@
    "part_id": "JFj"
   },
   {
-   "item": "10",
+   "item": "3.10",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -143,7 +143,7 @@
    "part_id": "JFn"
   },
   {
-   "item": "11",
+   "item": "3.11",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -157,7 +157,7 @@
    "part_id": "JFr"
   },
   {
-   "item": "12",
+   "item": "3.12",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -171,7 +171,7 @@
    "part_id": "JFv"
   },
   {
-   "item": "13",
+   "item": "3.13",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -185,7 +185,7 @@
    "part_id": "JFz"
   },
   {
-   "item": "14",
+   "item": "3.14",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -199,7 +199,7 @@
    "part_id": "JF3"
   },
   {
-   "item": "15",
+   "item": "3.15",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -213,7 +213,7 @@
    "part_id": "JF7"
   },
   {
-   "item": "16",
+   "item": "3.16",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -227,7 +227,7 @@
    "part_id": "JF/"
   },
   {
-   "item": "17",
+   "item": "3.17",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -241,7 +241,7 @@
    "part_id": "KFDB"
   },
   {
-   "item": "18",
+   "item": "3.18",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -255,7 +255,7 @@
    "part_id": "KFHB"
   },
   {
-   "item": "19",
+   "item": "3.19",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -269,7 +269,7 @@
    "part_id": "KFLB"
   },
   {
-   "item": "20",
+   "item": "3.20",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -283,7 +283,7 @@
    "part_id": "KFPB"
   },
   {
-   "item": "21",
+   "item": "3.21",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -297,7 +297,7 @@
    "part_id": "KFTB"
   },
   {
-   "item": "22",
+   "item": "3.22",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -311,7 +311,7 @@
    "part_id": "KFXB"
   },
   {
-   "item": "23",
+   "item": "3.23",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -325,7 +325,7 @@
    "part_id": "KFbB"
   },
   {
-   "item": "24",
+   "item": "3.24",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -339,7 +339,7 @@
    "part_id": "KFfB"
   },
   {
-   "item": "25",
+   "item": "3.25",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -353,7 +353,7 @@
    "part_id": "KFjB"
   },
   {
-   "item": "26",
+   "item": "3.26",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -367,7 +367,7 @@
    "part_id": "KFnB"
   },
   {
-   "item": "27",
+   "item": "3.27",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -381,7 +381,7 @@
    "part_id": "KFrB"
   },
   {
-   "item": "28",
+   "item": "3.28",
    "level": 0,
    "name": "IP02765201",
    "quantity": 1.0,
@@ -395,7 +395,7 @@
    "part_id": "KFvB"
   },
   {
-   "item": "29",
+   "item": "3.29",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -409,7 +409,7 @@
    "part_id": "JFD"
   },
   {
-   "item": "30",
+   "item": "3.30",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -423,7 +423,7 @@
    "part_id": "JFH"
   },
   {
-   "item": "31",
+   "item": "3.31",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -437,7 +437,7 @@
    "part_id": "JFL"
   },
   {
-   "item": "32",
+   "item": "3.32",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -451,7 +451,7 @@
    "part_id": "JFP"
   },
   {
-   "item": "33",
+   "item": "3.33",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -465,7 +465,7 @@
    "part_id": "JFT"
   },
   {
-   "item": "34",
+   "item": "3.34",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -479,7 +479,7 @@
    "part_id": "JFX"
   },
   {
-   "item": "35",
+   "item": "3.35",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -493,7 +493,7 @@
    "part_id": "JFb"
   },
   {
-   "item": "36",
+   "item": "3.36",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -507,7 +507,7 @@
    "part_id": "JFf"
   },
   {
-   "item": "37",
+   "item": "3.37",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -521,7 +521,7 @@
    "part_id": "JFj"
   },
   {
-   "item": "38",
+   "item": "3.38",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -535,7 +535,7 @@
    "part_id": "JFn"
   },
   {
-   "item": "39",
+   "item": "3.39",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -549,7 +549,7 @@
    "part_id": "JFr"
   },
   {
-   "item": "40",
+   "item": "3.40",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -563,7 +563,7 @@
    "part_id": "JFv"
   },
   {
-   "item": "41",
+   "item": "3.41",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -577,7 +577,7 @@
    "part_id": "JFz"
   },
   {
-   "item": "42",
+   "item": "3.42",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -591,7 +591,7 @@
    "part_id": "JF3"
   },
   {
-   "item": "43",
+   "item": "3.43",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -605,7 +605,7 @@
    "part_id": "JF7"
   },
   {
-   "item": "44",
+   "item": "3.44",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -619,7 +619,7 @@
    "part_id": "JF/"
   },
   {
-   "item": "45",
+   "item": "3.45",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -633,7 +633,7 @@
    "part_id": "KFDB"
   },
   {
-   "item": "46",
+   "item": "3.46",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -647,7 +647,7 @@
    "part_id": "KFHB"
   },
   {
-   "item": "47",
+   "item": "3.47",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -661,7 +661,7 @@
    "part_id": "KFLB"
   },
   {
-   "item": "48",
+   "item": "3.48",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -675,7 +675,7 @@
    "part_id": "KFPB"
   },
   {
-   "item": "49",
+   "item": "3.49",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -689,7 +689,7 @@
    "part_id": "KFTB"
   },
   {
-   "item": "50",
+   "item": "3.50",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,
@@ -703,7 +703,7 @@
    "part_id": "KFXB"
   },
   {
-   "item": "51",
+   "item": "3.51",
    "level": 0,
    "name": "lm25sc_1",
    "quantity": 1.0,

@@ -107,8 +107,8 @@ Keep this terminal open: it shows the run log. Close the console window to finis
 ## The window
 
 <figure markdown="span">
-  ![Run console, setup page, with numbered callouts](../assets/screenshots/console/setup_annotated.png){ loading=lazy width="900" }
-  <figcaption>The run console on its Setup page (second run of the day; callouts ①–㉓ are explained in the Setup section below).</figcaption>
+  [![Run console, setup page, with numbered callouts](../assets/screenshots/console/setup_annotated.png){ loading=lazy width="900" }](../assets/screenshots/console/setup_annotated.png)
+  <figcaption>The run console on its Setup page (second run of the day; callouts ①–㉓ are explained in the Setup section below). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 The window has two halves.
@@ -121,6 +121,14 @@ The window has two halves.
 
 The divider between the halves can be dragged. A **status bar** at the very bottom
 repeats the latest message (for example `ready`, or `ready · last session /…/<run_tag>`).
+
+??? tech "Under the hood"
+    `Console` (`src/flyclopszero/run/console.py`, a `QMainWindow`): a `QSplitter` with a
+    `QStackedWidget` of the three pages (each in a `QScrollArea`) on the left and `LiveView` on the right.
+    `LiveView.attach(run)` subscribes to the tracker's `debug` channel (ZMQ, latest message only,
+    `core/bus.py: LatestSubscriber`) and reads the stimulus thumbnails from the renderer's shared-memory
+    ring (`core/shm.py: LatestReader`); it never slows the pipeline. The page widgets are `SetupPanel`
+    and `ReviewPanel` (`datasets/form.py`) and `RunPanel` (`run/console.py`).
 
 ---
 
@@ -184,6 +192,16 @@ or red (under 20 GB), or `not reachable` in red if the disk is missing. A 21-min
 needs about 2 GB (see [Your data files](data-outputs.md#disk-space)). **Below 20 GB, stop
 and free space before you run.**
 
+??? tech "Under the hood"
+    `SetupPanel` in `src/flyclopszero/datasets/form.py`. `reload()` re-reads the datasets
+    (`DataRoot.datasets()`, most recently active first) and all runs; `_dataset_changed()` refills the
+    form with `datasets/autofill.py: suggest_pre()`. **New…** is `NewDatasetDialog` → `DataRoot.create`.
+    The summary comes from `Dataset.summary()` and the experiment list (`experiments/registry.py`);
+    a dataset whose experiment is not in that list is `(missing)`. **Change…** refuses a folder that is
+    not a writable directory (`os.access(path, os.W_OK)`); the console stores the folder and the 8 most
+    recent ones in `QSettings` (`data_dir`, `recent_data_dirs`). Free space: `_show_free()`
+    (`shutil.disk_usage`).
+
 ### The Calibration line
 
 Under the Data folder, the **Calibration** line (added 2026-11-30; it sits between ⑥ and ⑦ and is
@@ -193,29 +211,29 @@ is and its last verification (`calibrate.py --verify`):
 
 !!! user "In plain words"
     The calibration is what lets the projector draw in the right place on the arena. This line tells you
-    *which* calibration your run will use and whether someone has checked it recently. Green means
-    "checked and fine", orange means "please check it soon", red means "something is wrong: ask the
-    maintainer before you trust the stimulus position or brightness". It never stops you from pressing
-    **Start run**.
+    *which* calibration your run will use and whether someone has checked it recently. It never stops
+    you from pressing **Start run**.
+
+- **Green**: checked and fine.
+- **Orange**: please check it soon.
+- **Red**: something is wrong. Ask the maintainer before you trust the stimulus position or brightness.
 
 <figure markdown="span">
   ![Setup page, Dataset box with the Calibration line](../assets/screenshots/console/setup_calibration_line.png){ loading=lazy width="664" }
-  <figcaption>The Dataset box of the Setup page on the rig PC (2026-11-30, offscreen; the data folder is a scratch
-  folder). ① <b>Calibration</b> line, orange: the active calibration <code>20261130-115414-ff</code>, stored today,
+  <figcaption>The Dataset box of the Setup page on the rig PC. ① <b>Calibration</b> line, orange: the active calibration <code>20261130-115414-ff</code>, stored today,
   has not been verified yet.</figcaption>
 </figure>
 
 <figure markdown="span">
   ![Calibration line in its three colours](../assets/screenshots/console/setup_calibration_states.png){ loading=lazy width="642" }
-  <figcaption>The three colours, rendered by the console's own code: ① orange (real store, not verified yet),
-  ② green (a scratch copy of the store with a passing verification), ③ red (the same copy with a failed
-  uniformity check: the failed checks are named in brackets).</figcaption>
+  <figcaption>The three colours: ① orange (stored, not verified yet), ② green (verified, checks passed),
+  ③ red (a check failed: the failed checks are named in brackets).</figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Whole Setup page with the Calibration line](../assets/screenshots/console_real/1_setup.png){ loading=lazy width="900" }
+  [![Whole Setup page with the Calibration line](../assets/screenshots/console_real/1_setup.png){ loading=lazy width="900" }](../assets/screenshots/console_real/1_setup.png)
   <figcaption>The whole Setup page (2026-11-30, replay rehearsal: hence the orange banner at the top). The
-  <b>Calibration</b> line sits at the bottom of the Dataset box, under <b>Data folder</b>.</figcaption>
+  <b>Calibration</b> line sits at the bottom of the Dataset box, under <b>Data folder</b>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 !!! note "The line shows the store's active calibration"
@@ -223,11 +241,22 @@ is and its last verification (`calibrate.py --verify`):
     one with `--set rig.calibration=<id or file>` uses that one (it is recorded in the session's `session.json` and
     copied to `calibration.h5`), but the console line still names the active one.
 
-| Colour | Meaning | Example text | What to do |
-|---|---|---|---|
-| green | the last `--verify` passed, within the last 14 days | `… · 3 d old · verified 2026-12-01: passed` | nothing |
-| orange | never verified, or the last passing verification is older than 14 days, or `rig.calibration` names a file outside the calibration store | `… · today · not verified yet (./calibrate.sh --verify)`, `… · verified 2026-11-02 (28 d ago): due`, `file outside the store: legacy_20260204.h5 (no history)` | run [`--verify`](verify-calibration.md) when convenient (not during someone else's run: it needs the camera and projector); a file outside the store: tell the maintainer |
-| red | the last verification failed (the failed checks are named), the calibration is `rejected`, or there is no calibration / no store | `… · last verification 2026-11-30: FAILED (uniformity)`, `no calibration store at '/mnt/sda1/FlyCLOPS-rig' (rig.state_dir)` | see [Verifying a calibration → What to do when it fails](verify-calibration.md#what-to-do-when-it-fails); tell the maintainer |
+| Colour | Meaning | What to do |
+|---|---|---|
+| green | the last `--verify` passed, within the last 14 days | nothing |
+| orange | never verified, or the last passing verification is older than 14 days, or `rig.calibration` names a file outside the calibration store | run [`--verify`](verify-calibration.md) when convenient (not during someone else's run: it needs the camera and projector); a file outside the store: tell the maintainer |
+| red | the last verification failed (the failed checks are named), the calibration is `rejected`, or there is no calibration / no store | see [Verifying a calibration → What to do when it fails](verify-calibration.md#what-to-do-when-it-fails); tell the maintainer |
+
+Example texts:
+
+- green: `… · 3 d old · verified 2026-12-01: passed`
+- orange:
+    - `… · today · not verified yet (./calibrate.sh --verify)`
+    - `… · verified 2026-11-02 (28 d ago): due`
+    - `file outside the store: legacy_20260204.h5 (no history)`
+- red:
+    - `… · last verification 2026-11-30: FAILED (uniformity)`
+    - `no calibration store at '/mnt/sda1/FlyCLOPS-rig' (rig.state_dir)`
 
 If the console was started with `--set rig.calibration=<id|file>`, the line shows **that** calibration (the
 one the runs will use) and, when it is not the active one, appends
@@ -265,8 +294,8 @@ boxes, `♂` and `♀`, and a **females differ** tick box:
   example, OrcoCsChr males are paired with CantonS females.
 
 <figure markdown="span">
-  ![Setup with Mixed, females differ and Details open](../assets/screenshots/console/setup_mixed_details.png){ loading=lazy width="900" }
-  <figcaption>Mixed sexes with <b>females differ</b> ticked, and <b>Details</b> opened (♂ and ♀ columns).</figcaption>
+  [![Setup with Mixed, females differ and Details open](../assets/screenshots/console/setup_mixed_details.png){ loading=lazy width="900" }](../assets/screenshots/console/setup_mixed_details.png)
+  <figcaption>Mixed sexes with <b>females differ</b> ticked, and <b>Details</b> opened (♂ and ♀ columns). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 A count of 0 flies is allowed (an empty-arena control). On Start you will be asked
@@ -309,6 +338,15 @@ works out, e.g. `DOB 2026-11-27`. The date of birth is what is stored.
 **⑬ Starvation (h).** Hours without food before the run. **Required.** Type `0` for fed
 flies. Any value from 0 to 240 is accepted, with one decimal (e.g. `24` or `2.5`).
 
+??? tech "Under the hood"
+    The fields are `MetadataFields` (`datasets/form.py`); they fill the `pre` dict, with one set of
+    cohort fields per sex (`genotype_male`, `dob_female`, …). The **Fly batch** list is
+    `datasets/autofill.py: cohorts()`: distinct cohorts (`schema.cohort_of`) of this dataset's runs,
+    most recently used first. Genotype and manipulation lists are `DataRoot.vocabulary()` (values used in
+    the data folder, seeded with `config.yaml: metadata.vocab`). The age is converted to `dob_<sex>`
+    (`YYYYMMDD`) when the form is collected. Checks are `schema.validate_pre()`: required genotype and DOB
+    per sex present, mixed runs ≥ 1 of each, starvation required and 0–240.
+
 ### Run box
 
 **⑭ Experimenter.** Your RU ID (e.g. `RU12`). It is filled in from the dataset's last run.
@@ -323,6 +361,13 @@ runs on this rig, never from another day.
 
 **⑰ Notes.** Optional, one line, e.g. `fly 2 slightly smaller`. Its placeholder says
 *notes (optional; details go in the lab notebook)*: keep long notes in the notebook.
+
+??? tech "Under the hood"
+    Prefill (`datasets/autofill.py: suggest_pre()`): the experimenter from the dataset's last run, else
+    the dataset's / lab defaults; temperature and humidity only from **today's** last run on this rig (any
+    dataset), recorded as `_env_from` for the hint. Range checks in `schema.validate_pre()`: temperature
+    −10 to 60, humidity 0 to 100. Stored as `pre.experimenter`, `pre.temperature`, `pre.humidity`,
+    `pre.notes`.
 
 ### Details (collapsed)
 
@@ -341,6 +386,13 @@ runs on this rig, never from another day.
 
 With **females differ** ticked, Species, Strain, Housing and Food have a ♂ and a ♀ column.
 Normally you never change Assay or Arena.
+
+??? tech "Under the hood"
+    `suggest_pre()` sets `assay_type` from the experiment's registry entry, `arena` from the calibration
+    (2 × `arena_radius_mm`, rounded to 0.1 mm), `num_arenas` and `room` from the dataset / lab defaults
+    (`room` from the dataset's last run if set). Species, strain, housing and food are cohort fields
+    (`<field>_male`, `<field>_female`); the defaults are `schema.DEFAULTS`, then `config.yaml:
+    metadata.defaults`, then `dataset.yaml: defaults`. All end up in `metadata.json: pre` and `runs.csv`.
 
 ### Next run box
 
@@ -374,8 +426,8 @@ shown when there are no problems.
 - **Problems**, in red, separated by `·`. While any problem is listed, **Start run is greyed out**.
 
 <figure markdown="span">
-  ![Setup with problems listed](../assets/screenshots/console/setup_problems.png){ loading=lazy width="900" }
-  <figcaption>After choosing “+ New fly batch…”, with the starvation box empty: three problems, Start run disabled.</figcaption>
+  [![Setup with problems listed](../assets/screenshots/console/setup_problems.png){ loading=lazy width="900" }](../assets/screenshots/console/setup_problems.png)
+  <figcaption>After choosing “+ New fly batch…”, with the starvation box empty: three problems, Start run disabled. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 The problems you can see, and how to fix them:
@@ -402,6 +454,15 @@ be shown and in which order before you use real flies. Simulator windows close
 automatically when you press **Start run** (they use CPU the real run needs).
 
 **㉓ Live view** (right half). It stays empty until a run starts.
+
+??? tech "Under the hood"
+    `SetupPanel.refresh()` (`datasets/form.py`) runs on every edit: `problems_list()` = no dataset, a
+    missing experiment, `schema.validate_pre()` errors, or the post-processing `blocked` text; Start is
+    enabled only when it is empty. The tag is `pre.run_tag` (`schema.run_tag`), the group line
+    `Dataset.cell_counts(schema.balance_cell(pre, experiment))`, with *segment order counterbalanced*
+    when the registry flag `balanced` is set (the experiment's module calls `balanced_order(`;
+    `experiments/registry.py`). **Simulate…** emits the form's fly count and the
+    cell's order history to the console, which opens the simulator.
 
 ### What happens when you press Start run
 
@@ -492,8 +553,8 @@ The console checks a few things, one dialog at a time:
 As soon as the stages start, the left side shows the Run page and the right side the live view.
 
 <figure markdown="span">
-  ![Run page with numbered callouts, real flies](../assets/screenshots/console_real/running_annotated.png){ loading=lazy width="900" }
-  <figcaption>A real run in progress: a real recording of 3 starved female OrcoCsChr flies on the rig (2026-02-12) replayed through <code>trail/closed_loop_trail/blueback</code>, schedule compressed to 60 s. The magenta ring in the stimulus inset ⑫ is the closed-loop trail the experiment drew from a real fly's path. Callouts ①–⑭ are explained below.</figcaption>
+  [![Run page with numbered callouts, real flies](../assets/screenshots/console_real/running_annotated.png){ loading=lazy width="900" }](../assets/screenshots/console_real/running_annotated.png)
+  <figcaption>A real run in progress: a real recording of 3 starved female OrcoCsChr flies on the rig (2026-02-12) replayed through <code>trail/closed_loop_trail/blueback</code>, schedule compressed to 60 s. The magenta ring in the stimulus inset ⑫ is the closed-loop trail the experiment drew from a real fly's path. Callouts ①–⑭ are explained below. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 !!! note "About the numbers in this screenshot"
@@ -649,6 +710,15 @@ Other ways to stop, with the same safe shutdown:
 - While data is being finalised or post-processed, closing the window shows **Please wait**
   with what it is doing. The window will not close until that is finished.
 
+??? tech "Under the hood"
+    **Stop run** → `Console.stop_run()` → `RunSession.request_stop()` (`run/session.py`): it sets
+    `interrupted` and the shared `stop` event; every stage drains and the run ends through the normal
+    `finish()` path, so the status becomes `stopped` with `(operator stop)` appended to the reason.
+    `Console.closeEvent` offers the same stop during a run and refuses to close while `busy`. In the
+    console, ++ctrl+c++ (SIGINT handler in `run/console.py`) also calls `stop_run()`; in a terminal run
+    without the console (`scripts/run_experiment.py`) a second ++ctrl+c++ calls `RunSession.kill()`,
+    which kills the stages without finalising.
+
 ### How a run ends
 
 | Status | Colour on Review | When |
@@ -684,13 +754,13 @@ whether the run is good data. The full guide, with decision rules, is
 [Reviewing a run](review.md). In short:
 
 <figure markdown="span">
-  ![Review of a real completed run](../assets/screenshots/console_real/review_annotated.png){ loading=lazy width="900" }
-  <figcaption>Review of the completed real-footage run above: the live view keeps the last frame and stimulus, “Metadata above checked” ⑥ is ticked, <b>Include</b> ⑦ is selected and <b>Save review</b> ⑬ has turned green.</figcaption>
+  [![Review of a real completed run](../assets/screenshots/console_real/review_annotated.png){ loading=lazy width="900" }](../assets/screenshots/console_real/review_annotated.png)
+  <figcaption>Review of the completed real-footage run above: the live view keeps the last frame and stimulus, “Metadata above checked” ⑥ is ticked, <b>Include</b> ⑦ is selected and <b>Save review</b> ⑬ has turned green. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Review page with callouts](../assets/screenshots/console/review_annotated.png){ loading=lazy width="900" }
-  <figcaption>Review of a stopped run, being rejected with a category and reason.</figcaption>
+  [![Review page with callouts](../assets/screenshots/console/review_annotated.png){ loading=lazy width="900" }](../assets/screenshots/console/review_annotated.png)
+  <figcaption>Review of a stopped run, being rejected with a category and reason. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 1. **① Outcome**: the status in big letters (green *completed*, orange *stopped* or *truncated*,
@@ -706,6 +776,13 @@ whether the run is good data. The full guide, with decision rules, is
 6. **⑧ Category** and **⑨ reason** (needed to reject).
 7. **⑩ post-run notes** (optional) and **⑪ reviewed by** (your RU ID).
 8. **⑬ Save review**, or **⑫ Review later** to leave the run *awaiting review*.
+
+??? tech "Under the hood"
+    After `finish()`, `Console` loads `metadata.json`, builds the facts from `run.summary` and
+    `balance.order`, and shows `ReviewPanel` (`datasets/form.py`). **Save review** →
+    `Console.save_review()` → `form.apply_review()` (writes `pre` and `post` to `metadata.json`), then
+    `after_review()`. A test run (no dataset) skips the page. Details:
+    [Reviewing a run](review.md#what-is-saved).
 
 ---
 
@@ -795,8 +872,10 @@ available again.
     - in orange, `new group for this dataset: OrcoCsChr` on the dataset's first run.
 
     No red problems. **Start run** is green.
+
 9. *(Optional, first time only)* Click **Simulate…**, press **▶ Play**, choose **Max**, and
    check that you see a blank, a gradient and a grating. Close the simulator window.
+
 10. **Load the flies** into the arena and close it. Make sure all four are inside the
     arena and none is stuck under the lid edge.
 
@@ -804,6 +883,7 @@ available again.
         Always load the flies **before** pressing **Start run**. The experiment clock starts only when tracking sees
         all N flies, and the run fails with `init_timeout` if that hasn't happened within 5 minutes
         (`experiment.init_timeout_s`, default 300 s).
+
 11. Click **Start run**.
     - On the dataset's first OrcoCsChr run: **New group for this dataset** → check the
       name → **Add group to dataset**.
@@ -833,6 +913,19 @@ available again.
     remove the flies, clean the arena, and prepare the next flies. Then start again from step 8.
 17. **End of the day.** Close the console window (after the last post-processing has
     finished), then the terminal closes by itself.
+
+??? tech "Under the hood: the example in code"
+    - Step 3: **New…** → `DataRoot.create()` writes `OrcoCsChr_gradient/dataset.yaml` with
+      `experiment: strip/gradient_motion`, fixed from then on.
+    - Step 4: the form's count wins over the experiment's `n_targets` (3 in
+      `experiments/strip/gradient_motion/config.yaml`): `prepare_run()` sets `experiment.n_targets` to 4.
+    - Step 8: `schema.run_tag()`; `ol` = `LOOP_CODES["open"]`, `r01` from `DataRoot.next_run_number()` (per rig
+      and day), `fcz1` = `rig.id`.
+    - At start the experiment calls `ctx.balanced_order(["burn_in", "gradient", "grating"], "permutations")`:
+      the least-used of the 6 orders in the cell, logged as event `segment_order` and saved in
+      `experiment_setup.json` and `metadata.json: balance.order`.
+    - Steps 14–16: reason `schedule_complete` → `run.status = "completed"`; **Save review** writes
+      `metadata.json: post` and `runs.csv`; then `postprocess()` (legacy export, overlay, lock).
 
 ---
 

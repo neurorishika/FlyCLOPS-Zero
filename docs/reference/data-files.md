@@ -1,14 +1,16 @@
 # Data files & tables
 
 !!! user "In plain words"
-    Every run makes one **session folder**. It holds the videos, one big data file
-    (`data.h5`) with every measurement, and a few small text files that say what was run,
-    with which flies, and how it went. Runs that belong to a **dataset** sit in
-    `<data folder>/<dataset>/<group>/<run_tag>/`; test runs sit in `<data folder>/_unassigned/`. The data folder
-    is `config.yaml: data_dir`, `/mnt/sda1/FlyCLOPS-data` on the rig (outside the repository).
-    When a run is finished, its files are made read-only except `metadata.json` ([locked sessions](#locked-sessions)).
-    This page lists every file and every column. For a gentler tour, read
-    [Your data files](../user-guide/data-outputs.md) first.
+    Every run makes one **session folder**: the videos, one big data file (`data.h5`) with every
+    measurement, and a few small text files that say what was run, with which flies, and how it went.
+    For a gentler tour, read [Your data files](../user-guide/data-outputs.md) first.
+
+- Runs that belong to a **dataset** sit in `<data folder>/<dataset>/<group>/<run_tag>/`; test runs sit in
+  `<data folder>/_unassigned/`.
+- The data folder is `config.yaml: data_dir`, `/mnt/sda1/FlyCLOPS-data` on the rig (outside the repository).
+- When a run is finished, its files are made read-only except `metadata.json`
+  ([locked sessions](#locked-sessions)).
+- This page lists every file and every column.
 
 This page is the column-by-column reference. How the logger writes the tables (buffering,
 types, the `_rejected` table, HDF5 format) is in [Logger & HDF5 tables](../technical/logger.md).
@@ -140,6 +142,9 @@ the path relative to the dataset folder. Rebuild by hand with `python scripts/da
 
 ### Group folder names
 
+Each group of flies (genotype, plus manipulation if any) gets its own sub-folder in the dataset, so runs of
+one group sit together. The folder name is made from the group label automatically:
+
 The group label (`schema.group_label`) is turned into a folder name by `schema.group_folder`:
 
 | group label | folder |
@@ -152,6 +157,9 @@ The group label (`schema.group_label`) is turned into a folder name by `schema.g
 A manipulation of `none` is left out of the label.
 
 ### Run tag
+
+Every dataset run's folder gets a unique name that you can read at a glance: date, who ran it, open or closed
+loop, run of the day, rig and fly counts. It is made automatically from the run form.
 
 ```text
 {YYYYMMDD}_{experimenter}_bh_{co|ol|mixed}_r{NN}_{rig.id}_{M}m_{F}f
@@ -451,6 +459,9 @@ Real example (trail run, synthetic camera, shortened):
 
 ## `experiment_setup.json`
 
+The run's plan: which segments the experiment played, in which order, when each started and how long it lasted.
+Open it to see the segment order a run got, or the random seed to reproduce it.
+
 Written by the experiment stage when the experiment is loaded (also logged as the
 `experiment_setup` event).
 
@@ -482,6 +493,9 @@ Written by the experiment stage when the experiment is loaded (also logged as th
 
 ## `experiment_result.json`
 
+One line on how the experiment ended: the whole schedule played, it was cut short, stopped by you, or the flies
+were never all found. The console's run outcome comes from this file.
+
 ```json title="experiment_result.json"
 {"reason": "schedule_complete", "t_end_s": 15.008684211, "schedule_total_s": 15.0, "started": true}
 ```
@@ -497,6 +511,9 @@ Written by the experiment stage when the experiment is loaded (also logged as th
 The supervisor turns this into `metadata.json: run.status` (see [above](#run-outcome)).
 
 ## `experiment_source/`
+
+A frozen copy of the experiment's code and settings as they were at this run, so you can always tell exactly what
+was shown even after the code is changed later.
 
 A copy of everything the experiment ran: its folder (all variant YAMLs), the family's shared
 files (e.g. `trail/task.py`), and `experiments/__init__.py`.
@@ -523,6 +540,9 @@ files (e.g. `trail/task.py`), and `experiments/__init__.py`.
 ---
 
 ## `logs/`
+
+Text logs written by each part of the pipeline during the run, plus a few small JSON files about the camera.
+You look here when a run failed or a number in `summary.json` looks wrong (see the tip below).
 
 | file | contents |
 |---|---|
@@ -558,12 +578,17 @@ trip (uncertainty ±rtt/2). `t_host_ns` is when the sync was taken. Written by
 ## `data.h5` tables
 
 !!! user "In plain words"
-    `data.h5` is like a workbook with several sheets. **`tracking`** has where every fly was in
-    every camera frame. **`experiment`** has what the experiment decided about each fly (on the
-    stimulus? engaged?). **`render`** has every image the projector showed. They are linked by
-    the **`frame_id`** column: the camera frame number. Every time column ending in `_ns` is
-    nanoseconds on the computer's monotonic clock; add `wall_ns_at_monotonic0` from
-    `session.json` to get the real time of day.
+    `data.h5` is like a workbook with several sheets, linked by the **`frame_id`** column (the camera
+    frame number).
+
+| sheet (table) | what it holds |
+|---|---|
+| **`tracking`** | where every fly was in every camera frame |
+| **`experiment`** | what the experiment decided about each fly (on the stimulus? engaged?) |
+| **`render`** | every image the projector showed |
+
+Every time column ending in `_ns` is nanoseconds on the computer's monotonic clock; add
+`wall_ns_at_monotonic0` from `session.json` to get the real time of day.
 
 Conventions for every table:
 
@@ -593,7 +618,8 @@ Overview:
 | [`_rejected`](#_rejected) | value that did not fit | logger | — (only if any) |
 
 ```mermaid
-flowchart LR
+%%{init: {"themeVariables": {"fontSize": "16px"}, "flowchart": {"rankSpacing": 25}}}%%
+flowchart TB
   VC[video_camera<br/>frame_id] --- TF[tracker_frames<br/>frame_id]
   TF --- TR[tracking<br/>frame_id, id]
   TR --- EX[experiment<br/>seq, frame_id, id]
@@ -603,6 +629,9 @@ flowchart LR
 ```
 
 ### `tracking`
+
+The main behaviour table: position, speed and orientation of every fly in every analysed camera frame, in
+pixels and in mm. Most analyses start here.
 
 One row per fly per tracked frame, after tracking has initialised. Missed detections are
 flagged (`detected = False`, positions `NaN`) rather than filled with stale values.
@@ -629,6 +658,9 @@ flagged (`detected = False`, positions `NaN`) rather than filled with stale valu
 
 ### `tracker_frames`
 
+Timing and detection count for each analysed camera frame. Use it to check how many flies were seen per
+frame and how long tracking took.
+
 One row per tracked frame (also before initialisation).
 
 | column | type | meaning |
@@ -645,6 +677,9 @@ One row per tracked frame (also before initialisation).
 Frames the tracker skipped have **no row** here (they are still in `camera.mp4`).
 
 ### `experiment`
+
+What the experiment decided about each fly at each update, e.g. whether it was on the stimulus. The
+experiment-specific columns are what you analyse for the task itself.
 
 One row per fly per experiment update. Common columns, then the experiment's own
 `fly_record()` columns.
@@ -684,6 +719,9 @@ Other experiments log other columns; check the experiment's `fly_record()` in
 
 ### `experiment_frames`
 
+One line per stimulus update: which schedule segment was running and what the stimulus looked like overall
+(not per fly). Use it to split a run into its segments.
+
 One row per experiment update.
 
 | column | type | meaning |
@@ -708,6 +746,9 @@ Plus the experiment's `frame_record()` columns, e.g.:
 
 ### `render`
 
+When each projector image was actually shown, and which camera frame it was based on. This is the table the
+latency numbers in `summary.json` come from.
+
 One row per projector flip — the full timestamp chain from camera to vblank.
 
 | column | type | meaning |
@@ -725,6 +766,9 @@ One row per projector flip — the full timestamp chain from camera to vblank.
 
 ### `video_camera`, `video_stimulus`
 
+The link between the videos and the tables: which camera frame (or projector flip) sits at which frame number
+in `camera.mp4` / `stimulus.mp4`. Use them to jump to the video frame of an interesting moment.
+
 One row per frame written to the video. `video_index` is the frame number in the mp4.
 
 | column | type | `video_camera` | `video_stimulus` |
@@ -738,6 +782,9 @@ One row per frame written to the video. `video_index` is the frame number in the
 
 ### `events`
 
+A time-stamped diary of notable moments in the run: segment changes, a lost fly found again, the arena check,
+the end of the experiment. The same events are printed at the end of a terminal run.
+
 | column | type | meaning |
 |---|---|---|
 | `t_ns` | int64 | monotonic time |
@@ -748,6 +795,9 @@ One row per frame written to the video. `video_index` is the frame number in the
 Full list of event names: [Events](events.md).
 
 ### `_rejected`
+
+Normally absent. If it exists, some values could not be stored in their table and were kept here instead;
+report it to a developer.
 
 Present only when a value did not fit its table's type (see
 [Logger & HDF5 tables](../technical/logger.md)). Columns: `table` (str), `reason` (str),

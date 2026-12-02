@@ -1,0 +1,14 @@
+subsystem,item,role,qty,unit,vendor,part_number,url,unit_price_usd,extended_usd,price_basis,status,notes
+projector,TI DLP LightCrafter 4500 evaluation module,"draws the stimulus (1280 × 800, 59.81 Hz)",1,pc,EKB Technologies,DLPCR4500EVM,https://www.ekbtechnologies.com/e-store/dlp-lightcrafter-4500?options=poi-5cb86ca0420bb%2Cpoi-5cb86ca026051%2Cpoi-66584500d8858,1143.9,1143.90,paid (historical),confirmed,TI page: https://www.ti.com/tool/DLPLCR4500EVM
+projector,AC adapter 12 V 5 A,projector power,1,pc,EKB Technologies,AC-12V5AINTL,,34.9,34.90,paid (historical),confirmed,
+projector,Fan control module,projector fan control,1,pc,EKB Technologies,bought with the projector,,,,,confirmed,price included in the EKB order
+projector,USB cable,TI configuration GUI (not used by FlyCLOPS-Zero),1,pc,EKB Technologies,CAB-USBm-,,10.0,10.00,paid (historical),confirmed,part number as recorded by EKB
+projector,DisplayPort → HDMI adapter (male → female),PC DP-1 output → HDMI cable,1,pc,Amazon (Benfei),B017Q8ZVWK,https://www.amazon.com/dp/B017Q8ZVWK,6.78,6.78,paid (historical),confirmed,4 bought
+projector,"Mini-HDMI → HDMI cable, 6 ft",HDMI → projector Mini HDMI input,1,pc,Amazon Basics,B014I8UEGY,https://www.amazon.com/dp/B014I8UEGY,8.79,8.79,paid (historical),confirmed,3 bought
+projector,"TR12 Ø1/2"" post, 12""",vertical projector posts,2,pc,Thorlabs,TR12,https://www.thorlabs.com/thorproduct.cfm?partnumber=TR12,13.7,27.40,list price 2026-12-01,lab stock,
+projector,"TR3 Ø1/2"" post, 3""",short cross posts holding the projector,6,pc,Thorlabs,TR3,https://www.thorlabs.com/thorproduct.cfm?partnumber=TR3,6.58,39.48,list price 2026-12-01,lab stock,"also sold as TR3-P5 (5-pack, $29.64)"
+projector,RA90 right-angle post clamp,joins the posts ('90deg Adaptor'),4,pc,Thorlabs,RA90,https://www.thorlabs.com/thorproduct.cfm?partnumber=RA90,11.58,46.32,list price 2026-12-01,lab stock,thumbscrews included
+projector,"Adapter bar 10"" × 1"" × 1/4"" (254 × 25.4 × 6.4 mm)",holds the two TR12 posts on the breadboard,1,pc,made in-house,CAD part 'Adapter',,,,,confirmed,"aluminium (operator); 2 × Ø 6.1 + 2 × Ø 7.0 holes, Ø 12.7 counterbores"
+projector,Socket cap screw M4 + M4 hex nut (length to suit),Adapter bar fixings (4 holes),4,pc,lab stock,,,,,,confirmed,"operator: holes sized for M4, with a matching nut in the hole to tighten"
+projector,"Socket cap screw 1/4""-20 (length to suit)",TR3 posts → the LightCrafter's own baseplate,2,pc,lab stock,,,,,,confirmed,"operator: 1/4""-20 into the projector baseplate; count not recorded"
+projector,SUBTOTAL Projector and projector mount,,,,,,,,1317.57,,,4 item(s) without a price

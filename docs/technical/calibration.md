@@ -3,13 +3,19 @@
 <span class="lvl lvl-tech">TECHNICAL</span>
 
 !!! user "In plain words"
-    A calibration file answers three questions for the running rig: *where is the arena in the camera
-    image and how big is a millimetre* (so the tracker can report flies in mm), *which camera point does
-    each projector pixel light up* (so the renderer can put a stimulus exactly under a fly), and *how much
-    must each projector pixel be dimmed so the light is even* (the flat-field). The wizard measures all
-    three by projecting patterns and looking at them with the camera, then checks the result with patterns
-    it never used for fitting. This page explains how. The operator procedure is in
-    [Calibration wizard](../user-guide/calibration-wizard.md).
+    A calibration file tells the running rig where the arena is, which camera point each projector pixel lights,
+    and how to make the light even. The wizard measures all three by projecting patterns and looking at them with
+    the camera, then checks the result with patterns it never used for fitting.
+
+The three questions a calibration file answers:
+
+| question | why the rig needs it |
+|---|---|
+| *Where is the arena in the camera image, and how big is a millimetre?* | so the tracker can report flies in mm |
+| *Which camera point does each projector pixel light up?* | so the renderer can put a stimulus exactly under a fly |
+| *How much must each projector pixel be dimmed so the light is even?* (the flat-field) | so a drive level gives the same light everywhere |
+
+This page explains how. The operator procedure is in [Calibration wizard](../user-guide/calibration-wizard.md).
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `scripts/calibrate.py`, `scripts/calibrations.py`, `scripts/compatibility/import_legacy_calibration.py`
@@ -20,6 +26,8 @@ Source: `src/flyclopszero/calibration/` (`model.py`, `procedure.py`, `rig.py`, `
 `uniformity.py`, `gui.py`, `store.py`), `scripts/calibrate.py`, `scripts/calibrations.py`. API: [calibration](../reference/api/calibration.md).
 
 ## Coordinate frames
+
+The rig uses three kinds of position: camera pixels, arena millimetres and projector pixels. Experiments only ever use millimetres; the calibration is the one place that converts between them.
 
 A drawn version of these frames with this rig's numbers (sensor, ROI, arena mm, projector px and `proj_to_cam`) is in
 [Hardware → Projector](../hardware/projector.md#specifications) (`docs/assets/hardware/schematics/coordinate_frames.svg`).
@@ -34,7 +42,7 @@ Only `Calibration` converts between them (project rule: experiments never see px
 
 \[
 \mathbf{x}_{\mathrm{mm}} = (\mathbf{p}_{\mathrm{cam}} - \mathbf{c}_{\mathrm{arena}})\cdot s,
-\qquad s = \frac{R_{\mathrm{mm}}}{R_{\mathrm{px}}} = \texttt{mm\_per\_px}
+\qquad s = \frac{R_{\mathrm{mm}}}{R_{\mathrm{px}}} = \mathtt{mm\_per\_px}
 \]
 
 with \(R_{\mathrm{mm}}\) = `arena_radius_mm` (75 mm: `CalibrationEngine(arena_mm=75.0)`, editable on the
@@ -43,6 +51,8 @@ Arena edges page; not a config key) and \(R_{\mathrm{px}}\),
 \(R_{\mathrm{px}}\) = 968.1, \(s\) = 0.07747 mm/px.
 
 ## The `Calibration` object
+
+What a loaded calibration file holds in memory during a run. Every stage that needs geometry (tracker, experiment, renderer) reads the same object.
 
 `calibration/model.py`, a dataclass:
 
@@ -79,6 +89,8 @@ a file whose SHA-1 differs from `cfg["_calibration_sha1"]` (the supervisor's). S
 
 ### The backward map `proj_to_cam`
 
+A lookup table that tells each projector pixel which point of the arena (as the camera sees it) it lights. It is what puts a stimulus exactly where the experiment asked for it.
+
 For every projector pixel \(q\), the camera coordinate whose content it must show. The renderer draws
 the scene in camera space and samples it through this map (see [Renderer](renderer.md)). For the
 `dense` method:
@@ -94,6 +106,8 @@ same composition, computed once at load (`compose_maps`) instead of per frame.
 
 ### Renderer pixel convention
 
+A half-pixel bookkeeping rule between the calibration and the renderer. Getting it wrong shifts every stimulus by a fraction of a pixel, so it is fixed by a test.
+
 Scene vertices go to the MSAA canvas at \((\mathbf{p} + 0.5)\,k\) (canvas scale \(k\)) and the warp shader
 samples the canvas at \((C(q) + 0.5)/W\), because `proj_to_cam` holds OpenCV pixel-centre coordinates and
 the canvas uses edge coordinates. Before 2026-11-27 the +0.5 was missing on one side, shifting every
@@ -103,17 +117,17 @@ stimulus by −0.5/\(k\) camera px (−1 px in x and y at `canvas_scale` 0.5).
 ## The two arena circles
 
 A to-scale top view of both circles on the camera sensor and ROI is in [Hardware → Arena](../hardware/arena.md#the-two-arena-circles);
-the physical arena (pocket Ø 150 mm in the CAD) is described there too.
+the physical arena (a 2.5 mm deep dish, Ø 150 mm at the rim, in the CAD) is described there too.
 
 !!! user "In plain words"
     The arena has a machined edge (75 mm, marked with dots) and a sprayed coating that ends ~2.4 mm
     inside it. The machined edge sets the millimetre scale; the coating edge is where stimuli are
     allowed and what the IR camera sees as "the edge".
 
-![Machined rim and coating edge](../assets/figures/arena_two_circles.png){ width="460" loading=lazy }
+![Machined rim and coating edge](../assets/figures/arena_two_circles.png){ width="689" loading=lazy }
 ![Real rim and coating circles](../assets/real/real_arena_two_circles.png){ loading=lazy }
 
-*Real rig, 2026-11-30: rim fit through 10 marker points (cyan) r 968.1 px; coating edge r 937.1 px (72.6 mm), centres 0.19 mm apart.*
+*Real rig, 2026-11-30: rim fit through 10 marker points (cyan) r 968.1 px; coating edge r 937.1 px (72.6 mm), centres 0.19 mm apart.* ([open full size](../assets/real/real_arena_two_circles.png))
 
 | | machined rim | coating edge |
 |---|---|---|
@@ -143,7 +157,10 @@ and fits an algebraic least-squares circle (`fit_circle`, as legacy `skg.nsphere
 
 ## Pipeline
 
+The order in which the wizard measures things, with the step numbers shown in the wizard. Each step builds on the previous one; re-running registration or the map fit discards earlier verification results, so a calibration is never saved next to checks made on older data.
+
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
 flowchart TD
     A["2 · full_sensor, estimate_experiment_exposure<br/>apply_roi → ROI + provisional circle"] --> B["4 · auto_exposure<br/>(calibration exposure, whole frames)"]
     B --> C["6 · ir_coating_edge + capture_rim_image<br/>find_rim_marks → set_machined_edge"]
@@ -165,6 +182,8 @@ verification result can never sit next to data it was not computed from.
 
 ### Rigs
 
+The wizard can run against the real rig or against a simulated one (`calibrate.py --simulate`). The simulated rig lets you practise and lets the tests check the whole procedure without hardware.
+
 `rig.py` defines the interface `show(img)`, `latest()`, `capture(settle, n)`, `set_exposure(us)`,
 `set_backlight(on)`, plus ROI methods.
 
@@ -184,6 +203,8 @@ verification result can never sit next to data it was not computed from.
   `stray`. No heat (`cooldown_s` = 0). Noise-free renders are cached per state.
 
 ## Two exposures
+
+The camera uses one exposure time for experiments (IR backlight, flies) and a different one for measuring the projector. Both are stored in the calibration, so you never set them by hand.
 
 | | experiment exposure | calibration exposure |
 |---|---|---|
@@ -207,6 +228,8 @@ was rotated). Uniformity captures go further (see [Illumination uniformity](unif
 
 ## ROI guard
 
+The ROI (the part of the camera sensor that is read out) must stay the same from calibration to experiment. The wizard refuses to measure or save with a different ROI and tells you to go back to step 2.
+
 `apply_roi` stores the chosen ROI in `report["roi"]` and in `cam_cfg`. `CameraPositionPage.leave()` calls
 `restore_roi()` on every exit. `require_roi(what)` is called by `ir_coating_edge`, `capture_rim_image`,
 `detect_*`, `run_apriltag`, `run_dense_dots` and `save`; it raises
@@ -214,6 +237,8 @@ was rotated). Uniformity captures go further (see [Illumination uniformity](unif
 `save()` also rejects an arena centre farther than 0.25 × image size from the image centre.
 
 ## Projector heat and the cool-state wait
+
+A projector that has shown bright images warms up and its picture moves slightly. Before registration the wizard therefore shows black for up to 4 minutes, so the geometry is measured in the same cool state experiments run in.
 
 Bright full fields grow the projected image ~0.08 mm at the rim within 30 s and shift it ~0.1 mm over
 ~3 min (real rig, 2026-11-27); black, blue and ≤ 50 % grey stay within ~0.01 mm of the cool state, which
@@ -225,7 +250,11 @@ is stored as `report["cooldown_waited_s"]` (real rig 2026-11-30: 226 s).
 
 ## Registration
 
-### AprilTag → \(H_0\) and the projector arena
+Registration finds out which projector pixel lands where in the arena, from coarse (one AprilTag) to fine (about 650 small dots).
+
+### AprilTag → H₀ and the projector arena
+
+A first, rough match between projector and camera from one projected AprilTag marker, used to place the finer patterns.
 
 `tag_image()` places `assets/apriltag.png` inscribed in the current projector circle;
 `run_apriltag()` detects it in the camera (CLAHE + Otsu `preprocess`, `apriltag.Detector`, exactly one
@@ -240,7 +269,9 @@ through the chosen map (nearest valid projector pixel via a KD-tree on `proj_to_
 fit), only if that map's centred-chessboard RMS ≤ 0.5 mm. The machined rim is mapped too and stored as
 `report["projector_rim_circle"]`. `projector_circle_from_camera()` is also used by `save_edges`.
 
-### Chessboard → \(H_{\mathrm{refined}}\)
+### Chessboard → `H_refined`
+
+A projected chessboard refines the rough match to a single straight-line (homography) mapping for the whole arena.
 
 `chessboard_image()` (legacy): a 20 × 20 board inscribed in the projector circle with a white border
 ×1.2. The camera image is warped into projector space with \(H_0\), the board found there
@@ -251,6 +282,8 @@ least squares (`--ransac` in the old CLI). The fit RMS is logged in projector px
 
 ### Dense dots
 
+Hundreds of small dots spread over the arena measure where the projector's picture bends away from the straight-line mapping (lens distortion). The wizard refuses to build a map if dots are missing near the edge.
+
 `dense_dot_targets(spacing_mm=5)`: the coating centre plus concentric rings every 5 mm, ~5 mm between
 neighbours on each ring, alternate rings rotated half a step, out to the coating radius − 2.5 mm. They
 are placed in camera space, mapped into the projector with \(H_{\mathrm{refined}}\) and drawn as
@@ -260,7 +293,7 @@ difference blurred σ = 1. Each dot is located by an iterated (3×) intensity-we
 
 Detection **grows outward**: after each pass a thin-plate-spline RBF (smoothing = number of found dots)
 of the prediction errors corrects the predictions of the remaining dots (the homography alone drifts by
-> 1 mm near the edge); up to 6 passes. Real rig and simulator: 661/661.
+more than 1 mm near the edge); up to 6 passes. Real rig and simulator: 661/661.
 
 **Edge-coverage gate.** Beyond the outermost dots the spline extrapolates (losing the outer 10 mm costs
 ~0.15 mm at the rim). Among dots within 4 mm of the coating edge, any angular gap wider than
@@ -270,7 +303,7 @@ built** from that registration. Fewer than 80 % found logs a warning.
 
 <figure markdown="span">
   ![Real dense dots](../assets/real/real_dense_dots.png){ loading=lazy width="900" }
-  <figcaption>Real dense registration (2026-11-30): <code>dense_camera_dots</code> on a real IR frame and <code>dense_projector_dots</code> in projector px.</figcaption>
+  <figcaption markdown="span">Real dense registration (2026-11-30): `dense_camera_dots` on a real IR frame and `dense_projector_dots` in projector px ([open full size](../assets/real/real_dense_dots.png)).</figcaption>
 </figure>
 
 <figure markdown="span">
@@ -279,6 +312,8 @@ built** from that registration. Fewer than 80 % found logs a warning.
 </figure>
 
 ### TPS map with cross-validated smoothing
+
+A smooth correction surface is fitted through the measured dots. Part of the dots is held back to test it, so the reported error is an honest estimate of how far a stimulus can be off.
 
 `fit_dense()`: residuals \(r_i = H_{\mathrm{refined}}(\mathbf{c}_i) - \mathbf{q}_i\) (where the dot actually
 landed vs where it was drawn, projector px). For each smoothing in
@@ -294,6 +329,8 @@ run with BLAS capped at `TPS_BLAS_THREADS` = 4 (`threadpoolctl`): on a loaded ma
 16 threads oversubscribe (12.8 vs 3.7 ms per solve; measured 2026-11-30).
 
 ### Legacy method (comparison and parity)
+
+The old FlyProjection calibration method, kept so results can be compared with the old rig. New calibrations use the dense method above, which is more accurate.
 
 `legacy_method.py` reproduces FlyProjection's `rig_configuration.py` (markers < 0.01 px, map median
 0.06 px vs the stored legacy results; `test_reproduces_legacy_calibration`):
@@ -312,16 +349,25 @@ only ~30 % of projector pixels.
 
 ## Verification suite
 
+After fitting, the wizard projects new patterns it did not use for fitting and measures where they land. These numbers decide whether a calibration passes.
+
 All patterns are drawn **in camera space** and shown through the map with `warp_to_projector`
 (`cv2.remap`, the renderer's path), captured dark-subtracted, so the check measures exactly what a
 stimulus experiences. `verify_all()` returns `pass` = held-out **and** radial.
 
-| Check | Function | Pattern | Pass | Simulator floor (true map error 0.012 mm) |
-|---|---|---|---|---|
-| Held-out lattice | `heldout_check` | dots of radius 0.6 mm, rings every 5 mm offset by half a spacing, angular phase chosen farthest from the fitted dots, only targets ≥ 1.5 mm from every fitted dot, out to the coating edge − 1 mm − dot radius | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, missing + (> 0.3 mm) ≤ max(1, 1 %) of targets | 0.023 mm, tracks the true error centre to edge |
-| Radial grid | `radial_grid_check` | rings every 5 mm about the arena centre, a ring 1 mm inside the coating edge (measured: an outward error on the edge itself would leave the coating and vanish), the machined rim (drawn, not measured), spokes every 30° | overall RMS ≤ 0.15 mm, p95 ≤ 0.3 mm, edge ring \|mean\| ≤ 0.15 mm with ≥ 30 samples | 0.036 mm |
-| Multi-scale chessboards | `multiboard_check` | 19 anti-aliased boards: centre 6 × 6 at 5 mm, 6 at 42 mm (3 mm squares), 12 at edge − 9.5 mm (2 mm squares), each detected in its own crop | advisory: RMS ≤ 0.15 mm, worst per-board median ≤ 0.3 mm, ≥ 18 boards | 0.059 mm |
-| Centred chessboard | `verify` (`camera_space_chessboard`) | 12 × 12 AA board inscribed in 0.9 × the arena circle | `--verify`: RMS ≤ 0.15 mm, max ≤ 0.3 mm | 0.065 mm |
+| Check | Pass | Simulator floor (true map error 0.012 mm) |
+|---|---|---|
+| **Held-out lattice** (`heldout_check`) | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, missing + (> 0.3 mm) ≤ max(1, 1 %) of targets | 0.023 mm, tracks the true error centre to edge |
+| **Radial grid** (`radial_grid_check`) | overall RMS ≤ 0.15 mm, p95 ≤ 0.3 mm, edge ring \|mean\| ≤ 0.15 mm with ≥ 30 samples | 0.036 mm |
+| **Multi-scale chessboards** (`multiboard_check`) | advisory: RMS ≤ 0.15 mm, worst per-board median ≤ 0.3 mm, ≥ 18 boards | 0.059 mm |
+| **Centred chessboard** (`verify` (`camera_space_chessboard`)) | `--verify`: RMS ≤ 0.15 mm, max ≤ 0.3 mm | 0.065 mm |
+
+Patterns:
+
+- **Held-out lattice:** dots of radius 0.6 mm, rings every 5 mm offset by half a spacing, angular phase chosen farthest from the fitted dots, only targets ≥ 1.5 mm from every fitted dot, out to the coating edge − 1 mm − dot radius.
+- **Radial grid:** rings every 5 mm about the arena centre, a ring 1 mm inside the coating edge (measured: an outward error on the edge itself would leave the coating and vanish), the machined rim (drawn, not measured), spokes every 30°.
+- **Multi-scale chessboards:** 19 anti-aliased boards: centre 6 × 6 at 5 mm, 6 at 42 mm (3 mm squares), 12 at edge − 9.5 mm (2 mm squares), each detected in its own crop.
+- **Centred chessboard:** 12 × 12 AA board inscribed in 0.9 × the arena circle.
 
 Details:
 
@@ -350,6 +396,8 @@ message); the report also carries `calibration_id`. A file outside the store: `c
 simulated: a temp folder. See [Verifying a calibration](../user-guide/verify-calibration.md).
 
 ## File format
+
+What is inside a `calibration.h5` file. Useful when you need to check a value by hand or load a calibration in your own analysis.
 
 HDF5, written by `save_calibration` + `CalibrationEngine.save`. Listing of a file saved by the wizard
 (the real active calibration, 2026-11-30; a simulated one has the same layout with `simulated = True`):
@@ -410,9 +458,11 @@ Legacy import: `scripts/compatibility/import_legacy_calibration.py` (see
 !!! user "In plain words"
     Every calibration ever saved on this rig is kept in one folder outside the code,
     `/mnt/sda1/FlyCLOPS-rig/calibrations/`, with a list (`registry.json`) that says which one is in use
-    (*active*), which ones were replaced, and which ones are bad. A stored calibration is never changed:
-    re-measuring the edges or the brightness correction makes a **new** entry that remembers its parent.
-    Switching calibrations never edits `config.yaml`, and every run keeps its own copy.
+    (*active*), which ones were replaced, and which ones are bad.
+
+- A stored calibration is never changed: re-measuring the edges or the brightness correction makes a **new**
+  entry that remembers its parent.
+- Switching calibrations never edits `config.yaml`, and every run keeps its own copy.
 
 Calibrations are rig state, not code: since 2026-11-30 they live in the **calibration store**
 (`calibration/store.py`, `CalibrationStore`), `<rig.state_dir>/calibrations/` =
@@ -421,12 +471,13 @@ registry fields: [Data files → Calibration store](../reference/data-files.md#c
 command line: [`calibrations.py`](../reference/cli.md#calibrationspy).
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
 stateDiagram-v2
-    direction LR
-    [*] --> candidate: add() / wizard Save without Activate
-    [*] --> active: add(status="active") / wizard Save with Activate
+    direction TB
+    [*] --> candidate: save
+    [*] --> active: save + activate
     candidate --> active: activate()
-    active --> superseded: another entry activated
+    active --> superseded: other activated
     superseded --> active: activate()
     candidate --> rejected: set_status()
     superseded --> rejected: set_status()
@@ -435,12 +486,17 @@ stateDiagram-v2
     superseded --> candidate: set_status()
 ```
 
+- **save**: `add()` / wizard Save without Activate.
+- **save + activate**: `add(status="active")` / wizard Save with Activate.
+- **other activated**: another entry was activated.
+
 Exactly one entry is `active` (`registry["active"]`). `set_status` cannot touch the active entry
 (`… is active; activate another calibration first`) and cannot set `active` (use `activate`);
 `activate` refuses a `rejected` entry (`… is rejected; set it to candidate first`). Nothing is ever
 deleted; every transition is appended to the entry's `history`.
 
 ```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
 flowchart LR
     F["20261130-111311-full<br/>(wizard: geometry)"] --> A["20261130-113202-ff<br/>(--uniformity)"]
     F --> B["20261130-115414-ff<br/>(--uniformity, active)"]
@@ -499,6 +555,8 @@ geometry run; the parent file itself is unchanged.
 
 ## Real-rig calibrations
 
+The calibrations made on this rig and their measured quality, for comparison when you make a new one.
+
 **Active at the time of writing:** `20261130-115414-ff` (was `calibration_20261130_111311_ff_20261130_115414.h5`),
 the flat-field-only update (`--uniformity`, 11:54) of the full wizard run `20261130-111311-full`. The
 geometry below is that run's (wizard log `calibration_20261130_105147.log`); the 11:36 `--verify` row
@@ -528,6 +586,8 @@ coating 72.61 mm; dense CV 0.016 mm; held-out 708/708 RMS 0.023 mm; radial 0.037
 ROI (268, 12)). `python scripts/calibrations.py list --all` lists them all.
 
 ## Tests
+
+The automated checks that the calibration code still works, run without the rig.
 
 `tests/test_calibration.py` (hardware-free): `test_reproduces_legacy_calibration`,
 `test_simulated_calibration_end_to_end`, `test_engine_simulated_end_to_end`, `test_gui_autotest`

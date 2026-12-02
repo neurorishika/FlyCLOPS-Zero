@@ -3,7 +3,7 @@
  "element_id": "d13438687a1c68fc2e826f42",
  "rows": [
   {
-   "item": "1",
+   "item": "2.1",
    "level": 0,
    "name": "6573-E0W",
    "quantity": 4.0,
@@ -17,7 +17,7 @@
    "part_id": "JFD"
   },
   {
-   "item": "2",
+   "item": "2.2",
    "level": 0,
    "name": "MB18 - Aluminium Breadboard 457.2 x 457.2 x 12.7mm_MB3030_M-1",
    "quantity": 1.0,
@@ -31,7 +31,7 @@
    "part_id": "JFD"
   },
   {
-   "item": "3",
+   "item": "2.3",
    "level": 0,
    "name": "3161-E0W",
    "quantity": 4.0,
@@ -45,7 +45,7 @@
    "part_id": "JFD"
   },
   {
-   "item": "4",
+   "item": "2.4",
    "level": 0,
    "name": "3161-E0W_CUT",
    "quantity": 4.0,

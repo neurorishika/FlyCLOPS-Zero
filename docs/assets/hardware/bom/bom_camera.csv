@@ -1,0 +1,8 @@
+subsystem,item,role,qty,unit,vendor,part_number,url,unit_price_usd,extended_usd,price_basis,status,notes
+camera,"Basler ace 2 a2A2448-105g5m (mono, 5GigE)",films the arena in IR,1,pc,Edmund Optics,#28-599,https://www.edmundoptics.com/p/basler-ac2-a2a2448-105g5mbas-monochrome-5gige-camera/51956/,1179.0,1179.00,paid (historical),confirmed,
+camera,Kowa LM25SC 25 mm lens,camera lens,1,pc,Machine Vision Store,LSKA322,https://machinevisionstore.com/catalog/details/1245,607.0,607.00,paid (historical),confirmed,
+camera,Basler heat sink for ace 2,cools the camera; also its mounting point on the XT34HP clamp,1,pc,Basler,2200000998,https://www.baslerweb.com/en-us/shop/heat-sink-for-ace-2/,12.5,12.50,paid (historical),confirmed,3 bought; ships with 3 × M3 × 5 screws to the camera
+camera,"ace 2 GigE power supply, M8 6-pin",camera power,1,pc,Edmund Optics,#16-644,https://www.edmundoptics.com/p/ace2-gige-power-supply-m8-6pin/44090/,59.0,59.00,paid (historical),confirmed,
+camera,"GigE Cat6 SSTP cable, 20 m",camera → PC,1,pc,Edmund Optics,#68-472,https://www.edmundoptics.com/p/cable-gige-cat-6-sstp-20m/23103/,29.0,29.00,paid (historical),confirmed,
+camera,"Socket cap screw 1/4""-20 (length to suit)",camera heat sink → XT34HP clamp,1,pc,lab stock,,,,,,confirmed,"operator: 1/4""-20 screw"
+camera,SUBTOTAL Camera,,,,,,,,1886.50,,,1 item(s) without a price

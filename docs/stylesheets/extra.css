@@ -29,3 +29,19 @@
 .lvl-tech { background:#5c6bc022; color:#5c6bc0; border:1px solid #5c6bc0; }
 .md-typeset table:not([class]) { font-size: .72rem; }
 .md-typeset .grid.cards > ul > li { border-radius: 8px; }
+
+/* Readability (2026-11-30 review): admonition text at (nearly) body size, roomier line height */
+.md-typeset .admonition, .md-typeset details { font-size: .74rem; line-height: 1.6; }
+.md-typeset .admonition-title, .md-typeset summary { font-size: .74rem; }
+/* diagrams: never upscale past the column, but give them the full width and a readable minimum */
+.md-typeset .mermaid { margin: 1em 0; }
+.md-typeset .mermaid svg { max-width: 100%; height: auto; }
+
+/* CAD renders (docs/assets/hardware/*.png): cropped with even white margins by onshape_export.tidy_figure.
+   Keep tall parts (camera, projector) from filling the screen: cap the height, keep the aspect ratio. */
+.md-typeset img[src*="assets/hardware/"]:not([src*="schematics"]) {
+  max-height: 560px; width: auto; max-width: 100%;
+  border-radius: 6px; box-shadow: 0 1px 6px rgba(0,0,0,.15); background: #fff; }
+
+/* Reference > Configuration keys: keep each key name on one line (tables wrapped in <div class="cfg-table">) */
+.md-typeset .cfg-table td:first-child > code:first-child { white-space: nowrap; word-break: normal; overflow-wrap: normal; }

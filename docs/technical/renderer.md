@@ -1,12 +1,16 @@
 # Renderer stage
 
 !!! user "In plain words"
-    The renderer turns the experiment's drawing (shapes in arena millimetres) into the picture the projector shows.
-    It first draws the shapes as the **camera** should see them, then bends that picture through the calibration so
-    that, after the projector's lens and angle, each shape lands exactly where it should in the arena. It also evens
-    out the projector's brightness across the arena, blacks out everything outside the arena, and shows each new
-    picture exactly in step with the projector's refresh (about 60 times per second). A small copy of every picture
-    goes into `stimulus.mp4`.
+    The renderer turns the experiment's drawing (shapes in arena millimetres) into the picture the projector shows,
+    so that each shape lands exactly where it should in the arena. A small copy of every picture goes into
+    `stimulus.mp4`.
+
+What it does, in order:
+
+1. draws the shapes as the **camera** should see them;
+2. bends that picture through the calibration, to undo the projector's lens and angle;
+3. evens out the projector's brightness across the arena and blacks out everything outside the arena;
+4. shows each new picture exactly in step with the projector's refresh (about 60 times per second).
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `processes/renderer_process.py`, `src/flyclopszero/projection/gl_renderer.py`, `scripts/convert_flatfield.py`
@@ -19,6 +23,8 @@ API: [projection](../reference/api/projection.md), [processes](../reference/api/
 
 ## Responsibilities
 
+In short: once per projector refresh, draw the newest stimulus, correct it for the calibration and show it, and record exactly when it was shown.
+
 - Hold one OpenGL context (moderngl, GL 3.3 core) on the projector output, a preview window, or offscreen.
 - Once per refresh: take the newest scene, draw it, warp it to projector space, flip on vsync.
 - Log a `render` row for every flip, with the full timestamp chain of the scene shown.
@@ -27,6 +33,8 @@ API: [projection](../reference/api/projection.md), [processes](../reference/api/
 
 ## Inputs and outputs
 
+What the renderer receives (the stimulus and the calibration) and what it produces (the projected image, `stimulus.mp4` frames, timing rows).
+
 | | what |
 |---|---|
 | in | `scene` latest channel (`seq`, `frame_id`, timestamps, `verts`), calibration (`proj_to_cam`, arena and coating circles, flat-field) |
@@ -34,8 +42,11 @@ API: [projection](../reference/api/projection.md), [processes](../reference/api/
 
 ## The GL pipeline
 
+The three drawing steps on the graphics card: draw the stimulus as the camera should see it, bend it into projector pixels, and save a small copy for `stimulus.mp4`.
+
 ```mermaid
-flowchart LR
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+flowchart TB
     S["Scene vertices<br/>(x_mm, y_mm, rgba)"] -->|"pass 1: SCENE_VS/FS<br/>MSAA ×4"| CV["camera-space canvas<br/>1024² (canvas_scale 0.5)"]
     CV -->|"pass 2: WARP_FS<br/>per projector pixel"| P["projector 1280×800"]
     M[("proj_to_cam<br/>RG32F map")] --> P
@@ -70,12 +81,16 @@ This canvas is exactly what the camera *should* see.
 
 ### Pixel convention
 
+A bookkeeping rule that keeps the stimulus exactly aligned with the camera image, to a fraction of a pixel.
+
 Scene vertices go to the canvas at `(p + 0.5)·s` and the warp samples at `(cam + 0.5)/W`: OpenCV pixel centres
 (pixel *i* centred at *i*) are converted to GL edge coordinates (pixel *i* spans [*i*, *i*+1)) exactly once on each
 side. Fixed 2026-11-27: before, every stimulus was shifted by −0.5/s camera px (−1 px in x and y at `canvas_scale`
 0.5). `test_gl_renderer_matches_cpu_reference` guards it.
 
 ### Flat-field and dither
+
+Corrects the projector's uneven brightness so a colour looks the same everywhere in the arena, at every brightness level. Dither adds a fine pattern so dim gradients do not show steps.
 
 With a `"lut"` calibration (`Calibration.flatfield_mode`), each channel's output drive is
 
@@ -96,6 +111,8 @@ The model, measurement and verification are in [Illumination uniformity](uniform
 
 ## Display modes
 
+Where the picture goes: the projector (real runs), a small window on the operator screen (preview), or nowhere visible (headless, for tests).
+
 | mode | how | pacing |
 |---|---|---|
 | projector (default) | pygame/SDL frameless OpenGL window at `display.position` (`[0, 0]`), `vsync=1`; `display.fullscreen: true` = exclusive fullscreen on the display whose size equals the projector's (bypasses the compositor) | vsync + late latch |
@@ -108,6 +125,8 @@ monitors are attached) and `SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR=1`. The mouse
 ++esc++ on the stimulus window stops the run.
 
 ## Timing loop
+
+What the renderer does every refresh, and how it keeps the delay between a fly moving and the stimulus changing as small as possible.
 
 ```text
 loop:
@@ -140,6 +159,8 @@ run by hand right after a flip: generation 0 every 30 flips (~0.5 s), generation
 
 ## Stale-scene watchdog
 
+If the experiment stops sending new stimuli, the renderer notices within a quarter of a second, logs it, and either keeps the last picture or goes dark.
+
 The experiment publishes scenes at ≥ 60 Hz (on every tracking result, with a fallback timer), so an old scene means
 it has stalled. When no new scene has arrived for `display.stale_scene_ms` (250 ms, measured from the last scene's
 `t_logic_ns`):
@@ -153,6 +174,8 @@ When scenes resume: `scene_fresh` event (data: `seq`), and the flag clears. The 
 timeout still applies to the experiment stage.
 
 ## Configuration keys
+
+Display settings (`display:` in `config.yaml`). Most are set once for the rig; the ones you might change are the preview and stale-scene options.
 
 | key | default | meaning |
 |---|---|---|
@@ -175,12 +198,16 @@ Full list: [Configuration keys](../reference/configuration.md).
 
 ## The `render` row
 
+Each picture shown on the projector is logged with its timing, so you can tell exactly when each stimulus appeared.
+
 `render_idx`, `scene_seq`, `frame_id` (camera frame the scene was computed from; −1 before the experiment starts),
 `t_cam_ns`, `t_host_ns`, `t_track_ns`, `t_logic_ns` (copied from the scene), `t_submit_ns`, `t_flip_ns`, `stale`.
 The stimulus ring stores each thumbnail with `frame_id = render_idx`, `t_cam_ns` of the scene's frame and
 `t_host_ns = t_flip_ns`. See [Logger › tables](logger.md#datah5-tables).
 
 ## Failure modes
+
+What can go wrong with the projected image, where you would see it, and why.
 
 | symptom | where | cause |
 |---|---|---|
@@ -192,6 +219,8 @@ The stimulus ring stores each thumbnail with `frame_id = render_idx`, `t_cam_ns`
 | stimulus window on the wrong screen | | `display.position` / `fullscreen` vs the X screen layout |
 
 ## Measured numbers (real rig)
+
+Measured timing of the display on the real rig.
 
 | metric | value |
 |---|---|

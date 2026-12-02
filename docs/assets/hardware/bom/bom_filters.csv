@@ -1,0 +1,8 @@
+subsystem,item,role,qty,unit,vendor,part_number,url,unit_price_usd,extended_usd,price_basis,status,notes
+filters,RotaryFilter50mm wheel (printed parts 1–2),camera filter wheel under the lens,1,set,made in-house (3D print),CAD 'RotaryFilter50mm',,,,,confirmed,PLA; parts 3–4 in the CAD are the Ø 50 mm filter discs
+filters,RotaryFilter25mm wheel (printed parts 1–2),projector filter wheel,1,set,made in-house (3D print),CAD 'RotaryFilter25mm',,,,,confirmed,PLA; parts 3–4 in the CAD are the Ø 25 mm filter discs
+filters,"Hoya IR76N 760 nm longpass, Ø 50 mm",camera IR filter (experiments),1,pc,Edmund Optics,#66-103,https://www.edmundoptics.com/p/ir-76-760nm-50mm-dia-longpass-filter/20635/,88.0,88.00,paid (historical),confirmed,
+filters,"640 nm CWL, 10 nm FWHM bandpass, Ø 25 mm mounted",projector red filter,1,pc,Edmund Optics,#65-713,https://www.edmundoptics.com/p/640nm-cwl-10nm-fwhm-25mm-mounted-diameter/20231/,165.0,165.00,paid (historical),confirmed,
+filters,"Linear polariser sheet XP42-100, 150 × 150 mm",laser-cut to Ø 50 mm (camera) and Ø 25 mm (projector) discs,1,sheet,Edmund Optics,#19-956,https://www.edmundoptics.com/p/150-x-150mm-Linear-Polarizer-XP42-100/47345,65.0,65.00,paid (historical),confirmed,
+filters,Filter wheel fixings: none (clamp fit),filters pressed into the printed rotors; wheel parts clamp together,1,set,—,,,,,,confirmed,"operator 2026-12-01: clamp fit, no screws"
+filters,SUBTOTAL Filters,,,,,,,,318.00,,,3 item(s) without a price

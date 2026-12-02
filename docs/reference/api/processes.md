@@ -6,20 +6,22 @@
     their entry points. The supervisor starts them; you never start them by hand.
 
 !!! tech "Under the hood"
-    `processes/` is not part of the `flyclopszero` package; it is on the docs search path, so modules are referenced
-    as `camera_process` etc. Each module exposes `main(ctx)` (recorders: `main_camera`, `main_stimulus`), started
-    as a `multiprocessing.Process` by `run.session.build_stages`. Every stage calls `core.runtime.init_stage` first
-    (logging to `logs/<stage>.log`, heartbeat, parent watch, fault injection via `FCZ_FAULT`), sets its `ready[n]`
-    event, and exits when `ctx.stop` is set (the logger waits for `ctx.logger_stop`, set after all producers exit).
+    - `processes/` is not part of the `flyclopszero` package; it is on the docs search path, so modules are
+      referenced as `camera_process` etc.
+    - Each module exposes `main(ctx)` (recorders: `main_camera`, `main_stimulus`), started as a
+      `multiprocessing.Process` by `run.session.build_stages`.
+    - Every stage calls `core.runtime.init_stage` first (logging to `logs/<stage>.log`, heartbeat, parent watch,
+      fault injection via `FCZ_FAULT`), sets its `ready[n]` event, and exits when `ctx.stop` is set (the logger
+      waits for `ctx.logger_stop`, set after all producers exit).
 
-| Module | Stage | Reads | Writes |
-|---|---|---|---|
-| `camera_process` | camera | Basler / synthetic / replay | camera `FrameRing` (every frame); `upstream_gap`, `camera_stopped` events; `logs/camera_info.json`, `logs/camera_clock.json` |
-| `tracker_process` | tracker | camera ring (`LatestReader`) | ZMQ *latest* fly estimates; `tracking`, `tracker_frames` rows; `tracking_initialized`, `arena_check`, `track_reacquired` events; debug image |
-| `experiment_process` | experiment | fly estimates (≥ 60 Hz fallback timer) | ZMQ *latest* scene; `experiment`, `experiment_frames`, `events` rows; `experiment_result.json` |
-| `renderer_process` | renderer | newest scene | projector flip; `render` rows; `scene_stale` / `scene_fresh` events; stimulus ring (512² thumbnails) |
-| `recorder_process` | recorder_camera, recorder_stimulus | a ring (`SequentialReader`) | `camera.mp4` / `stimulus.mp4`; `video_*` rows; `recording_done` event (each recorder is skipped when `recording.<name>.enabled: false`) |
-| `logger_process` | logger | all *stream* rows | `data.h5` |
+| Module | Stage | In plain words | Reads | Writes |
+|---|---|---|---|---|
+| `camera_process` | camera | Reads every picture from the camera. | Basler / synthetic / replay | camera `FrameRing` (every frame); `upstream_gap`, `camera_stopped` events; `logs/camera_info.json`, `logs/camera_clock.json` |
+| `tracker_process` | tracker | Finds the flies in the newest picture. | camera ring (`LatestReader`) | ZMQ *latest* fly estimates; `tracking`, `tracker_frames` rows; `tracking_initialized`, `arena_check`, `track_reacquired` events; debug image |
+| `experiment_process` | experiment | Runs the experiment: decides what to show. | fly estimates (≥ 60 Hz fallback timer) | ZMQ *latest* scene; `experiment`, `experiment_frames`, `events` rows; `experiment_result.json` |
+| `renderer_process` | renderer | Draws that picture on the projector. | newest scene | projector flip; `render` rows; `scene_stale` / `scene_fresh` events; stimulus ring (512² thumbnails) |
+| `recorder_process` | recorder_camera, recorder_stimulus | Records the camera video and the stimulus video. | a ring (`SequentialReader`) | `camera.mp4` / `stimulus.mp4`; `video_*` rows; `recording_done` event (each recorder is skipped when `recording.<name>.enabled: false`) |
+| `logger_process` | logger | Writes all measurements into `data.h5`. | all *stream* rows | `data.h5` |
 
 Stage behaviour, timing and failure modes are described in the Technical guide:
 [camera](../../technical/camera.md), [tracker](../../technical/tracker.md),

@@ -3,10 +3,11 @@
 !!! user "In plain words"
     Everything FlyCLOPS-Zero does starts from a small program in the `scripts/` folder. Most days
     you only need the **desktop icon** (it opens the run console) and, now and then, the
-    **calibration wizard**. This page lists every program, what it is for, when you would use it,
-    every option it accepts, and real examples you can copy. Programs marked
-    **drives hardware** switch on the camera, projector, IR backlight or LED panel: only run those
-    on the rig PC, with the rig set up, and never two of them at once.
+    **calibration wizard**.
+
+This page lists every program, what it is for, when you would use it, every option it accepts, and real
+examples you can copy. Programs marked **drives hardware** switch on the camera, projector, IR backlight or
+LED panel: only run those on the rig PC, with the rig set up, and never two of them at once.
 
 ??? tech "Under the hood"
     All Python scripts live in `scripts/` (plus `scripts/compatibility/` and the module
@@ -23,7 +24,8 @@ Every command on this page is run **from the repository folder** with the projec
 
 ```bash title="Open a terminal in the repo and use the flyclops-zero Python"
 cd /mnt/sda1/Rishika/FlyCLOPS-Zero
-conda activate flyclops-zero                 # or call ~/mambaforge/envs/flyclops-zero/bin/python directly
+# or call ~/mambaforge/envs/flyclops-zero/bin/python directly
+conda activate flyclops-zero
 python scripts/run_experiment.py --help
 ```
 
@@ -87,9 +89,12 @@ python scripts/run_experiment.py --help
    read the message before the terminal closes.
 
 ```bash title="Examples"
-./run_experiments.sh                                              # run console (normal use)
-./run_experiments.sh --dataset OrcoCsChr_trail                    # console with a dataset preselected
-./run_experiments.sh --console --camera synthetic --headless      # rehearse the console without hardware
+# run console (normal use)
+./run_experiments.sh
+# console with a dataset preselected
+./run_experiments.sh --dataset OrcoCsChr_trail
+# rehearse the console without hardware
+./run_experiments.sh --console --camera synthetic --headless
 ```
 
 **Desktop entry** `FlyCLOPS-Zero.desktop` (copy it to `~/Desktop/` or `~/.local/share/applications/`):
@@ -173,78 +178,80 @@ file); simulated sessions (`--simulate`, `--autotest`) log to `/tmp/flyclops-cal
     `--duration` → `experiment.max_duration_s`; `--fit-duration` → `experiment.fit_duration_s`;
     `--n-targets` → `experiment.n_targets`; each `--set` → `utils.config_loader.set_dotted`.
 
-```text title="python scripts/run_experiment.py --help"
-usage: run_experiment.py [-h] [--dataset DATASET] [--metadata JSON]
-                         [--add-group] [--console] [--no-metadata]
-                         [--set KEY=VALUE]
-                         [--camera {basler,synthetic,replay}] [--replay VIDEO]
-                         [--preview] [--headless] [--no-record]
-                         [--duration DURATION] [--fit-duration FIT_DURATION]
-                         [--name NAME] [--n-targets N_TARGETS]
-                         [--data-dir DATA_DIR] [--autotest DIR]
-                         [--autotest-genotype AUTOTEST_GENOTYPE]
-                         [experiment]
+??? example "Full `--help` output"
 
-Run FlyCLOPS-Zero experiments.
+    ```text title="python scripts/run_experiment.py --help"
+    usage: run_experiment.py [-h] [--dataset DATASET] [--metadata JSON]
+                             [--add-group] [--console] [--no-metadata]
+                             [--set KEY=VALUE]
+                             [--camera {basler,synthetic,replay}] [--replay VIDEO]
+                             [--preview] [--headless] [--no-record]
+                             [--duration DURATION] [--fit-duration FIT_DURATION]
+                             [--name NAME] [--n-targets N_TARGETS]
+                             [--data-dir DATA_DIR] [--autotest DIR]
+                             [--autotest-genotype AUTOTEST_GENOTYPE]
+                             [experiment]
 
-    python scripts/run_experiment.py [--dataset NAME]          # run console (default on the rig)
-    python scripts/run_experiment.py --metadata pre.json        # one dataset run, no UI
-    python scripts/run_experiment.py <experiment> --camera synthetic --headless --duration 30   # test run
+    Run FlyCLOPS-Zero experiments.
 
-**Run console** (PySide2, one window for the whole working session): choose the dataset
-(one dataset = one experiment) and confirm the flies, start; watch the live tracking view,
-progress, segment timeline and pipeline health; review the run (include / reject); the
-next run is prefilled. Sessions: ``<data_dir>/<dataset>/<genotype>/<run_tag>/``.
+        python scripts/run_experiment.py [--dataset NAME]          # run console (default on the rig)
+        python scripts/run_experiment.py --metadata pre.json        # one dataset run, no UI
+        python scripts/run_experiment.py <experiment> --camera synthetic --headless --duration 30   # test run
 
-**--metadata FILE**: dataset run without UI; fields missing from the file are autofilled,
-the review is automatic (include if completed). A genotype new to the dataset needs
-``--add-group`` (a group = genotype x manipulation).
+    **Run console** (PySide2, one window for the whole working session): choose the dataset
+    (one dataset = one experiment) and confirm the flies, start; watch the live tracking view,
+    progress, segment timeline and pipeline health; review the run (include / reject); the
+    next run is prefilled. Sessions: ``<data_dir>/<dataset>/<genotype>/<run_tag>/``.
 
-**Test runs** (synthetic / replay / headless / --fit-duration / --no-metadata, unless
---console): no metadata, written to ``<data_dir>/_unassigned/``.
+    **--metadata FILE**: dataset run without UI; fields missing from the file are autofilled,
+    the review is automatic (include if completed). A genotype new to the dataset needs
+    ``--add-group`` (a group = genotype x manipulation).
 
-Every run: one process per stage (camera, tracker, experiment, renderer, recorders,
-logger), supervised (heartbeats, unexpected exits) and shut down in order on completion,
-Stop/Ctrl+C or failure so that data.h5 and the videos are always valid.
+    **Test runs** (synthetic / replay / headless / --fit-duration / --no-metadata, unless
+    --console): no metadata, written to ``<data_dir>/_unassigned/``.
 
-positional arguments:
-  experiment            test runs: experiment id or legacy name (dataset runs
-                        use the dataset's experiment)
+    Every run: one process per stage (camera, tracker, experiment, renderer, recorders,
+    logger), supervised (heartbeats, unexpected exits) and shut down in order on completion,
+    Stop/Ctrl+C or failure so that data.h5 and the videos are always valid.
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --dataset DATASET     dataset to preselect (console) or record into
-                        (--metadata)
-  --metadata JSON       dataset run without UI: pre-run metadata from a file
-                        (missing fields autofilled)
-  --add-group, --add-genotype
-                        with --metadata: confirm adding a genotype x
-                        manipulation group new to the dataset
-  --console             open the run console even for a simulated camera
-                        (rehearsal)
-  --no-metadata         test run outside any dataset (<data_dir>/_unassigned)
-  --set KEY=VALUE       override config, e.g. --set experiment.stim_s=960
-  --camera {basler,synthetic,replay}
-                        override camera.type
-  --replay VIDEO        replay a recorded video as the camera
-  --preview             render in a small window on the operator screen
-                        instead of the projector
-  --headless            render offscreen (no window)
-  --no-record           disable video recording
-  --duration DURATION   hard cap on experiment duration (s)
-  --fit-duration FIT_DURATION
-                        testing: compress the whole schedule into this many
-                        seconds
-  --name NAME           test runs: suffix for the session folder in
-                        _unassigned
-  --n-targets N_TARGETS
-                        test runs: number of flies
-  --data-dir DATA_DIR   data root (default: the console's data folder, else
-                        config.yaml data_dir)
-  --autotest DIR        (tests) drive one console run automatically;
-                        screenshots into DIR
-  --autotest-genotype AUTOTEST_GENOTYPE
-```
+    positional arguments:
+      experiment            test runs: experiment id or legacy name (dataset runs
+                            use the dataset's experiment)
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --dataset DATASET     dataset to preselect (console) or record into
+                            (--metadata)
+      --metadata JSON       dataset run without UI: pre-run metadata from a file
+                            (missing fields autofilled)
+      --add-group, --add-genotype
+                            with --metadata: confirm adding a genotype x
+                            manipulation group new to the dataset
+      --console             open the run console even for a simulated camera
+                            (rehearsal)
+      --no-metadata         test run outside any dataset (<data_dir>/_unassigned)
+      --set KEY=VALUE       override config, e.g. --set experiment.stim_s=960
+      --camera {basler,synthetic,replay}
+                            override camera.type
+      --replay VIDEO        replay a recorded video as the camera
+      --preview             render in a small window on the operator screen
+                            instead of the projector
+      --headless            render offscreen (no window)
+      --no-record           disable video recording
+      --duration DURATION   hard cap on experiment duration (s)
+      --fit-duration FIT_DURATION
+                            testing: compress the whole schedule into this many
+                            seconds
+      --name NAME           test runs: suffix for the session folder in
+                            _unassigned
+      --n-targets N_TARGETS
+                            test runs: number of flies
+      --data-dir DATA_DIR   data root (default: the console's data folder, else
+                            config.yaml data_dir)
+      --autotest DIR        (tests) drive one console run automatically;
+                            screenshots into DIR
+      --autotest-genotype AUTOTEST_GENOTYPE
+    ```
 
 #### Options
 
@@ -275,8 +282,10 @@ optional arguments:
 === "Normal day"
 
     ```bash
-    python scripts/run_experiment.py                               # same as the desktop icon
-    python scripts/run_experiment.py --dataset OrcoCsChr_trail     # dataset preselected
+    # same as the desktop icon
+    python scripts/run_experiment.py
+    # dataset preselected
+    python scripts/run_experiment.py --dataset OrcoCsChr_trail
     ```
 
 === "Test run, no hardware"
@@ -325,7 +334,8 @@ optional arguments:
     ```
 
     ```bash
-    python scripts/run_experiment.py --metadata pre.json             # refused if OrcoCsChr is a new group:
+    python scripts/run_experiment.py --metadata pre.json
+    # refused if OrcoCsChr is a new group:
     # group 'OrcoCsChr' (genotype x manipulation) is not part of dataset Demo_strip (groups: none yet);
     # add --add-group to add it, or use another dataset
     python scripts/run_experiment.py --metadata pre.json --add-group
@@ -383,41 +393,46 @@ optional arguments:
 ### `datasets.py`
 
 !!! user "In plain words"
-    Manages **datasets** (one experiment plus its fly groups) from the terminal: list them,
-    create a new one, see all runs and how many runs each counterbalancing cell has, review runs
-    you left for later, and hide old datasets (archive). The run console does most of this
-    itself; use this program for "review later" runs and for a quick overview.
+    Manages **datasets** (one experiment plus its fly groups) from the terminal. The run console does
+    most of this itself; use this program for "review later" runs and for a quick overview.
     See [Datasets & groups](../user-guide/datasets.md) and [Reviewing a run](../user-guide/review.md).
 
-```text title="python scripts/datasets.py --help"
-usage: datasets.py [-h] [--data-dir DATA_DIR]
-                   {list,create,show,archive,unarchive,reindex,lock,unlock,review}
-                   ...
+What it can do: list datasets, create a new one, see all runs and how many runs each counterbalancing cell
+has, review runs you left for later, hide old datasets (archive), and free disk space taken by old test runs.
 
-Manage datasets (projects) and review runs.
+??? example "Full `--help` output"
 
-    python scripts/datasets.py list [--all]
-    python scripts/datasets.py create NAME --experiment EXP [--description TEXT] [--experimenter ID] [--room ROOM]
-    python scripts/datasets.py show NAME              # runs + counterbalancing cells
-    python scripts/datasets.py review NAME [SESSION]  # post-run form for runs awaiting review (or one run)
-    python scripts/datasets.py archive NAME | unarchive NAME
-    python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
-    python scripts/datasets.py unlock SESSION_DIR     # make a finished session writable (deliberate re-processing)
-    python scripts/datasets.py lock SESSION_DIR       # make it read-only again (done automatically after a run)
-    python scripts/datasets.py prune-unassigned [--days N] [--dry-run]   # old test runs: drop data.h5 / videos, keep summaries
+    ```text title="python scripts/datasets.py --help"
+    usage: datasets.py [-h] [--data-dir DATA_DIR]
+                       {list,create,show,archive,unarchive,reindex,lock,unlock,prune-unassigned,review}
+                       ...
 
-A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
-``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
-from the run console but kept on disk. The data root is ``config.yaml: data_dir`` (outside the repo;
-this rig: /mnt/sda1/FlyCLOPS-data), or ``--data-dir``.
+    Manage datasets (projects) and review runs.
 
-positional arguments:
-  {list,create,show,archive,unarchive,reindex,lock,unlock,review}
+        python scripts/datasets.py list [--all]
+        python scripts/datasets.py create NAME --experiment EXP [--description TEXT] [--experimenter ID] [--room ROOM]
+        python scripts/datasets.py show NAME              # runs + counterbalancing cells
+        python scripts/datasets.py review NAME [SESSION]  # post-run form for runs awaiting review (or one run)
+        python scripts/datasets.py archive NAME | unarchive NAME
+        python scripts/datasets.py reindex NAME           # rebuild runs.csv from the sessions' metadata.json
+        python scripts/datasets.py unlock SESSION_DIR     # make a finished session writable (deliberate re-processing)
+        python scripts/datasets.py lock SESSION_DIR       # make it read-only again (done automatically after a run)
+        python scripts/datasets.py prune-unassigned [--days N] [--dry-run]   # old test runs: drop data.h5 / videos, keep summaries
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --data-dir DATA_DIR
-```
+    A dataset is ``<data_dir>/<NAME>/``: ONE experiment, its genotype x manipulation groups,
+    ``dataset.yaml``, ``runs.csv`` and ``<group>/<run_tag>/`` session folders. Archived datasets are hidden
+    from the run console but kept on disk. The data root is ``config.yaml: data_dir`` (outside the repo;
+    this rig: /mnt/sda1/FlyCLOPS-data), or ``--data-dir``.
+
+    positional arguments:
+      {list,create,show,archive,unarchive,reindex,lock,unlock,prune-unassigned,review}
+        prune-unassigned    test runs older than --days: remove data.h5 / videos /
+                            calibration copy
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --data-dir DATA_DIR
+    ```
 
 `--data-dir` goes **before** the subcommand (`python scripts/datasets.py --data-dir /path list`).
 Default: `data_dir` from `config.yaml` (`/mnt/sda1/FlyCLOPS-data`). Note that, unlike the console, this
@@ -433,23 +448,26 @@ program does not use the console's remembered data folder.
 | `reindex` | `NAME` | Rebuilds `runs.csv` from every session's `metadata.json`. Use it after copying or moving session folders by hand. |
 | `unlock` | `SESSION_DIR` | Makes a finished (locked) session's files writable again, for a deliberate re-processing (e.g. re-running the legacy export, which otherwise fails with `PermissionError`). Prints `unlocked N files in …`. |
 | `lock` | `SESSION_DIR` | Makes the session's files read-only again, except `metadata.json` (done automatically at the end of every run's post-processing). Prints `locked N files in … (metadata.json stays writable)`. See [Locked sessions](../user-guide/data-outputs.md#locked-sessions). |
+| `prune-unassigned` | `[--days N] [--dry-run]` | Frees disk space taken by old **test runs** (only `<data_dir>/_unassigned/`; dataset runs are never touched). For each finished, unnamed test run whose `summary.json` is older than `N` days (default `unassigned_keep_days` from `config.yaml`, 14; `0` = never) it removes `data.h5`, `data_legacy.h5`, `calibration.h5` and every `*.mp4`, and writes `PRUNED.json` listing what was removed. Test runs started with `--name`, unfinished runs and already pruned runs are kept. `--dry-run` only prints what would go. Prints one line per run, then the total freed and how many were kept. The same pruning runs automatically at the start of every `run_experiment.py` start (except `--autotest`). |
 
-```text title="Subcommand help (real output)"
-usage: datasets.py create [-h] --experiment EXPERIMENT
-                          [--description DESCRIPTION]
-                          [--experimenter EXPERIMENTER] [--room ROOM]
-                          name
-  --experiment EXPERIMENT
-                        the dataset's experiment (id or legacy name); fixed
-                        for the dataset
+??? example "Subcommand help (real output)"
 
-usage: datasets.py review [-h] [--all] name [session]
-  session     run tag (folder name); default: all runs awaiting review
-  --all       review every run, not only those awaiting review
+    ```text title="Subcommand help (real output)"
+    usage: datasets.py create [-h] --experiment EXPERIMENT
+                              [--description DESCRIPTION]
+                              [--experimenter EXPERIMENTER] [--room ROOM]
+                              name
+      --experiment EXPERIMENT
+                            the dataset's experiment (id or legacy name); fixed
+                            for the dataset
 
-usage: datasets.py list [-h] [--all]
-  --all       include archived datasets
-```
+    usage: datasets.py review [-h] [--all] name [session]
+      session     run tag (folder name); default: all runs awaiting review
+      --all       review every run, not only those awaiting review
+
+    usage: datasets.py list [-h] [--all]
+      --all       include archived datasets
+    ```
 
 **Examples** (real output, scratch data folder):
 
@@ -496,62 +514,70 @@ nothing to review
 
 !!! user "In plain words"
     Copies your finished runs and the calibration store from the rig to the lab's backup share
-    (`/mnt/hermes/FlyCLOPS-Zero/` on this rig). It runs **by itself every night at 02:30**; you
-    only use it by hand to **check that last night's backup worked** (`status`), to make an extra
-    backup now (`now`, for example before a long weekend), or to leave a practice dataset out
-    (`exclude`). The copy is one way: nothing on the rig is changed, nothing in the backup is
-    ever deleted, and the backed-up files are read-only. It never copies while a run is in
-    progress, so it cannot disturb an experiment. See also
+    (`/mnt/hermes/FlyCLOPS-Zero/` on this rig). It runs **by itself every night at 02:30**. See also
     [Backing up](../user-guide/data-outputs.md#backing-up).
 
-```text title="python scripts/backup_data.py --help"
-usage: backup_data.py [-h] [--data-dir DATA_DIR] [--set backup.KEY=VALUE]
-                      {status,now,nightly,exclude,include,install,uninstall}
-                      ...
+You only use it by hand to:
 
-Back up run data and calibrations (one-way rsync, nothing deleted, copies read-only).
+- **check that last night's backup worked** (`status`);
+- make an extra backup now (`now`, for example before a long weekend);
+- leave a practice dataset out (`exclude`).
 
-    python scripts/backup_data.py status                 # settings, timer, last backup, per-dataset on/off, pending
-    python scripts/backup_data.py now [--dry-run] [--dataset NAME ...] [--include-unassigned] [--no-calibrations]
-    python scripts/backup_data.py exclude NAME           # dataset.yaml: backup: false (left out of every backup)
-    python scripts/backup_data.py include NAME           # back in
-    python scripts/backup_data.py install                # systemd user timer, nightly at backup.time
-    python scripts/backup_data.py uninstall              # remove the timer (backups already made stay)
-    python scripts/backup_data.py nightly                # what the timer runs: honours backup.enabled, waits out a run
+The copy is one way: nothing on the rig is changed, nothing in the backup is ever deleted, and the backed-up
+files are read-only. It never copies while a run is in progress, so it cannot disturb an experiment.
 
-Settings: ``config.yaml: backup`` (dest, time, calibrations, include_archived, include_unassigned,
-bwlimit_mbps, wait_for_run_min, stale_after_h); ``--set backup.key=value`` overrides one for this call.
-Destination layout: ``<dest>/data/<dataset>/...`` and ``<dest>/calibrations/...``. History:
-``<rig.state_dir>/backup/history.jsonl``. Detail: docs/agent/datasets.md.
+??? example "Full `--help` output"
 
-positional arguments:
-  {status,now,nightly,exclude,include,install,uninstall}
-    now                 back up now (ignores backup.enabled; does not wait for
-                        a run to end)
-    nightly             the timer's job: skipped if backup.enabled is false;
-                        waits while a run is in progress
+    ```text title="python scripts/backup_data.py --help"
+    usage: backup_data.py [-h] [--data-dir DATA_DIR] [--set backup.KEY=VALUE]
+                          {status,now,nightly,exclude,include,install,uninstall}
+                          ...
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --data-dir DATA_DIR   data root (default: config.yaml data_dir)
-  --set backup.KEY=VALUE
-                        override a backup setting
-```
+    Back up run data and calibrations (one-way rsync, nothing deleted, copies read-only).
 
-```text title="python scripts/backup_data.py now --help"
-usage: backup_data.py now [-h] [--dry-run] [--dataset NAME]
-                          [--include-unassigned] [--no-calibrations]
-                          [--dest DEST] [--during-run]
+        python scripts/backup_data.py status                 # settings, timer, last backup, per-dataset on/off, pending
+        python scripts/backup_data.py now [--dry-run] [--dataset NAME ...] [--include-unassigned] [--no-calibrations]
+        python scripts/backup_data.py exclude NAME           # dataset.yaml: backup: false (left out of every backup)
+        python scripts/backup_data.py include NAME           # back in
+        python scripts/backup_data.py install                # systemd user timer, nightly at backup.time
+        python scripts/backup_data.py uninstall              # remove the timer (backups already made stay)
+        python scripts/backup_data.py nightly                # what the timer runs: honours backup.enabled, waits out a run
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --dry-run
-  --dataset NAME        only this dataset (repeatable; _unassigned allowed)
-  --include-unassigned
-  --no-calibrations
-  --dest DEST           another destination for this call
-  --during-run          copy even while a run is in progress
-```
+    Settings: ``config.yaml: backup`` (dest, time, calibrations, include_archived, include_unassigned,
+    bwlimit_mbps, wait_for_run_min, stale_after_h); ``--set backup.key=value`` overrides one for this call.
+    Destination layout: ``<dest>/data/<dataset>/...`` and ``<dest>/calibrations/...``. History:
+    ``<rig.state_dir>/backup/history.jsonl``. Detail: docs/agent/datasets.md.
+
+    positional arguments:
+      {status,now,nightly,exclude,include,install,uninstall}
+        now                 back up now (ignores backup.enabled; does not wait for
+                            a run to end)
+        nightly             the timer's job: skipped if backup.enabled is false;
+                            waits while a run is in progress
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --data-dir DATA_DIR   data root (default: config.yaml data_dir)
+      --set backup.KEY=VALUE
+                            override a backup setting
+    ```
+
+??? example "`now --help` output"
+
+    ```text title="python scripts/backup_data.py now --help"
+    usage: backup_data.py now [-h] [--dry-run] [--dataset NAME]
+                              [--include-unassigned] [--no-calibrations]
+                              [--dest DEST] [--during-run]
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --dry-run
+      --dataset NAME        only this dataset (repeatable; _unassigned allowed)
+      --include-unassigned
+      --no-calibrations
+      --dest DEST           another destination for this call
+      --during-run          copy even while a run is in progress
+    ```
 
 `--data-dir` and `--set` go **before** the subcommand
 (`python scripts/backup_data.py --set backup.bwlimit_mbps=200 now`).
@@ -560,7 +586,7 @@ optional arguments:
 
 | Subcommand | Arguments | What it does |
 |---|---|---|
-| `status` | — | Prints the destination (with `(NOT AVAILABLE)` if the folder is not there), whether the nightly job is on and at what time, the main settings, whether the timer is installed (with its next/last run from `systemctl --user list-timers`), the **last attempt** and **last success** (time, `ok` or `FAILED: …`, files, seconds), and one line per dataset: `backed up` (with the number of unfinished sessions that wait) or `left out` (with the reason). Copies nothing. |
+| `status` | — | Prints the backup state ([what it shows](#backup_datapy-status)). Copies nothing. |
 | `now` | `[--dry-run] [--dataset NAME …] [--include-unassigned] [--no-calibrations] [--dest DEST] [--during-run]` | Backs up immediately, even if `backup.enabled` is false. If a run is in progress it does **not** wait: it stops with exit code 3, unless `--during-run` (or `--dry-run`) is given. |
 | `nightly` | — | What the timer runs. Does nothing if `backup.enabled` is false. If a run is in progress it checks again every 5 minutes for up to `backup.wait_for_run_min` (180) minutes, then skips the night. |
 | `exclude` | `NAME` | Writes `backup: false` into the dataset's `dataset.yaml`: the dataset is left out of every backup from now on (copies already made stay). Prints `NAME: backup off (dataset.yaml)`. |
@@ -568,16 +594,33 @@ optional arguments:
 | `install` | — | Writes the systemd user units `~/.config/systemd/user/flyclops-backup.service` and `.timer` for `backup.time`, runs `systemctl --user daemon-reload` and `enable --now flyclops-backup.timer`, then prints the timer. **Run it again after changing `backup.time`.** |
 | `uninstall` | — | Disables the timer and deletes the two unit files. Backups already made are untouched. |
 
+What `status` prints:
+{: #backup_datapy-status }
+
+- the destination (with `(NOT AVAILABLE)` if the folder is not there);
+- whether the nightly job is on and at what time, and the main settings;
+- whether the timer is installed (with its next/last run from `systemctl --user list-timers`);
+- the **last attempt** and **last success** (time, `ok` or `FAILED: …`, files, seconds);
+- one line per dataset: `backed up` (with the number of unfinished sessions that wait) or `left out` (with the reason).
+
 #### Options of `now`
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--dry-run` | off | List what would be copied (`would be copied`); write nothing at the destination. Recorded in `history.jsonl` only, not in `last.json`. |
-| `--dataset NAME` | all datasets | Only this dataset; repeat for several. `_unassigned` is allowed. With `--dataset`, calibrations are **not** copied and archived datasets are copied even when `include_archived` is false; a dataset with `backup: false` is still left out, and an unknown name is reported as `no such dataset`. |
+| `--dataset NAME` | all datasets | Only this dataset; repeat for several. `_unassigned` is allowed. Details [below](#backup_datapy-dataset). |
 | `--include-unassigned` | off (`backup.include_unassigned`) | Also copy test runs from `_unassigned/`. |
 | `--no-calibrations` | off (`backup.calibrations: true`) | Skip the calibration store. |
 | `--dest DEST` | `backup.dest` | Another destination folder for this call. It must already exist. |
 | `--during-run` | off | Copy even while a run is in progress (the copy still runs at idle priority). |
+
+`--dataset` in detail:
+{: #backup_datapy-dataset }
+
+- calibrations are **not** copied;
+- archived datasets are copied even when `include_archived` is false;
+- a dataset with `backup: false` is still left out;
+- an unknown name is reported as `no such dataset`.
 
 Global options: `--data-dir DIR` (default `config.yaml: data_dir`; the run console's remembered data
 folder is **not** used) and `--set backup.KEY=VALUE` (repeatable; the value is parsed as YAML; only
@@ -614,15 +657,24 @@ job's output goes to the user journal: `journalctl --user -u flyclops-backup`.
 #### Examples
 
 ```bash
-python scripts/backup_data.py status                               # did last night's backup work?
-python scripts/backup_data.py now --dry-run                        # what would be copied (writes nothing)
-python scripts/backup_data.py now                                  # extra backup now (no run in progress)
-python scripts/backup_data.py now --dataset OrcoCsChr_gradient     # one dataset only (no calibrations)
-python scripts/backup_data.py now --dataset _unassigned            # test runs, once
-python scripts/backup_data.py exclude Practice_strip               # never back up this dataset
-python scripts/backup_data.py include Practice_strip               # back up again
-python scripts/backup_data.py --set backup.bwlimit_mbps=200 now    # cap the copy at 200 Mbit/s this time
-python scripts/backup_data.py install                              # (re)install the nightly timer
+# did last night's backup work?
+python scripts/backup_data.py status
+# what would be copied (writes nothing)
+python scripts/backup_data.py now --dry-run
+# extra backup now (no run in progress)
+python scripts/backup_data.py now
+# one dataset only (no calibrations)
+python scripts/backup_data.py now --dataset OrcoCsChr_gradient
+# test runs, once
+python scripts/backup_data.py now --dataset _unassigned
+# never back up this dataset
+python scripts/backup_data.py exclude Practice_strip
+# back up again
+python scripts/backup_data.py include Practice_strip
+# cap the copy at 200 Mbit/s this time
+python scripts/backup_data.py --set backup.bwlimit_mbps=200 now
+# (re)install the nightly timer
+python scripts/backup_data.py install
 ```
 
 Each message of `now` / `nightly` starts with the time, e.g. `[02:31:50] calibrations: 0 file(s) copied -> /mnt/hermes/FlyCLOPS-Zero/calibrations`,
@@ -695,46 +747,49 @@ and the last line is the summary: `backup ok: N file(s) in S s, U unfinished ses
 ### `simulate_experiment.py`
 
 !!! user "In plain words"
-    Plays an experiment with **model flies** on the screen, much faster than real time, so you can
-    check before a real run that segments come in the right order, stimuli are drawn where you
-    expect and nothing crashes. The model flies walk like real flies in darkness; they do **not**
-    react to the stimulus, so this checks the design, not the result.
-    See [Experiment simulator](../user-guide/simulator.md).
+    Plays an experiment with **model flies** on the screen, much faster than real time, to check the
+    design before a real run. See [Experiment simulator](../user-guide/simulator.md).
 
-```text title="python scripts/simulate_experiment.py --help"
-usage: simulate_experiment.py [-h] [--dataset DATASET] [--data-dir DATA_DIR]
-                              [--n-flies N_FLIES] [--seed SEED]
-                              [--model MODEL] [--set KEY=VALUE] [--no-ui]
-                              [--autotest PNG] [--autotest-s AUTOTEST_S]
-                              [experiment]
+- It shows that segments come in the right order, stimuli are drawn where you expect and nothing crashes.
+- The model flies walk like real flies in darkness; they do **not** react to the stimulus, so this checks the
+  design, not the result.
 
-Simulate an experiment with model flies before running it (no hardware).
+??? example "Full `--help` output"
 
-    python scripts/simulate_experiment.py closed_loop_trail_blueback            # window: arena, clock, speed, timeline
-    python scripts/simulate_experiment.py --dataset OrcoCsChr_trail             # the dataset's experiment
-    python scripts/simulate_experiment.py strip/gradient_motion --n-flies 3 --no-ui   # headless: per-segment summary
+    ```text title="python scripts/simulate_experiment.py --help"
+    usage: simulate_experiment.py [-h] [--dataset DATASET] [--data-dir DATA_DIR]
+                                  [--n-flies N_FLIES] [--seed SEED]
+                                  [--model MODEL] [--set KEY=VALUE] [--no-ui]
+                                  [--autotest PNG] [--autotest-s AUTOTEST_S]
+                                  [experiment]
 
-Model flies (assets/fly_models/darkness_baseline.json, baked by scripts/bake_fly_model.py)
-reproduce baseline locomotion and social spacing, not stimulus responses: use this to
-check timing, drawing, ordering and task logic. Exit code 1 if the experiment code raises.
+    Simulate an experiment with model flies before running it (no hardware).
 
-positional arguments:
-  experiment            experiment id or legacy name
+        python scripts/simulate_experiment.py closed_loop_trail_blueback            # window: arena, clock, speed, timeline
+        python scripts/simulate_experiment.py --dataset OrcoCsChr_trail             # the dataset's experiment
+        python scripts/simulate_experiment.py strip/gradient_motion --n-flies 3 --no-ui   # headless: per-segment summary
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --dataset DATASET     simulate this dataset's experiment
-  --data-dir DATA_DIR
-  --n-flies N_FLIES     default: the experiment's n_targets
-  --seed SEED
-  --model MODEL         baked fly model (JSON)
-  --set KEY=VALUE       config override, as for run_experiment.py
-  --no-ui               run to the end as fast as possible and print the
-                        summary
-  --autotest PNG        (tests) play at max speed for --autotest-s seconds,
-                        save a screenshot, exit
-  --autotest-s AUTOTEST_S
-```
+    Model flies (assets/fly_models/darkness_baseline.json, baked by scripts/bake_fly_model.py)
+    reproduce baseline locomotion and social spacing, not stimulus responses: use this to
+    check timing, drawing, ordering and task logic. Exit code 1 if the experiment code raises.
+
+    positional arguments:
+      experiment            experiment id or legacy name
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --dataset DATASET     simulate this dataset's experiment
+      --data-dir DATA_DIR
+      --n-flies N_FLIES     default: the experiment's n_targets
+      --seed SEED
+      --model MODEL         baked fly model (JSON)
+      --set KEY=VALUE       config override, as for run_experiment.py
+      --no-ui               run to the end as fast as possible and print the
+                            summary
+      --autotest PNG        (tests) play at max speed for --autotest-s seconds,
+                            save a screenshot, exit
+      --autotest-s AUTOTEST_S
+    ```
 
 | Option | Plain meaning | Technical detail |
 |---|---|---|
@@ -760,8 +815,10 @@ strip/gradient_motion: simulated 1260 / 1260 s with 3 model flies (darkness base
 Booleans (`on_strip`) are the fraction of fly-time, numbers are means over the segment.
 
 ```bash title="More examples"
-python scripts/simulate_experiment.py closed_loop_trail_blueback                  # window
-python scripts/simulate_experiment.py --dataset OrcoCsChr_trail --n-flies 5       # the dataset's experiment, 5 flies
+# window
+python scripts/simulate_experiment.py closed_loop_trail_blueback
+# the dataset's experiment, 5 flies
+python scripts/simulate_experiment.py --dataset OrcoCsChr_trail --n-flies 5
 python scripts/simulate_experiment.py strip/gradient_motion --no-ui --set experiment.burn_in_s=10
 ```
 
@@ -786,27 +843,29 @@ time and traceback are printed). In window mode the exit code is that of the win
     a run started from the terminal (`--metadata` or a test run). Press ++q++ or ++esc++ to close.
     It never slows the experiment down.
 
-```text title="python scripts/view_live.py --help"
-usage: view_live.py [-h] [--session SESSION] [--data-dir DATA_DIR]
-                    [--size SIZE]
+??? example "Full `--help` output"
 
-Live tracking view of a running session (legacy ``--display``).
+    ```text title="python scripts/view_live.py --help"
+    usage: view_live.py [-h] [--session SESSION] [--data-dir DATA_DIR]
+                        [--size SIZE]
 
-The run console (scripts/run_experiment.py) shows this view built in; this script is for
-attaching from another screen or to a --metadata / test run.
+    Live tracking view of a running session (legacy ``--display``).
 
-    python scripts/view_live.py              # attach to the newest running session
-    python scripts/view_live.py --session <data_dir>/<dataset>/<group>/<run_tag>
+    The run console (scripts/run_experiment.py) shows this view built in; this script is for
+    attaching from another screen or to a --metadata / test run.
 
-Shows the tracker debug image (foreground mask in red, fly ids and headings) published
-every ``tracker.debug_every`` frames. Read-only: it never slows the pipeline down.
+        python scripts/view_live.py              # attach to the newest running session
+        python scripts/view_live.py --session <data_dir>/<dataset>/<group>/<run_tag>
 
-optional arguments:
-  -h, --help           show this help message and exit
-  --session SESSION
-  --data-dir DATA_DIR  default: config.yaml data_dir
-  --size SIZE
-```
+    Shows the tracker debug image (foreground mask in red, fly ids and headings) published
+    every ``tracker.debug_every`` frames. Read-only: it never slows the pipeline down.
+
+    optional arguments:
+      -h, --help           show this help message and exit
+      --session SESSION
+      --data-dir DATA_DIR  default: config.yaml data_dir
+      --size SIZE
+    ```
 
 | Option | Meaning |
 |---|---|
@@ -815,7 +874,8 @@ optional arguments:
 | `--size PX` | Window size in pixels (default 900). |
 
 ```bash title="Examples"
-python scripts/view_live.py                                         # newest session under the data folder
+# newest session under the data folder
+python scripts/view_live.py
 python scripts/view_live.py --session /mnt/sda1/FlyCLOPS-data/_unassigned/20261130_114908_strip-gradient_motion
 ```
 
@@ -844,52 +904,54 @@ Exit codes: 0 when closed with ++q++/++esc++; 1 with `no session found`.
     See [Calibration wizard](../user-guide/calibration-wizard.md) and
     [Verifying a calibration](../user-guide/verify-calibration.md).
 
-```text title="python scripts/calibrate.py --help"
-usage: calibrate.py [-h] [--simulate] [--previous PREVIOUS] [--out OUT]
-                    [--exposure-us EXPOSURE_US] [--autotest DIR] [--verify]
-                    [--manual-arena] [--uniformity] [--edges]
-                    [--calibration CALIBRATION] [--smoke DIR]
+??? example "Full `--help` output"
 
-Calibration wizard (GUI).
+    ```text title="python scripts/calibrate.py --help"
+    usage: calibrate.py [-h] [--simulate] [--previous PREVIOUS] [--out OUT]
+                        [--exposure-us EXPOSURE_US] [--autotest DIR] [--verify]
+                        [--manual-arena] [--uniformity] [--edges]
+                        [--calibration CALIBRATION] [--smoke DIR]
 
-    python scripts/calibrate.py                    # real rig: camera + projector on display.sync_display
-    python scripts/calibrate.py --simulate         # rehearse on a simulated rig (no hardware)
-    python scripts/calibrate.py --previous 20260204-000000-imported   # starting values: a store id or a file
-    python scripts/calibrate.py --verify [--calibration ID|FILE]         # check the active (or another) calibration
+    Calibration wizard (GUI).
 
-Saved calibrations go into the calibration store (<rig.state_dir>/calibrations, see
-scripts/calibrations.py); simulated ones to a temp folder (or --out), never into the store.
+        python scripts/calibrate.py                    # real rig: camera + projector on display.sync_display
+        python scripts/calibrate.py --simulate         # rehearse on a simulated rig (no hardware)
+        python scripts/calibrate.py --previous 20260204-000000-imported   # starting values: a store id or a file
+        python scripts/calibrate.py --verify [--calibration ID|FILE]         # check the active (or another) calibration
 
-Steps: setup -> filters & glare (polarisers on camera and projector) -> projector arena ->
-camera arena -> pattern registration (AprilTag, markers, chessboard) -> maps & measured
-verification -> illumination uniformity -> save/activate -> back to experiment mode
-(camera IR filter, projector red/none, IR backlight on).
+    Saved calibrations go into the calibration store (<rig.state_dir>/calibrations, see
+    scripts/calibrations.py); simulated ones to a temp folder (or --out), never into the store.
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --simulate
-  --previous PREVIOUS   calibration .h5 offering starting values (default:
-                        active calibration)
-  --out OUT
-  --exposure-us EXPOSURE_US
-                        initial camera exposure (default: the experiment
-                        exposure from config.yaml)
-  --autotest DIR        drive every step automatically (simulated rig) and
-                        save screenshots
-  --verify              verification mode: check the active calibration
-                        against the rig as it is now
-  --manual-arena        include the manual projector-arena page (fallback if
-                        the AprilTag fails)
-  --uniformity          uniformity only: re-measure the flat-field of the
-                        active calibration (maps and edges unchanged)
-  --edges               edges only: re-measure the machined rim + coating edge
-                        of the active calibration (maps unchanged)
-  --calibration CALIBRATION
-                        calibration to verify / update: store id or file
-                        (default: the active one)
-  --smoke DIR           real rig: open camera + projector window, screenshot
-                        the filter page and visibility check, quit
-```
+    Steps: setup -> filters & glare (polarisers on camera and projector) -> projector arena ->
+    camera arena -> pattern registration (AprilTag, markers, chessboard) -> maps & measured
+    verification -> illumination uniformity -> save/activate -> back to experiment mode
+    (camera IR filter, projector red/none, IR backlight on).
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --simulate
+      --previous PREVIOUS   calibration .h5 offering starting values (default:
+                            active calibration)
+      --out OUT
+      --exposure-us EXPOSURE_US
+                            initial camera exposure (default: the experiment
+                            exposure from config.yaml)
+      --autotest DIR        drive every step automatically (simulated rig) and
+                            save screenshots
+      --verify              verification mode: check the active calibration
+                            against the rig as it is now
+      --manual-arena        include the manual projector-arena page (fallback if
+                            the AprilTag fails)
+      --uniformity          uniformity only: re-measure the flat-field of the
+                            active calibration (maps and edges unchanged)
+      --edges               edges only: re-measure the machined rim + coating edge
+                            of the active calibration (maps unchanged)
+      --calibration CALIBRATION
+                            calibration to verify / update: store id or file
+                            (default: the active one)
+      --smoke DIR           real rig: open camera + projector window, screenshot
+                            the filter page and visibility check, quit
+    ```
 
 !!! note "The step list in the help text is short"
     The docstring's step list is a summary. The wizard's real pages (numbered automatically from
@@ -914,10 +976,14 @@ optional arguments:
 | `--smoke DIR` | (Developers) real rig: open camera and projector, screenshot the filter page and the visibility check, quit. | **Drives hardware.** |
 
 ```bash title="Examples"
-python scripts/calibrate.py                                  # full calibration (real rig)
-python scripts/calibrate.py --verify                         # is the active calibration still valid?
-python scripts/calibrate.py --simulate                       # practice, no hardware
-python scripts/calibrate.py --autotest /tmp/cal_shots --out /tmp/cal/cal.h5   # offscreen self-test
+# full calibration (real rig)
+python scripts/calibrate.py
+# is the active calibration still valid?
+python scripts/calibrate.py --verify
+# practice, no hardware
+python scripts/calibrate.py --simulate
+# offscreen self-test
+python scripts/calibrate.py --autotest /tmp/cal_shots --out /tmp/cal/cal.h5
 ```
 
 **Outputs:** a new entry in the [calibration store](../user-guide/calibrations.md)
@@ -950,23 +1016,25 @@ projector screen is not found.
     telling you to recalibrate. Every experiment does the same check automatically
     (the `arena_check` event). See [Focus, live view & arena check](../user-guide/focus-live-view.md).
 
-```text title="python scripts/check_arena.py --help"
-usage: check_arena.py [-h] [--frames FRAMES] [--image IMAGE] [--save SAVE]
+??? example "Full `--help` output"
 
-Check that the physical arena matches the active calibration (IR backlight on, camera IR filter).
+    ```text title="python scripts/check_arena.py --help"
+    usage: check_arena.py [-h] [--frames FRAMES] [--image IMAGE] [--save SAVE]
 
-    python scripts/check_arena.py [--frames 30] [--image path.png]
+    Check that the physical arena matches the active calibration (IR backlight on, camera IR filter).
 
-Grabs frames, takes their per-pixel max (removes flies), detects the arena edge and reports the
-offset of its centre / radius from the calibration in mm. Also run automatically by every
-experiment (tracker stage, event ``arena_check`` in data.h5).
+        python scripts/check_arena.py [--frames 30] [--image path.png]
 
-optional arguments:
-  -h, --help       show this help message and exit
-  --frames FRAMES
-  --image IMAGE    use an image file instead of the camera
-  --save SAVE      write an overlay image here
-```
+    Grabs frames, takes their per-pixel max (removes flies), detects the arena edge and reports the
+    offset of its centre / radius from the calibration in mm. Also run automatically by every
+    experiment (tracker stage, event ``arena_check`` in data.h5).
+
+    optional arguments:
+      -h, --help       show this help message and exit
+      --frames FRAMES
+      --image IMAGE    use an image file instead of the camera
+      --save SAVE      write an overlay image here
+    ```
 
 | Option | Meaning |
 |---|---|
@@ -979,9 +1047,12 @@ The output has four lines: `calibration :` (stored coating edge and machined rim
 `OK` or `WARNING: arena does not match the calibration (moved arena / camera ROI / stale calibration) -> recalibrate`.
 
 ```bash title="Examples"
-python scripts/check_arena.py                               # real camera, 30 frames
-python scripts/check_arena.py --save /tmp/arena_overlay.png  # also save an overlay to look at
-python scripts/check_arena.py --image background.png         # check a saved image
+# real camera, 30 frames
+python scripts/check_arena.py
+# also save an overlay to look at
+python scripts/check_arena.py --save /tmp/arena_overlay.png
+# check a saved image
+python scripts/check_arena.py --image background.png
 ```
 
 | Exit code | Meaning |
@@ -1004,27 +1075,31 @@ python scripts/check_arena.py --image background.png         # check a saved ima
 !!! user "In plain words"
     A focus aid. The projector shows a white grid; a camera window shows a **sharpness** number.
     Turn the camera lens until the number is as high as it goes (the bar fills up to the best value
-    seen so far). Keys: ++q++ or ++esc++ quit, ++g++ grid on/off, ++plus++ / ++minus++ change exposure.
-    The calibration wizard has better focus pages; this is the quick stand-alone version.
+    seen so far).
 
-```text title="python scripts/run_focus.py --help"
-usage: run_focus.py [-h] [--no-camera] [--step STEP]
+Keys: ++q++ or ++esc++ quit, ++g++ grid on/off, ++plus++ / ++minus++ change exposure. The calibration wizard has
+better focus pages; this is the quick stand-alone version.
 
-Focus aid for the projector and the camera.
+??? example "Full `--help` output"
 
-    python scripts/run_focus.py               # projector grid + live camera with sharpness score
-    python scripts/run_focus.py --no-camera   # projector grid only (legacy scripts/focus.py)
+    ```text title="python scripts/run_focus.py --help"
+    usage: run_focus.py [-h] [--no-camera] [--step STEP]
 
-Projector: a 50-px white grid on black (legacy pattern) at the configured projector
-position/size. Camera: live view (experiment exposure, IR backlight on) with the variance
-of the Laplacian inside the arena as a sharpness score — turn the lens to maximise it.
-Keys: q/Esc quit, g toggle grid, +/- change exposure.
+    Focus aid for the projector and the camera.
 
-optional arguments:
-  -h, --help   show this help message and exit
-  --no-camera
-  --step STEP
-```
+        python scripts/run_focus.py               # projector grid + live camera with sharpness score
+        python scripts/run_focus.py --no-camera   # projector grid only (legacy scripts/focus.py)
+
+    Projector: a 50-px white grid on black (legacy pattern) at the configured projector
+    position/size. Camera: live view (experiment exposure, IR backlight on) with the variance
+    of the Laplacian inside the arena as a sharpness score — turn the lens to maximise it.
+    Keys: q/Esc quit, g toggle grid, +/- change exposure.
+
+    optional arguments:
+      -h, --help   show this help message and exit
+      --no-camera
+      --step STEP
+    ```
 
 | Option | Meaning |
 |---|---|
@@ -1049,36 +1124,38 @@ python scripts/run_focus.py --no-camera --step 25
     example as the projector warms up. Leave the rig alone while it runs. It is a developer tool;
     you do not need it for normal experiments.
 
-```text title="python scripts/stability_test.py --help"
-usage: stability_test.py [-h] [--minutes MINUTES] [--interval INTERVAL]
-                         [--load LOAD] [--sequence SEQUENCE]
-                         [--calibration CALIBRATION]
+??? example "Full `--help` output"
 
-Projection stability test against the ACTIVE calibration (no wizard needed).
+    ```text title="python scripts/stability_test.py --help"
+    usage: stability_test.py [-h] [--minutes MINUTES] [--interval INTERVAL]
+                             [--load LOAD] [--sequence SEQUENCE]
+                             [--calibration CALIBRATION]
 
-    python scripts/stability_test.py [--minutes 20] [--interval 30] [--load white|dark] [--calibration F]
+    Projection stability test against the ACTIVE calibration (no wizard needed).
 
-Rig state: camera and projector polarisers in (the camera must see the projector), IR
-backlight is switched off automatically. Keeps the calibration's map fixed and re-measures the
-held-out dot lattice every ``--interval`` seconds; each check is split into shift / scale /
-rotation (projector drift: heat, focus, bumps) and remainder (map error). Between checks the
-projector shows full white (``--load white``, the heat load of calibration) or black.
+        python scripts/stability_test.py [--minutes 20] [--interval 30] [--load white|dark] [--calibration F]
 
-Writes stability_<time>.csv (calibration store logs/) and a plot next to it (.png). Ctrl+C stops early
-and keeps what was measured.
+    Rig state: camera and projector polarisers in (the camera must see the projector), IR
+    backlight is switched off automatically. Keeps the calibration's map fixed and re-measures the
+    held-out dot lattice every ``--interval`` seconds; each check is split into shift / scale /
+    rotation (projector drift: heat, focus, bumps) and remainder (map error). Between checks the
+    projector shows full white (``--load white``, the heat load of calibration) or black.
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --minutes MINUTES
-  --interval INTERVAL   seconds between checks
-  --load LOAD           dark | white | white50 | blue | red | magenta ...
-                        (shown between checks)
-  --sequence SEQUENCE   load sweep, e.g. "dark:300,white25:300,white50:300,whi
-                        te:300,blue:300,dark:300" (load:seconds); overrides
-                        --minutes/--load
-  --calibration CALIBRATION
-                        store id or file (default: the active calibration)
-```
+    Writes stability_<time>.csv (calibration store logs/) and a plot next to it (.png). Ctrl+C stops early
+    and keeps what was measured.
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --minutes MINUTES
+      --interval INTERVAL   seconds between checks
+      --load LOAD           dark | white | white50 | blue | red | magenta ...
+                            (shown between checks)
+      --sequence SEQUENCE   load sweep, e.g. "dark:300,white25:300,white50:300,whi
+                            te:300,blue:300,dark:300" (load:seconds); overrides
+                            --minutes/--load
+      --calibration CALIBRATION
+                            store id or file (default: the active calibration)
+    ```
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1110,58 +1187,60 @@ held-out error per load. Exit code 0 (also after ++ctrl+c++), 1 if the projector
     windows and answer questions in the terminal. Use the [wizard](#calibratepy) instead unless
     a developer asks for this one.
 
-```text title="python scripts/run_calibration.py --help"
-usage: run_calibration.py [-h] [--simulate] [--auto-markers] [--detail DETAIL]
-                          [--squares SQUARES] [--exposure-us EXPOSURE_US]
-                          [--interpolation {cubic,linear}] [--ransac]
-                          [--method {auto,distortion,homography}]
-                          [--reuse-from REUSE_FROM] [--activate] [--out OUT]
+??? example "Full `--help` output"
 
-Rig calibration (legacy FlyProjection methodology) with numeric verification.
+    ```text title="python scripts/run_calibration.py --help"
+    usage: run_calibration.py [-h] [--simulate] [--auto-markers] [--detail DETAIL]
+                              [--squares SQUARES] [--exposure-us EXPOSURE_US]
+                              [--interpolation {cubic,linear}] [--ransac]
+                              [--method {auto,distortion,homography}]
+                              [--reuse-from REUSE_FROM] [--activate] [--out OUT]
 
-    python scripts/run_calibration.py                 # interactive, real rig
-    python scripts/run_calibration.py --auto-markers  # detect the 18 projected dots instead of clicking
-    python scripts/run_calibration.py --simulate      # full dry run on a synthetic rig (no hardware)
+    Rig calibration (legacy FlyProjection methodology) with numeric verification.
 
-Before starting: switch the camera's IR filter OFF (the camera must see the projected
-light; the script checks this and refuses to continue otherwise), and switch it back ON
-afterwards. The IR backlight is switched off during calibration and restored at the end.
+        python scripts/run_calibration.py                 # interactive, real rig
+        python scripts/run_calibration.py --auto-markers  # detect the 18 projected dots instead of clicking
+        python scripts/run_calibration.py --simulate      # full dry run on a synthetic rig (no hardware)
 
-Steps (as in legacy scripts/rig_configuration.py; see docs/legacy-flyprojection.md §3):
-  1. Projector arena: move the mouse on the projector and click points on the edge of the
-     lit arena (>=5; right click undoes; Enter finishes).
-  2. Camera arena: the fitted circle is projected; click its edge in the camera image
-     (>=4; 'q' finishes).
-  3. Detail markers: numbered dots are projected; click them in the camera image in order
-     (or --auto-markers).
-  4. AprilTag -> coarse homography; chessboard -> H_refined (camera -> projector).
-  5. Residual correction maps (homography and distortion) -> composite projector->camera map.
-  6. Verification (new): a chessboard is drawn in *camera* space, projected through each
-     candidate calibration and detected by the camera; the error is reported in px and mm.
-     The method with the lower error is selected (override with --method).
+    Before starting: switch the camera's IR filter OFF (the camera must see the projected
+    light; the script checks this and refuses to continue otherwise), and switch it back ON
+    afterwards. The IR backlight is switched off during calibration and restored at the end.
 
-Output: a new entry in the calibration store (or --out; simulated: a temp folder).
-``--activate`` makes it the active calibration in the store (config.yaml is not edited). Previous values (arena circles, markers)
-can be reused with --reuse-from <calibration.h5> (asked interactively otherwise).
+    Steps (as in legacy scripts/rig_configuration.py; see docs/legacy-flyprojection.md §3):
+      1. Projector arena: move the mouse on the projector and click points on the edge of the
+         lit arena (>=5; right click undoes; Enter finishes).
+      2. Camera arena: the fitted circle is projected; click its edge in the camera image
+         (>=4; 'q' finishes).
+      3. Detail markers: numbered dots are projected; click them in the camera image in order
+         (or --auto-markers).
+      4. AprilTag -> coarse homography; chessboard -> H_refined (camera -> projector).
+      5. Residual correction maps (homography and distortion) -> composite projector->camera map.
+      6. Verification (new): a chessboard is drawn in *camera* space, projected through each
+         candidate calibration and detected by the camera; the error is reported in px and mm.
+         The method with the lower error is selected (override with --method).
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --simulate
-  --auto-markers        detect projected dots instead of clicking them
-  --detail DETAIL
-  --squares SQUARES     chessboard squares per side (legacy 20)
-  --exposure-us EXPOSURE_US
-                        calibration exposure (legacy 40000)
-  --interpolation {cubic,linear}
-  --ransac              robust H_refined fit (legacy: plain least squares)
-  --method {auto,distortion,homography}
-  --reuse-from REUSE_FROM
-                        calibration .h5 to offer previous arena circles /
-                        markers from
-  --activate            make the result the active calibration (calibration
-                        store)
-  --out OUT
-```
+    Output: a new entry in the calibration store (or --out; simulated: a temp folder).
+    ``--activate`` makes it the active calibration in the store (config.yaml is not edited). Previous values (arena circles, markers)
+    can be reused with --reuse-from <calibration.h5> (asked interactively otherwise).
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --simulate
+      --auto-markers        detect projected dots instead of clicking them
+      --detail DETAIL
+      --squares SQUARES     chessboard squares per side (legacy 20)
+      --exposure-us EXPOSURE_US
+                            calibration exposure (legacy 40000)
+      --interpolation {cubic,linear}
+      --ransac              robust H_refined fit (legacy: plain least squares)
+      --method {auto,distortion,homography}
+      --reuse-from REUSE_FROM
+                            calibration .h5 to offer previous arena circles /
+                            markers from
+      --activate            make the result the active calibration (calibration
+                            store)
+      --out OUT
+    ```
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1178,8 +1257,10 @@ optional arguments:
 | `--out FILE` | staging in the store's `.incoming/` | Without `--out` the file is staged in `.incoming/` and **moved** into the store (simulated: `/tmp/flyclops-calibrations-sim/`, never stored; no store: `calibrations/` as a fallback). With `--out` the file stays there and a copy is stored. |
 
 ```bash title="Examples"
-python scripts/run_calibration.py --simulate                       # dry run, no hardware
-python scripts/run_calibration.py --auto-markers --reuse-from "$(python scripts/calibrations.py path 20260204-000000-imported)"   # --reuse-from takes a file path
+# dry run, no hardware
+python scripts/run_calibration.py --simulate
+# --reuse-from takes a file path
+python scripts/run_calibration.py --auto-markers --reuse-from "$(python scripts/calibrations.py path 20260204-000000-imported)"
 ```
 
 Exit code 0 on success. On the real rig the output is stored in the calibration store as a `full`
@@ -1204,30 +1285,32 @@ was written (`no calibration store (rig.state_dir): not activated` with `--activ
     another calibration from the next run; `status … rejected` marks a bad one. Nothing here deletes a
     calibration. Guide: [Managing calibrations](../user-guide/calibrations.md).
 
-```text title="python scripts/calibrations.py --help"
-usage: calibrations.py [-h]
-                       {list,show,activate,status,note,path,add,migrate} ...
+??? example "Full `--help` output"
 
-The calibration store (``<rig.state_dir>/calibrations``; see calibration/store.py).
+    ```text title="python scripts/calibrations.py --help"
+    usage: calibrations.py [-h]
+                           {list,show,activate,status,note,path,add,migrate} ...
 
-    python scripts/calibrations.py list [--all]          # newest first; rejected/superseded only with --all
-    python scripts/calibrations.py show [ID]             # default: the active one
-    python scripts/calibrations.py activate ID           # experiments use it from the next run
-    python scripts/calibrations.py status ID rejected|candidate|superseded [--reason TEXT]
-    python scripts/calibrations.py note ID "text"
-    python scripts/calibrations.py path [ID]             # print the file path (for scripts)
-    python scripts/calibrations.py add FILE --kind imported [--parent ID] [--notes TEXT] [--activate]
-    python scripts/calibrations.py migrate [--from calibrations] [--dry-run]   # one-off: repo folder -> store
+    The calibration store (``<rig.state_dir>/calibrations``; see calibration/store.py).
 
-IDs can be shortened to any unique prefix. Nothing here deletes a calibration: rejected ones stay
-in the store, and the migration sets simulated / test files aside in ``_attic/`` for you to delete.
+        python scripts/calibrations.py list [--all]          # newest first; rejected/superseded only with --all
+        python scripts/calibrations.py show [ID]             # default: the active one
+        python scripts/calibrations.py activate ID           # experiments use it from the next run
+        python scripts/calibrations.py status ID rejected|candidate|superseded [--reason TEXT]
+        python scripts/calibrations.py note ID "text"
+        python scripts/calibrations.py path [ID]             # print the file path (for scripts)
+        python scripts/calibrations.py add FILE --kind imported [--parent ID] [--notes TEXT] [--activate]
+        python scripts/calibrations.py migrate [--from calibrations] [--dry-run]   # one-off: repo folder -> store
 
-positional arguments:
-  {list,show,activate,status,note,path,add,migrate}
+    IDs can be shortened to any unique prefix. Nothing here deletes a calibration: rejected ones stay
+    in the store, and the migration sets simulated / test files aside in ``_attic/`` for you to delete.
 
-optional arguments:
-  -h, --help            show this help message and exit
-```
+    positional arguments:
+      {list,show,activate,status,note,path,add,migrate}
+
+    optional arguments:
+      -h, --help            show this help message and exit
+    ```
 
 | Command | Meaning |
 |---|---|
@@ -1249,7 +1332,8 @@ python scripts/calibrations.py list
 python scripts/calibrations.py show 20261130-115414
 python scripts/calibrations.py activate 20261130-111311-full
 python scripts/calibrations.py status 20250909-135711-imported rejected --reason "stale (Sep 2025)"
-python scripts/calibrations.py path          # /mnt/sda1/FlyCLOPS-rig/calibrations/20261130-115414-ff/calibration.h5
+# /mnt/sda1/FlyCLOPS-rig/calibrations/20261130-115414-ff/calibration.h5
+python scripts/calibrations.py path
 ```
 
 !!! safety "Safety"
@@ -1263,31 +1347,33 @@ python scripts/calibrations.py path          # /mnt/sda1/FlyCLOPS-rig/calibratio
     makes a **new calibration** from such a file whose correction also works at lower brightness
     levels, and stores it in the calibration store. The original is never changed. Re-measuring uniformity in the wizard is still better.
 
-```text title="python scripts/convert_flatfield.py --help"
-usage: convert_flatfield.py [-h] [--out OUT] [--activate] calibration
+??? example "Full `--help` output"
 
-Convert a calibration's old power-law flat-field (before 2026-11-30: exact at full drive
-only) to the response-table model the renderer now uses (all drive levels).
+    ```text title="python scripts/convert_flatfield.py --help"
+    usage: convert_flatfield.py [-h] [--out OUT] [--activate] calibration
 
-    python scripts/convert_flatfield.py <store id | file> [--out F] [--activate]
+    Convert a calibration's old power-law flat-field (before 2026-11-30: exact at full drive
+    only) to the response-table model the renderer now uses (all drive levels).
 
-Stores a NEW calibration (kind ``converted``, parent = the source; the source is never
-modified), or writes ``--out``, with
-``flatfield_gain`` + ``flatfield_response`` built from the source's own measurement: the
-arena-median response at the measured levels (``uniformity_response``) and the per-pixel
-full-drive levels of the old flat-field. Exact at full drive (that is what the old one was
-verified at), model-based below: the response was measured only from 25 % drive, so the
-table is extrapolated as a power law below that. Re-measure uniformity in the wizard for a
-measured table and a verification at every level.
+        python scripts/convert_flatfield.py <store id | file> [--out F] [--activate]
 
-positional arguments:
-  calibration  store id or file
+    Stores a NEW calibration (kind ``converted``, parent = the source; the source is never
+    modified), or writes ``--out``, with
+    ``flatfield_gain`` + ``flatfield_response`` built from the source's own measurement: the
+    arena-median response at the measured levels (``uniformity_response``) and the per-pixel
+    full-drive levels of the old flat-field. Exact at full drive (that is what the old one was
+    verified at), model-based below: the response was measured only from 25 % drive, so the
+    table is extrapolated as a power law below that. Re-measure uniformity in the wizard for a
+    measured table and a verification at every level.
 
-optional arguments:
-  -h, --help   show this help message and exit
-  --out OUT    write a file here instead of storing a new calibration
-  --activate   make the converted calibration the active one
-```
+    positional arguments:
+      calibration  store id or file
+
+    optional arguments:
+      -h, --help   show this help message and exit
+      --out OUT    write a file here instead of storing a new calibration
+      --activate   make the converted calibration the active one
+    ```
 
 | Option | Meaning |
 |---|---|
@@ -1317,28 +1403,30 @@ Exit code 0. See
 The script lives in `scripts/compatibility/` (its own help text still says
 `scripts/import_legacy_calibration.py`).
 
-```text title="python scripts/compatibility/import_legacy_calibration.py --help"
-usage: import_legacy_calibration.py [-h] [--method METHOD] rig_config output
+??? example "Full `--help` output"
 
-Convert the legacy FlyProjection rig_config.json into a native FlyCLOPS-Zero calibration.
+    ```text title="python scripts/compatibility/import_legacy_calibration.py --help"
+    usage: import_legacy_calibration.py [-h] [--method METHOD] rig_config output
 
-    python scripts/import_legacy_calibration.py         /mnt/sda1/Rishika/FlyProjection/configs/rig_config.json         legacy_<date>.h5 [--method distortion|homography|none]
+    Convert the legacy FlyProjection rig_config.json into a native FlyCLOPS-Zero calibration.
 
-Then store it: python scripts/calibrations.py add legacy_<date>.h5 --kind imported [--activate]
+        python scripts/import_legacy_calibration.py         /mnt/sda1/Rishika/FlyProjection/configs/rig_config.json         legacy_<date>.h5 [--method distortion|homography|none]
 
-The output (~a few MB) holds the composed projector->camera backward map plus arena
-geometry and the camera ROI/exposure the calibration was made with. The runtime
-checks the ROI against config.yaml and refuses to run on a mismatch.
+    Then store it: python scripts/calibrations.py add legacy_<date>.h5 --kind imported [--activate]
 
-positional arguments:
-  rig_config
-  output
+    The output (~a few MB) holds the composed projector->camera backward map plus arena
+    geometry and the camera ROI/exposure the calibration was made with. The runtime
+    checks the ROI against config.yaml and refuses to run on a mismatch.
 
-optional arguments:
-  -h, --help       show this help message and exit
-  --method METHOD  projector correction (default: the one chosen in the legacy
-                   file)
-```
+    positional arguments:
+      rig_config
+      output
+
+    optional arguments:
+      -h, --help       show this help message and exit
+      --method METHOD  projector correction (default: the one chosen in the legacy
+                       file)
+    ```
 
 | Option | Meaning |
 |---|---|
@@ -1371,29 +1459,31 @@ python scripts/calibrations.py add legacy_20260204.h5 --kind imported --notes "l
     The default model was made from 16 legacy darkness sessions. Only a developer needs to
     re-run this.
 
-```text title="python scripts/bake_fly_model.py --help"
-usage: bake_fly_model.py [-h] [--name NAME] [--out OUT] [--iters ITERS]
-                         [sessions ...]
+??? example "Full `--help` output"
 
-Bake a fly-behaviour model for the experiment simulator from recorded tracking.
+    ```text title="python scripts/bake_fly_model.py --help"
+    usage: bake_fly_model.py [-h] [--name NAME] [--out OUT] [--iters ITERS]
+                             [sessions ...]
 
-    python scripts/bake_fly_model.py                                   # default: legacy darkness sessions
-    python scripts/bake_fly_model.py /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" --out assets/fly_models/orco.json
+    Bake a fly-behaviour model for the experiment simulator from recorded tracking.
 
-Inputs are session folders (or data.h5 files): FlyCLOPS-Zero sessions or legacy
-FlyProjection sessions. Prefer stimulus-free recordings (darkness) for a baseline: the
-model reproduces locomotion and social spacing, not stimulus responses.
+        python scripts/bake_fly_model.py                                   # default: legacy darkness sessions
+        python scripts/bake_fly_model.py /mnt/sda1/FlyCLOPS-data/<dataset>/<group>/*/ --name "OrcoCsChr baseline" --out assets/fly_models/orco.json
 
-positional arguments:
-  sessions       session folders / data.h5 files (default:
-                 /home/rutalab/chidera/*/*darkness*/data.h5)
+    Inputs are session folders (or data.h5 files): FlyCLOPS-Zero sessions or legacy
+    FlyProjection sessions. Prefer stimulus-free recordings (darkness) for a baseline: the
+    model reproduces locomotion and social spacing, not stimulus responses.
 
-optional arguments:
-  -h, --help     show this help message and exit
-  --name NAME
-  --out OUT
-  --iters ITERS  tuning iterations (walking fraction + social terms)
-```
+    positional arguments:
+      sessions       session folders / data.h5 files (default:
+                     /home/rutalab/chidera/*/*darkness*/data.h5)
+
+    optional arguments:
+      -h, --help     show this help message and exit
+      --name NAME
+      --out OUT
+      --iters ITERS  tuning iterations (walking fraction + social terms)
+    ```
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1412,18 +1502,20 @@ with `simulate_experiment.py --model <file>`. See [Simulator internals](../techn
     pipeline in turn during a synthetic run, and checks that the run always ends cleanly with its
     data readable. Takes several minutes. No hardware.
 
-```text title="python scripts/fault_matrix.py --help"
-usage: fault_matrix.py [-h] [--stages STAGES] [--faults FAULTS] [--at AT]
-                       [--json JSON] [--keep]
+??? example "Full `--help` output"
 
-optional arguments:
-  -h, --help       show this help message and exit
-  --stages STAGES
-  --faults FAULTS
-  --at AT
-  --json JSON
-  --keep           keep session folders of clean cells too
-```
+    ```text title="python scripts/fault_matrix.py --help"
+    usage: fault_matrix.py [-h] [--stages STAGES] [--faults FAULTS] [--at AT]
+                           [--json JSON] [--keep]
+
+    optional arguments:
+      -h, --help       show this help message and exit
+      --stages STAGES
+      --faults FAULTS
+      --at AT
+      --json JSON
+      --keep           keep session folders of clean cells too
+    ```
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1439,7 +1531,8 @@ reported and the stage named, no stage process left, no `/dev/shm/fcz_<pid>_*` r
 `data.h5` opens without repair, and both mp4s decode. One line per cell, then `n/m cells clean`.
 
 ```bash title="Examples"
-python scripts/fault_matrix.py                                         # full matrix, 21 cells (~6 min)
+# full matrix, 21 cells (~6 min)
+python scripts/fault_matrix.py
 python scripts/fault_matrix.py --stages tracker,logger --faults kill --json /tmp/fm.json
 ```
 
@@ -1453,25 +1546,27 @@ See [Testing & fault matrix](../technical/testing.md).
     positions with what the old system logged. Developers run it before and after every change
     to the tracker.
 
-```text title="python scripts/tracker_parity.py --help"
-usage: tracker_parity.py [-h] [--n-targets N_TARGETS]
-                         [--calibration CALIBRATION] [--max-frames MAX_FRAMES]
-                         [--set SET] [--json JSON]
-                         session
+??? example "Full `--help` output"
 
-positional arguments:
-  session
+    ```text title="python scripts/tracker_parity.py --help"
+    usage: tracker_parity.py [-h] [--n-targets N_TARGETS]
+                             [--calibration CALIBRATION] [--max-frames MAX_FRAMES]
+                             [--set SET] [--json JSON]
+                             session
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --n-targets N_TARGETS
-  --calibration CALIBRATION
-                        store id or file (default: the imported legacy
-                        calibration in the store)
-  --max-frames MAX_FRAMES
-  --set SET             tracker.<key>=value overrides
-  --json JSON
-```
+    positional arguments:
+      session
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --n-targets N_TARGETS
+      --calibration CALIBRATION
+                            store id or file (default: the imported legacy
+                            calibration in the store)
+      --max-frames MAX_FRAMES
+      --set SET             tracker.<key>=value overrides
+      --json JSON
+    ```
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1503,36 +1598,38 @@ Check the exact `tracker.*` key names in [Configuration keys](configuration.md) 
     often the new code makes the same decisions (lasso shapes, "in task", "engaged"). Developers
     use it after changing `experiments/trail/task.py`.
 
-```text title="python -m experiments.trail.legacy_parity --help"
-usage: legacy_parity.py [-h] [--calibration CALIBRATION]
-                        [--max-frames MAX_FRAMES]
-                        sessions [sessions ...]
+??? example "Full `--help` output"
 
-Replay recorded legacy FlyProjection trail sessions through the FlyCLOPS-Zero paradigm code.
+    ```text title="python -m experiments.trail.legacy_parity --help"
+    usage: legacy_parity.py [-h] [--calibration CALIBRATION]
+                            [--max-frames MAX_FRAMES]
+                            sessions [sessions ...]
 
-    python -m experiments.trail.legacy_parity <legacy_session_dir> [--calibration ID|FILE]
+    Replay recorded legacy FlyProjection trail sessions through the FlyCLOPS-Zero paradigm code.
 
-Checks (legacy logged everything needed except the encounter timers, which are rebuilt from
-the logged state sequence with the legacy rules):
+        python -m experiments.trail.legacy_parity <legacy_session_dir> [--calibration ID|FILE]
 
-A. Lasso generation: at every frame where legacy created a lasso, ``make_lasso`` fed the
-   logged estimate must produce the same path (legacy stored it as uint16 camera px).
-B. One-step state prediction: from the logged state at frame i-1 (+ rebuilt timer) and the
-   inputs at frame i, ``TrailTask.step`` must reproduce the logged ``intask``/``engagement``.
-   The legacy "red under the fly" pixel value is injected, so this tests the logic.
-C. Geometry vs pixel readback: how often FlyCLOPS-Zero's geometric on-stimulus test agrees
-   with legacy's previous-frame pixel readback (differences = one-frame lag + edges).
+    Checks (legacy logged everything needed except the encounter timers, which are rebuilt from
+    the logged state sequence with the legacy rules):
 
-positional arguments:
-  sessions
+    A. Lasso generation: at every frame where legacy created a lasso, ``make_lasso`` fed the
+       logged estimate must produce the same path (legacy stored it as uint16 camera px).
+    B. One-step state prediction: from the logged state at frame i-1 (+ rebuilt timer) and the
+       inputs at frame i, ``TrailTask.step`` must reproduce the logged ``intask``/``engagement``.
+       The legacy "red under the fly" pixel value is injected, so this tests the logic.
+    C. Geometry vs pixel readback: how often FlyCLOPS-Zero's geometric on-stimulus test agrees
+       with legacy's previous-frame pixel readback (differences = one-frame lag + edges).
 
-optional arguments:
-  -h, --help            show this help message and exit
-  --calibration CALIBRATION
-                        store id, original file name, or file (default: the
-                        imported legacy calibration)
-  --max-frames MAX_FRAMES
-```
+    positional arguments:
+      sessions
+
+    optional arguments:
+      -h, --help            show this help message and exit
+      --calibration CALIBRATION
+                            store id, original file name, or file (default: the
+                            imported legacy calibration)
+      --max-frames MAX_FRAMES
+    ```
 
 Run it **from the repo root** (it is a module of the `experiments` package). Options:
 `sessions` (one or more legacy session folders), `--calibration` (default `legacy_20260204.h5`, the
@@ -1551,7 +1648,9 @@ python -m experiments.trail.legacy_parity /home/rutalab/chidera/<date>/<trail_se
 
 ## Tests
 
-The test suite is not a script but is part of the daily developer loop:
+The test suite checks the whole software (camera to data files) on a synthetic camera and a simulated rig, so it needs no
+hardware; a developer runs it after every code change. It is not a script but is part
+of the daily developer loop:
 
 ```bash
 python -m pytest -q tests                  # everything, hardware-free (~4.5 min)

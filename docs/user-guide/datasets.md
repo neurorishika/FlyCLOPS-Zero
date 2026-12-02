@@ -39,6 +39,13 @@ Use a name that says *what* and *which experiment*, e.g. `OrcoCsChr_gradient`,
 `Gr5a_trail_blueback_2027`. Avoid spaces (they cannot be typed). The experiment is stored
 anyway, so the name is for people.
 
+??? tech "Under the hood: datasets and names"
+    `DataRoot` and `Dataset` in `src/flyclopszero/datasets/store.py`. `DataRoot.create()` checks the name
+    against `NAME_RE` (`^[A-Za-z0-9][A-Za-z0-9_.-]*$`, and not starting with `_`), refuses an existing
+    folder, writes `dataset.yaml` (no groups, status `active`, empty defaults dropped) and an empty
+    `runs.csv`. The experiment is resolved to its id first (`experiments/registry.py: resolve`, so a legacy
+    name works) and is read back as `Dataset.experiment`; nothing in the code changes it later.
+
 ---
 
 ## Groups
@@ -60,8 +67,8 @@ males and females of a group share its folder, but they are counterbalanced sepa
 a run whose group is new to the dataset, the console asks:
 
 > **OrcoCsChr [ATR]** (genotype × manipulation) is not yet part of dataset
-> **OrcoCsChr_gradient** (strip/gradient_motion).
-> Groups in this dataset: OrcoCsChr. Similar groups: OrcoCsChr
+> **OrcoCsChr_gradient** (strip/gradient_motion).<br>
+> Groups in this dataset: OrcoCsChr. Similar groups: OrcoCsChr<br>
 > Add this group to the dataset, or choose another dataset?
 
 with **Add group to dataset**, **Choose another dataset** and **Cancel**. See
@@ -111,9 +118,17 @@ The files in a session folder are explained in [Your data files](data-outputs.md
     `metadata.json`. The run's `metadata.json` is the record of what was run. `runs.csv`
     is rebuilt from the `metadata.json` files.
 
+??? tech "Under the hood"
+    `DataRoot(path)` lists every sub-folder with a `dataset.yaml` as a dataset; `_unassigned/` is
+    `DataRoot.unassigned_dir`. `Dataset.session_dirs()` counts only `<group>/<run_tag>/` folders that
+    contain a `metadata.json`, and `Dataset.runs()` loads those files, so a folder without one is
+    ignored. The data folder is `--data-dir`, the console's remembered folder, or `config.yaml: data_dir`.
+
 ### `dataset.yaml`
 
-A real one, as created by the `create` command below:
+The dataset's own settings: its experiment, its confirmed groups, a description and the values used
+to prefill the form. The software writes it; you normally only read it. A real one, as created by the
+`create` command below:
 
 ```yaml title="/mnt/sda1/FlyCLOPS-data/OrcoCsChr_gradient/dataset.yaml"
 name: OrcoCsChr_gradient
@@ -148,6 +163,13 @@ Each run is named by its **run tag**:
 Unusual characters in the experimenter are replaced by `-`. If a folder with that tag
 already exists, the run number is increased.
 
+??? tech "Under the hood"
+    `schema.run_tag(pre)` in `src/flyclopszero/datasets/schema.py`; experimenter and rig id pass through
+    `_token()` (anything outside `A-Z a-z 0-9 . + -` becomes `-`). The loop code comes from
+    `LOOP_CODES` (`closed` → `co`, `open` → `ol`, `mixed` → `mixed`) applied to the experiment's `LOOP`.
+    The run number is `DataRoot.next_run_number(date, rig_id)`: the highest `run_number` of that day and
+    rig in any dataset, plus one; `prepare_run` raises it further while the folder exists.
+
 ### `runs.csv`
 
 One row per run, oldest first. It has the lab behavioural-template columns, then
@@ -174,6 +196,12 @@ Open it in a spreadsheet program to see the whole project. **Do not edit it**: i
 overwritten after every run and review. To fix a run's details, review the run again.
 `python scripts/datasets.py reindex NAME` rebuilds it by hand.
 
+??? tech "Under the hood"
+    `Dataset.write_index()` (`datasets/store.py`): columns `schema.TEMPLATE_COLUMNS` then `EXTRA_COLUMNS`,
+    one row per `metadata.json`, `group` from `group_label(pre)`, `order` from `balance.order.order`,
+    `session` relative to the dataset folder. Written atomically (temp file, then rename), so a crash
+    never leaves half a file.
+
 ---
 
 ## Managing datasets: `scripts/datasets.py`
@@ -191,6 +219,15 @@ python scripts/datasets.py [--data-dir PATH] reindex NAME
 
 `--data-dir` goes **before** the command word. Without it, the data folder is `data_dir`
 from `config.yaml` (not the folder remembered by the console).
+
+??? tech "Under the hood"
+    `scripts/datasets.py` is a thin `argparse` front end on `DataRoot` / `Dataset`
+    (`datasets/store.py`): `create` → `DataRoot.create`, `archive`/`unarchive` → `Dataset.set_archived`,
+    `reindex` → `Dataset.write_index`, `review` → `datasets/form.py: review_runs` (Qt form) then
+    `write_index`. Three more sub-commands: `lock SESSION_DIR` / `unlock SESSION_DIR`
+    (`lock_session` / `unlock_session`, see [Locked sessions](data-outputs.md#locked-sessions)) and
+    `prune-unassigned [--days N] [--dry-run]` ([below](#test-runs-data_unassigned)). It only writes
+    under the data folder and needs no hardware.
 
 ### `create`
 
@@ -245,6 +282,11 @@ rejected run also shows `(category: reason)`. The review states are:
 
 The **cells** block counts the runs per balancing cell. Use it to see how far each group ×
 sex has got, e.g. towards the planned number of included runs.
+
+??? tech "Under the hood"
+    The review state is `run_state(meta)` in `datasets/store.py`: `rejected` if `post.decision` is
+    `reject`; `included` if `include` and `run.status` is `completed`, else `incomplete`; otherwise
+    `awaiting_review`. The cells are `schema.balance_cell(pre, experiment)` counted per state.
 
 ### `review`
 
@@ -321,31 +363,40 @@ Runs that are only for testing never go into a dataset and have no forms or revi
 - `--headless` or `--fit-duration N` (schedule squeezed into N seconds, for hardware checks);
 - `--no-metadata`.
 
-They are saved to `<data folder>/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`
-(`/mnt/sda1/FlyCLOPS-data/_unassigned/` on the rig; the 15 older test runs from the repository's
-`data/_unassigned/` were moved there on 2026-11-30),
-e.g. `_unassigned/20261130_114809_strip-gradient_motion/`. Only for these runs you can set
-`--n-targets N` (number of flies) and `--name TEXT` (folder suffix). With a dataset, the
-flies come from the form; using those flags there is an error:
+Where they are saved:
+
+- `<data folder>/_unassigned/<YYYYMMDD_HHMMSS>_<experiment>[_<name>]/`, e.g.
+  `_unassigned/20261130_114809_strip-gradient_motion/`.
+- On the rig that is `/mnt/sda1/FlyCLOPS-data/_unassigned/`. The 15 older test runs from the
+  repository's `data/_unassigned/` were moved there on 2026-11-30.
+
+Only for these runs you can set `--n-targets N` (number of flies) and `--name TEXT` (folder
+suffix), for example:
+
+```bash
+python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --duration 30 --n-targets 3 --name practice
+```
+
+With a dataset, the flies come from the form; using those flags there is an error:
 `error: --n-targets / --name are for test runs; in a dataset the flies come from the metadata`.
 
 !!! info "Old test runs are trimmed automatically"
-    A test run's `data.h5`, videos and calibration copy are only useful for a while. At the start of
-    every run, test runs **older than 14 days** (`unassigned_keep_days` in `config.yaml`; 0 = never)
-    lose those files; `summary.json` (latency, drops), `session.json` (config, code version),
-    `logs/`, the experiment snapshot and result files are kept, plus a `PRUNED.json` listing what
-    was removed. **Runs given `--name` are kept whole** (use a name for a deliberate A/B or
-    hardware test you may want to look at again). Runs still running or without a summary, and all
-    dataset runs, are never touched. By hand:
+    A test run's `data.h5`, videos and calibration copy are only useful for a while. At the start
+    of every run, test runs **older than 14 days** lose those files (`unassigned_keep_days` in
+    `config.yaml`; 0 = never).
+
+    - **Kept:** `summary.json` (latency, drops), `session.json` (config, code version), `logs/`,
+      the experiment snapshot and result files, plus a `PRUNED.json` listing what was removed.
+    - **Runs given `--name` are kept whole** (use a name for a deliberate A/B or hardware test
+      you may want to look at again).
+    - **Never touched:** runs still running or without a summary, and all dataset runs.
+
+    By hand:
 
     ```bash
     python scripts/datasets.py prune-unassigned --dry-run      # what would go
     python scripts/datasets.py prune-unassigned [--days N]
     ```
-
-```bash
-python scripts/run_experiment.py strip/gradient_motion --camera synthetic --headless --duration 30 --n-targets 3 --name practice
-```
 
 !!! warning
     With `--console`, even a synthetic-camera rehearsal **is recorded into the dataset you
@@ -353,6 +404,14 @@ python scripts/run_experiment.py strip/gradient_motion --camera synthetic --head
     folder.
 
 Test runs do not count for anything and can be deleted when no longer needed (ask first).
+
+??? tech "Under the hood"
+    Pruning is `prune_unassigned()` in `datasets/store.py`, called each time `scripts/run_experiment.py`
+    starts (not with `--autotest`; a failure never blocks the run) and by `datasets.py prune-unassigned`.
+    It skips folders without `session.json` + `summary.json` or with a `PRUNED.json`, keeps runs whose
+    folder name carries a `--name` suffix, ages runs by the `summary.json` modification time, and removes
+    `data.h5`, `data_legacy.h5`, `calibration.h5` and `*.mp4`. Which runs count as test runs:
+    [Your first run → Step 2](../getting-started/first-run.md#step-2-a-scripted-test-run).
 
 ---
 
@@ -378,6 +437,12 @@ Lab-wide options are in `config.yaml` under `backup:`: destination, time, whethe
 archived datasets and test runs are included, and a bandwidth limit. After changing `time`, run
 `python scripts/backup_data.py install` again.
 
+??? tech "Under the hood"
+    `scripts/backup_data.py` calls `src/flyclopszero/datasets/backup.py` (`run_backup`: one `rsync`
+    per dataset plus one for the calibration store, never `--delete`); the nightly start is the systemd
+    user timer `flyclops-backup.timer`. Details: [Your data files → Backing up](data-outputs.md#backing-up)
+    and [Datasets internals → Backups](../technical/datasets.md#backups).
+
 ---
 
 ## Runs without the console: `--metadata pre.json`
@@ -399,11 +464,15 @@ Example, based on `tests/test_datasets.py`:
  "temperature": 23.5, "humidity": 48}
 ```
 
-Field names are those of `metadata.json: pre`: `sex` (`male`/`female`/`mixed`),
-`num_males`, `num_females`, `genotype_<sex>`, `manipulation_<sex>`, `dob_<sex>` (YYYYMMDD,
-**not** age), `starvation_h`, `experimenter`, `temperature`, `humidity`, `notes`, and
-`females_differ` for mixed runs. `date`, `time`, `run_number`, `rig_id`, `loop`, `run_tag`
-and `experiment` in the file are ignored. `--dataset` overrides the file's `dataset`.
+Field names are those of `metadata.json: pre`:
+
+- `sex` (`male`/`female`/`mixed`), `num_males`, `num_females`;
+- `genotype_<sex>`, `manipulation_<sex>`, `dob_<sex>` (YYYYMMDD, **not** age);
+- `starvation_h`, `experimenter`, `temperature`, `humidity`, `notes`;
+- `females_differ` for mixed runs.
+
+`date`, `time`, `run_number`, `rig_id`, `loop`, `run_tag` and `experiment` in the file are
+ignored. `--dataset` overrides the file's `dataset`.
 
 If the group is new to the dataset, the run refuses to start:
 

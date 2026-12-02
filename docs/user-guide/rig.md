@@ -4,37 +4,57 @@
     The rig has six parts that work together: a **camera** that films the flies, an **IR
     backlight** that makes the flies visible to the camera, a **projector** that shows the
     stimulus, the **arena** the flies walk in, an **LED panel** (kept dark), and the **PC** that
-    runs everything. This page explains what each part does, which settings belong to it, and
-    which filter positions to use.
+    runs everything.
+
+This page explains what each part does, which settings belong to it, and which filter positions
+to use.
 
 ## How the parts connect
 
 The diagram shows how the parts are **connected**, not where they physically sit on the bench.
 
 ```mermaid
-flowchart LR
-    subgraph Arena["Arena (75 mm radius)"]
-      F["🪰 flies"]
-    end
-    IR["IR backlight<br/>(Kasa smart plug<br/>192.168.0.1)"] -- "infrared light<br/>(flies can't see it)" --> Arena
-    Arena -- "image through filter:<br/>IR (experiments) /<br/>polariser (calibration)" --> CAM["Basler camera<br/>2048×2048 @ ~108 fps<br/>(5GigE)"]
-    CAM -- "Ethernet" --> PC["Rig PC<br/>NVIDIA GPU"]
-    PC -- "display DP-1<br/>59.81 Hz" --> PROJ["Projector<br/>1280×800<br/>filter: red / none / polariser"]
+flowchart TB
+    IR["IR backlight<br/>(Kasa smart plug)"] -- "infrared light" --> Arena["Arena<br/>🪰 flies"]
+    PC["Rig PC"] -- "network: on/off" --> IR
+    Arena -- "image through filter" --> CAM["Basler camera"]
+    CAM -- "Ethernet" --> PC
+    PC -- "display DP-1" --> PROJ["Projector"]
     PROJ -- "stimulus light" --> Arena
-    PC -- "network: switch on/off" --> IR
-    PC -- "network + SSH" --> PI["Raspberry Pi<br/>flyprojection-server"]
-    PI --> LED["LED panel<br/>64×8 WS2812B<br/>(kept black)"]
+    PC -- "network + SSH" --> PI["Raspberry Pi"]
+    PI --> LED["LED panel<br/>(kept black)"]
     PC -- "DisplayPort / HDMI" --> MON["Operator monitor<br/>(run console)"]
 ```
+
+The details behind each box:
+
+| Part | Details |
+|---|---|
+| Arena | 75 mm radius |
+| IR backlight | Kasa smart plug at 192.168.0.1; infrared light, which flies can't see |
+| Camera | Basler, 2048×2048 at ~108 fps, 5GigE; filter IR (experiments) or polariser (calibration) |
+| Rig PC | NVIDIA GPU |
+| Projector | 1280×800 at 59.81 Hz on display DP-1; filter red / none / polariser |
+| Raspberry Pi | `flyprojection-server` |
+| LED panel | 64×8 WS2812B |
 
 The physical parts (CAD drawings, part numbers, bill of materials) are in the [Hardware](../hardware/index.md)
 section. The connection schematic below shows the same links with their software settings.
 
 <figure markdown="span">
-  ![Connection schematic](../assets/hardware/schematics/connections.svg){ loading=lazy width="900" }
+  [![Connection schematic](../assets/hardware/schematics/connections.svg){ loading=lazy width="900" }](../assets/hardware/schematics/connections.svg)
   <figcaption>What is connected to the rig PC, and through which setting. Solid: direct cable; purple dashed: network;
-  orange: mains power through the smart plug. Sources for every link: [Hardware → Connections](../hardware/index.md#connections).</figcaption>
+  orange: mains power through the smart plug. <i>Click the image to enlarge.</i></figcaption>
 </figure>
+
+Sources for every link: [Hardware → Connections](../hardware/index.md#connections).
+
+??? tech "Under the hood"
+    Each link is one config key and one module: camera `camera:` → `camera/basler.py` (pypylon);
+    projector `display.sync_display` (`DP-1`), `display.position` → `projection/gl_renderer.py`;
+    IR plug `hardware.ir_backlight.host` → `io/power.py` (`KasaPlug`, python-kasa); LED panel
+    `hardware.led_panel.host` / `.port` → `io/led.py` (TCP, client started over SSH). The plug and the
+    panel are set up by `setup_hardware()` in `run/session.py`, only for Basler-camera runs.
 
 ## Filter positions
 
@@ -56,6 +76,12 @@ the most common thing to forget.
       shows up.
     - The two polarisers are rotated until there is **no saturated glare spot** (a bright
       reflection of the projector lens).
+
+??? tech "Under the hood"
+    No filter has a sensor: the software never knows the filter positions. It only switches the IR
+    backlight (runs: `setup_hardware()` in `run/session.py`; wizard: `rig.set_backlight()` per page in
+    `calibration/gui.py`). A wrong filter therefore shows up indirectly: no flies detected / clock never
+    starts in a run, or failed visibility and registration checks in the wizard.
 
 ## Camera
 
@@ -103,10 +129,12 @@ the most common thing to forget.
 ## IR backlight
 
 !!! user "In plain words"
-    An infrared light behind the arena (on the side facing away from the camera) makes it glow brightly for the camera, so the
-    flies appear as dark shapes. Flies cannot see infrared. It is plugged into a **Kasa smart
-    plug**; each run switches it on before the camera starts, and off at the end. If the plug
-    cannot be switched on, the run **will not start**.
+    A strip of infrared LEDs (850 nm) under the arena makes it glow brightly for the camera, so the
+    flies appear as dark shapes. Flies cannot see infrared. A dimmer on its cable sets the
+    brightness ([details](../hardware/arena.md#ir-backlight)).
+
+It is plugged into a **Kasa smart plug**. Each run switches it on before the camera starts, and
+off at the end. If the plug cannot be switched on, the run **will not start**.
 
 ??? tech "Under the hood"
     ```yaml
@@ -124,12 +152,16 @@ the most common thing to forget.
 ## Projector
 
 !!! user "In plain words"
-    The projector shows the stimulus on the arena floor. It is the PC's second screen. It shows
-    1280 × 800 pixels and refreshes 59.81 times a second. The image is pre-distorted using the
-    calibration, so shapes land in the right place in millimetres, and evened out (flat-field)
-    so the same brightness setting looks the same everywhere in the arena. Outside the arena the
-    image is black.
+    The projector shows the stimulus on the arena floor. It is the PC's second screen. The image
+    is corrected using the calibration, so shapes land in the right place and with the same
+    brightness everywhere.
 
+- 1280 × 800 pixels, refreshed 59.81 times a second.
+- The image is pre-distorted using the calibration, so shapes land in the right place in
+  millimetres.
+- It is evened out (flat-field), so the same brightness setting looks the same everywhere in
+  the arena.
+- Outside the arena the image is black.
 - Filter positions: none / polariser / red.
 - Connected as display output **DP-1**.
 
@@ -175,7 +207,8 @@ the most common thing to forget.
 ## LED panel
 
 !!! user "In plain words"
-    A small LED matrix controlled by a Raspberry Pi called **flyprojection-server**. All current
+    A ring of LEDs around the arena (two 8 × 32 WS2812B matrices) controlled by a Raspberry Pi
+    called **flyprojection-server**. All current
     experiments keep it **black (off)**, just as the old system did. Each run connects to it and
     sends a black image; if the program on the Pi is not running, the run starts it over the
     network. If that fails, the run **continues** with a warning.

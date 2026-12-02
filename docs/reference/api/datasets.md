@@ -2,23 +2,37 @@
 
 !!! user "In plain words"
     How runs are filed. A *dataset* is one experiment plus the fly groups you test with it; a *group* is a genotype
-    with its manipulation (for example `OrcoCsChr [ATR]`). Every run gets a `metadata.json` describing the flies, the
-    conditions and your review. This package defines those fields, fills most of them in for you, stores the folders
-    and draws the setup and review forms in the run console. Day-to-day use: [Datasets & groups](../../user-guide/datasets.md)
+    with its manipulation (for example `OrcoCsChr [ATR]`). Day-to-day use: [Datasets & groups](../../user-guide/datasets.md)
     and [Reviewing a run](../../user-guide/review.md).
 
-!!! tech "Overview"
-    | Module | Purpose | Key names |
-    |---|---|---|
-    | `datasets.schema` | The run metadata schema (`schema: flyclopszero.run_metadata`, `schema_version: 1`): the lab template fields plus FlyCLOPS-Zero fields, sections `pre` / `balance` / `run` / `post`. Pure functions: run tag, group label and folder, balancing cell, DOB from age, normalisation and validation of `pre`. | `run_tag`, `group_label`, `group_folder`, `balance_cell`, `normalise_pre`, `validate_pre`, `dob_from_age`, `age_days`, `cohort_of`, `cohort_label` |
-    | `datasets.store` | Datasets on disk: `DataRoot` (the data folder: list, create, `_unassigned/`, run numbers per rig per day, vocabularies) and `Dataset` (`dataset.yaml`, explicit groups, `runs()`, `order_history(cell)` for counterbalancing, `awaiting_review`, `write_index` → `runs.csv`). `counts_for_balancing` = completed and included. JSON writes are atomic. | `DataRoot`, `Dataset`, `load_meta`, `save_meta`, `new_meta`, `run_state`, `counts_for_balancing` |
-    | `datasets.autofill` | Smart defaults for the setup form, most specific first: system values; this dataset's last run (sex, counts, cohort, starvation, experimenter); today's last run on this rig (temperature, humidity); dataset defaults; lab defaults (`config.yaml: metadata`). | `suggest_pre`, `cohorts` |
-    | `datasets.form` | PySide2 panels used by the run console and `scripts/datasets.py review`: `SetupPanel` (dataset + flies; problems listed inline keep Start disabled), `ReviewPanel` (outcome, corrections, include/reject), dialogs for new datasets and groups, vocabulary confirmation. | `SetupPanel`, `ReviewPanel`, `MetadataFields`, `GroupDialog`, `NewDatasetDialog`, `apply_review`, `review_runs` |
-    | `datasets.backup` | The nightly backup behind `scripts/backup_data.py`: what to copy (`plan`: datasets except `dataset.yaml: backup: false`, finished sessions only, calibration store), the one-way rsync (`rsync_command`, `run_backup`; nothing deleted, copies read-only, mtimes re-stamped for the SMB share), waiting out a live run (`active_runs`, `wait_for_idle`), the lock and history (`BackupLock`, `record` → `history.jsonl`, `last.json`, `last_ok.json`) and the systemd user units (`unit_files`). Settings: `config.yaml: backup` over `DEFAULTS`. | `DEFAULTS`, `settings`, `plan`, `run_backup`, `session_finished`, `set_dataset_backup`, `active_runs`, `wait_for_idle`, `unit_files` |
+Every run gets a `metadata.json` describing the flies, the conditions and your review. This package defines those
+fields, fills most of them in for you, stores the folders and draws the setup and review forms in the run console.
 
-    File formats (`dataset.yaml`, `runs.csv`, `metadata.json`): [Data files & tables](../data-files.md).
-    Design and rules (group confirmation, review lock, counterbalancing cell):
-    [Datasets & metadata internals](../../technical/datasets.md).
+## Overview
+
+- **`datasets.schema`**: Defines what is recorded about each run (flies, conditions, outcome, review) and checks the entries before a run starts. The run metadata schema (`schema: flyclopszero.run_metadata`, `schema_version: 1`): the lab template fields plus FlyCLOPS-Zero fields, sections `pre` / `balance` / `run` / `post`. Pure functions: run tag, group label and folder, balancing cell, DOB from age, normalisation and validation of `pre`.
+
+    *Key names:* `run_tag`, `group_label`, `group_folder`, `balance_cell`, `normalise_pre`, `validate_pre`, `dob_from_age`, `age_days`, `cohort_of`, `cohort_label`
+
+- **`datasets.store`**: Keeps datasets on disk: their folders, `dataset.yaml`, `runs.csv` and the run numbering. Datasets on disk: `DataRoot` (the data folder: list, create, `_unassigned/`, run numbers per rig per day, vocabularies) and `Dataset` (`dataset.yaml`, explicit groups, `runs()`, `order_history(cell)` for counterbalancing, `awaiting_review`, `write_index` → `runs.csv`). `counts_for_balancing` = completed and included. JSON writes are atomic.
+
+    *Key names:* `DataRoot`, `Dataset`, `load_meta`, `save_meta`, `new_meta`, `run_state`, `counts_for_balancing`
+
+- **`datasets.autofill`**: Pre-fills the run form from earlier runs, so you only change what is new. Smart defaults for the setup form, most specific first: system values; this dataset's last run (sex, counts, cohort, starvation, experimenter); today's last run on this rig (temperature, humidity); dataset defaults; lab defaults (`config.yaml: metadata`).
+
+    *Key names:* `suggest_pre`, `cohorts`
+
+- **`datasets.form`**: The run form and the review form you fill in. PySide2 panels used by the run console and `scripts/datasets.py review`: `SetupPanel` (dataset + flies; problems listed inline keep Start disabled), `ReviewPanel` (outcome, corrections, include/reject), dialogs for new datasets and groups, vocabulary confirmation.
+
+    *Key names:* `SetupPanel`, `ReviewPanel`, `MetadataFields`, `GroupDialog`, `NewDatasetDialog`, `apply_review`, `review_runs`
+
+- **`datasets.backup`**: The nightly copy of run data and calibrations to the lab share. The nightly backup behind `scripts/backup_data.py`: what to copy (`plan`: datasets except `dataset.yaml: backup: false`, finished sessions only, calibration store), the one-way rsync (`rsync_command`, `run_backup`; nothing deleted, copies read-only, mtimes re-stamped for the SMB share), waiting out a live run (`active_runs`, `wait_for_idle`), the lock and history (`BackupLock`, `record` → `history.jsonl`, `last.json`, `last_ok.json`) and the systemd user units (`unit_files`). Settings: `config.yaml: backup` over `DEFAULTS`.
+
+    *Key names:* `DEFAULTS`, `settings`, `plan`, `run_backup`, `session_finished`, `set_dataset_backup`, `active_runs`, `wait_for_idle`, `unit_files`
+
+File formats (`dataset.yaml`, `runs.csv`, `metadata.json`): [Data files & tables](../data-files.md).
+Design and rules (group confirmation, review lock, counterbalancing cell):
+[Datasets & metadata internals](../../technical/datasets.md).
 
 ## Example: group labels and folders
 

@@ -4,14 +4,20 @@
 
 !!! user "In plain words"
     The rig has two "eyes" that must agree: the **camera** sees where the flies are, the **projector**
-    draws the stimulus. Calibration teaches the computer exactly which projector pixel lands on which
-    point of the arena, how many millimetres one camera pixel is, and how to make the projected light
-    equally bright everywhere. If calibration is wrong, a stimulus meant to be under a fly lands next
-    to it, and "50 % red" is brighter on one side of the arena than the other.
+    draws the stimulus. Calibration makes them agree. The wizard walks you through 11 steps, and every
+    step tells you in colour whether it is good (green), borderline (orange) or bad (red).
 
-    The wizard walks you through 11 steps. Most are automatic: you turn a few filters, move or focus
-    the camera and projector by hand, click a few dots, and press buttons. Every step tells you in
-    colour whether it is good (green), borderline (orange) or bad (red).
+Calibration teaches the computer three things:
+
+- exactly which projector pixel lands on which point of the arena;
+- how many millimetres one camera pixel is;
+- how to make the projected light equally bright everywhere.
+
+If calibration is wrong, a stimulus meant to be under a fly lands next to it, and "50 % red" is
+brighter on one side of the arena than the other.
+
+Most steps are automatic. Your part: turn a few filters, move or focus the camera and projector by
+hand, click a few dots, and press buttons.
 
 Start it with:
 
@@ -53,6 +59,14 @@ If the projector output is not found, the script stops with
 | Projector lamp/LED, colour mode or picture settings changed | `--uniformity` at least; `--verify` afterwards. |
 | Training a new person | `scripts/calibrate.py --simulate` (no hardware, [below](#rehearse-on-a-simulated-rig-training)). |
 
+??? tech "Under the hood"
+    The ROI guard is `Calibration.check_camera_roi()` (`calibration/model.py`), called by the run session
+    for Basler runs: it raises when the camera size or ROI offset differs from the calibration's. The
+    `arena_check` warning comes from the tracker stage (`processes/tracker_process.py`), which compares the
+    IR-visible arena edge with the calibration's circle. The modes in the table are flags of
+    `scripts/calibrate.py` that pick a page list in `calibration/gui.py`: `CALIBRATION_PAGES` (default),
+    `VERIFY_PAGES`, `EDGE_PAGES`, `UNIFORMITY_PAGES`.
+
 ## What you need
 
 - [x] The rig switched on: camera, projector, IR backlight plug, operator monitor.
@@ -82,6 +96,13 @@ If the projector output is not found, the script stops with
       The wizard handles this itself: before registration it shows black and **waits until the projector
       has cooled** (up to 4 minutes, countdown on screen). Do not skip it by restarting the step.
 
+??? tech "Under the hood"
+    The cooling wait is `CalibrationEngine.wait_for_cool_projector()` (`calibration/procedure.py`): if a
+    bright full field was shown within `cooldown_s` (240 s on the real rig, 0 on `SimulatedRig`), it shows
+    black until that time has passed; it runs at the start of registration. Saving goes through
+    `CalibrationStore.add()` (`calibration/store.py`), which never overwrites an entry and makes the new
+    file read-only.
+
 ## The filters: which position when
 
 Rig filters are turned **by hand**. The wizard tells you on each page, but here is the whole picture:
@@ -99,11 +120,19 @@ Rig filters are turned **by hand**. The wizard tells you on each page, but here 
     glare disappear while the normal (diffuse) light stays visible. The camera must still **see the
     projected light**; that is why the IR filter is off for calibration.
 
+??? tech "Under the hood"
+    The software cannot see or move the filters; each page only switches what it controls on entering:
+    the IR backlight (`rig.set_backlight()`, the Kasa plug when `hardware.ir_backlight.enabled`), the
+    projector image and the camera exposure. The camera pages (`SetupPage`, `CameraPositionPage`,
+    `CameraFocusPage`) switch the backlight on; `FilterPage`, `ProjectorFocusPage` and the manual arena
+    page switch it off (`calibration/gui.py`). A wrong filter shows up as failed checks (e.g. no projected
+    light seen), not as an error about the filter.
+
 ## The window
 
 <figure markdown="span">
-  ![Calibration wizard, setup page with numbered callouts](../assets/screenshots/calib/01_setup_ann.png){ loading=lazy width="900" }
-  <figcaption>Step 1, Setup (simulated rig). ① step list ② rig information ③ previous calibration file + Browse ④ Load previous values ⑤ live camera view ⑥ log ⑦ Back / Next.</figcaption>
+  [![Calibration wizard, setup page with numbered callouts](../assets/screenshots/calib/01_setup_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/01_setup_ann.png)
+  <figcaption>Step 1, Setup (simulated rig). ① step list ② rig information ③ previous calibration file + Browse ④ Load previous values ⑤ live camera view ⑥ log ⑦ Back / Next. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 1. **Step list.** Click a step to jump to it. A **✓** means the step is complete. The ✓ is only
@@ -125,13 +154,22 @@ While something runs, a **busy dialog** dims the whole window: the task name, it
 a progress bar, the elapsed time and "(the wizard is locked while this runs)". Long tasks that can end
 early (the stability test) have a **Stop** button. You cannot click anything else until it finishes.
 
+??? tech "Under the hood"
+    `CalibrationWindow` (`src/flyclopszero/calibration/gui.py`) holds the step list, one `Page` subclass per
+    step, the live view and the log; it also owns the frameless `ProjectorWindow` (not created on a
+    simulated rig). Measurements run in a `Worker` thread (a `QThread` that emits `done` or `failed` with a
+    short traceback) behind a `BusyOverlay`, which blocks mouse and keyboard input to the whole window.
+    The measuring logic itself is `CalibrationEngine` in `calibration/procedure.py`, on a `RealRig` or
+    `SimulatedRig` (`calibration/rig.py`). Closing the window runs `shutdown()`: it waits up to 30 s for a
+    running worker, sets the projector black and releases the camera.
+
 ---
 
 ## Step 1. Setup
 
 <figure markdown="span">
-  ![Setup page on the real rig](../assets/screenshots/calib_rig/01_setup.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> Opening view with the IR backlight on and the projector dark; camera and projector sizes and the ROI offset of the active calibration. The previous calibration file is pre-filled; <b>Load previous values</b> was pressed (log: <code>loaded previous values … projector, camera</code>).</figcaption>
+  [![Setup page on the real rig](../assets/screenshots/calib_rig/01_setup.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/01_setup.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> Opening view with the IR backlight on and the projector dark; camera and projector sizes and the ROI offset of the active calibration. The previous calibration file is pre-filled; <b>Load previous values</b> was pressed (log: <code>loaded previous values … projector, camera</code>). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 
@@ -169,18 +207,18 @@ exposure** (that recorded in the active calibration; `config.yaml` only as a fal
 black, and the camera to the **full sensor** (2472 × 2064 px).
 
 <figure markdown="span">
-  ![Camera position page on the real rig](../assets/screenshots/calib_rig/02a_position.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> Full-sensor live view of the real IR-backlit arena: green = detected arena edge, cyan = proposed 2048² ROI, orange line = arena offset from the sensor centre; experiment exposure set automatically (log: <code>experiment exposure 8832 us (median 143, target 143)</code>).</figcaption>
+  [![Camera position page on the real rig](../assets/screenshots/calib_rig/02a_position.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/02a_position.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> Full-sensor live view of the real IR-backlit arena: green = detected arena edge, cyan = proposed 2048² ROI, orange line = arena offset from the sensor centre; experiment exposure set automatically (log: <code>experiment exposure 8832 us (median 143, target 143)</code>). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![After Set ROI on arena, real rig](../assets/screenshots/calib_rig/02b_roi_set.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Set ROI on arena</b>: log <code>camera ROI 2048x2048+260+8</code> — the same ROI as the active calibration, so the camera has not moved.</figcaption>
+  [![After Set ROI on arena, real rig](../assets/screenshots/calib_rig/02b_roi_set.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/02b_roi_set.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Set ROI on arena</b>: log <code>camera ROI 2048x2048+260+8</code> — the same ROI as the active calibration, so the camera has not moved. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Camera position page, arena off-centre](../assets/screenshots/calib/02a_position_ann.png){ loading=lazy width="900" }
-  <figcaption>Arena 8.7 mm left of the sensor centre (orange). ① offset readout ② Experiment auto exposure (IR) ③ Set ROI on arena ④ detected arena edge (green) ⑤ the 2048² ROI it would get (cyan) ⑥ sensor centre (white cross) with the red arrow from the arena centre ⑦ log: experiment exposure.</figcaption>
+  [![Camera position page, arena off-centre](../assets/screenshots/calib/02a_position_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/02a_position_ann.png)
+  <figcaption>Arena 8.7 mm left of the sensor centre (orange). ① offset readout ② Experiment auto exposure (IR) ③ Set ROI on arena ④ detected arena edge (green) ⑤ the 2048² ROI it would get (cyan) ⑥ sensor centre (white cross) with the red arrow from the arena centre ⑦ log: experiment exposure. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 1. **Offset readout**: `arena offset from sensor centre: x … mm, y … mm`, then the arena radius in px,
@@ -205,8 +243,8 @@ black, and the camera to the **full sensor** (2472 × 2064 px).
    the ROI and the step gets its ✓.
 
 <figure markdown="span">
-  ![Camera position page after Set ROI](../assets/screenshots/calib/02b_roi_set.png){ loading=lazy width="700" }
-  <figcaption>After <b>Set ROI on arena</b>: offset x +0.0 mm, y −0.1 mm (green), log <code>camera ROI 2048x2048+104+16</code>.</figcaption>
+  [![Camera position page after Set ROI](../assets/screenshots/calib/02b_roi_set.png){ loading=lazy width="700" }](../assets/screenshots/calib/02b_roi_set.png)
+  <figcaption>After <b>Set ROI on arena</b>: offset x +0.0 mm, y −0.1 mm (green), log <code>camera ROI 2048x2048+104+16</code>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 
@@ -247,18 +285,18 @@ black, and the camera to the **full sensor** (2472 × 2064 px).
 **Physical state:** camera filter **IR**, IR backlight on (wizard), projector black (wizard).
 
 <figure markdown="span">
-  ![Camera focus page](../assets/screenshots/calib/03_camera_focus_ann.png){ loading=lazy width="900" }
-  <figcaption>① sharpness readout ② history bar (sparkline) ③ Reset best ④ the clicked object (cyan box) ⑤ zoomed inset.</figcaption>
+  [![Camera focus page](../assets/screenshots/calib/03_camera_focus_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/03_camera_focus_ann.png)
+  <figcaption>① sharpness readout ② history bar (sparkline) ③ Reset best ④ the clicked object (cyan box) ⑤ zoomed inset. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Camera focus page, real fly](../assets/screenshots/calib_real/03_camera_focus.png){ loading=lazy width="900" }
-  <figcaption><b>With the real camera image:</b> a real fly has been clicked (small cyan box); the zoomed inset top-left shows it large. Turn the focus ring until the sharpness number stops rising and the bar reaches its best; the fly's outline and wings should look crisp, as here. (The wizard fed with a real IR camera frame — 2026-02-12, 3 flies — placed on the sensor at the ROI it was recorded with; the area outside that ROI is shown dark.)</figcaption>
+  [![Camera focus page, real fly](../assets/screenshots/calib_real/03_camera_focus.png){ loading=lazy width="900" }](../assets/screenshots/calib_real/03_camera_focus.png)
+  <figcaption><b>With the real camera image:</b> a real fly has been clicked (small cyan box); the zoomed inset top-left shows it large. Turn the focus ring until the sharpness number stops rising and the bar reaches its best; the fly's outline and wings should look crisp, as here. (The wizard fed with a real IR camera frame — 2026-02-12, 3 flies — placed on the sensor at the ROI it was recorded with; the area outside that ROI is shown dark.) <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Real flies under IR](../assets/real/real_flies_ir.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> what sharply focused flies look like through the IR filter (real 2026-02-12 recording, 3 OrcoCsChr females). Each fly is a dark, crisp ~30×12 px ellipse; you can make out the wings. If the edges look soft or doubled, keep turning the focus ring.</figcaption>
+  [![Real flies under IR](../assets/real/real_flies_ir.png){ loading=lazy width="900" }](../assets/real/real_flies_ir.png)
+  <figcaption><b>On the real rig:</b> what sharply focused flies look like through the IR filter (real 2026-02-12 recording, 3 OrcoCsChr females). Each fly is a dark, crisp ~30×12 px ellipse; you can make out the wings. If the edges look soft or doubled, keep turning the focus ring. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -289,23 +327,23 @@ the object moved (a live fly!) or is too small; click again.
 **off** and shows a **white field** (White level %).
 
 <figure markdown="span">
-  ![Filters & glare page on the real rig, before Auto exposure](../assets/screenshots/calib_rig/04a_glare.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> Entering the page with both polarisers in place: the projector shows a white field.</figcaption>
+  [![Filters & glare page on the real rig, before Auto exposure](../assets/screenshots/calib_rig/04a_glare.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/04a_glare.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> Entering the page with both polarisers in place: the projector shows a white field. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Filters & glare page on the real rig, after Auto exposure](../assets/screenshots/calib_rig/04b_exposed.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Auto exposure</b>: exposure 16.72 ms (exactly one projector frame), median lit level 177, <b>hotspot ratio 1.03</b> and <b>saturated 0.01 %</b> in green — no glare. This is what a good polariser setting looks like; the dark rectangles around the edge are the rim marker lines.</figcaption>
+  [![Filters & glare page on the real rig, after Auto exposure](../assets/screenshots/calib_rig/04b_exposed.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/04b_exposed.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Auto exposure</b>: exposure 16.72 ms (exactly one projector frame), median lit level 177, <b>hotspot ratio 1.03</b> and <b>saturated 0.01 %</b> in green — no glare. This is what a good polariser setting looks like; the dark rectangles around the edge are the rim marker lines. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Filters page with glare](../assets/screenshots/calib/04a_glare.png){ loading=lazy width="700" }
-  <figcaption>Glare not yet removed: the specular reflection of the projector lens saturates the camera (pixels ≥ 250 painted <b>red</b>), hotspot ratio 1.48, 6.9 % saturated (orange). The busy dialog shows Auto exposure running.</figcaption>
+  [![Filters page with glare](../assets/screenshots/calib/04a_glare.png){ loading=lazy width="700" }](../assets/screenshots/calib/04a_glare.png)
+  <figcaption>Glare not yet removed: the specular reflection of the projector lens saturates the camera (pixels ≥ 250 painted <b>red</b>), hotspot ratio 1.48, 6.9 % saturated (orange). The busy dialog shows Auto exposure running. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Filters page, glare removed](../assets/screenshots/calib/04b_exposed_ann.png){ loading=lazy width="900" }
-  <figcaption>Glare removed and exposed. ① <code>hotspot ratio 1.07  saturated 0.00%</code> (green) ② p99 / median lit level and the hotspot history ③ Exposure (ms) ④ White level % ⑤ Auto exposure ⑥ Check projector visibility ⑦ log: <code>calibration exposure 16720 us (1.00 projector frames)</code>.</figcaption>
+  [![Filters page, glare removed](../assets/screenshots/calib/04b_exposed_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/04b_exposed_ann.png)
+  <figcaption>Glare removed and exposed. ① <code>hotspot ratio 1.07  saturated 0.00%</code> (green) ② p99 / median lit level and the hotspot history ③ Exposure (ms) ④ White level % ⑤ Auto exposure ⑥ Check projector visibility ⑦ log: <code>calibration exposure 16720 us (1.00 projector frames)</code>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -354,13 +392,13 @@ You can also type an exposure into **Exposure (ms)**; it is remembered for all p
 white grid.
 
 <figure markdown="span">
-  ![Projector focus page on the real rig](../assets/screenshots/calib_rig/05_projector_focus.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> The projected focus grid seen through the camera, with the steady 1 s median sharpness (here 638 = 100 % of best). Turn the projector focus until this number is at its maximum.</figcaption>
+  [![Projector focus page on the real rig](../assets/screenshots/calib_rig/05_projector_focus.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/05_projector_focus.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> The projected focus grid seen through the camera, with the steady 1 s median sharpness (here 638 = 100 % of best). Turn the projector focus until this number is at its maximum. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Projector focus page at best focus](../assets/screenshots/calib/05c_projector_focus_best_ann.png){ loading=lazy width="900" }
-  <figcaption>① <code>grid sharpness 12859 (100% of best 12859)</code> (green) ② smoothing note and steadiness, history bar ③ grid step (px) ④ Reset best ⑤ the grid as the camera sees it.</figcaption>
+  [![Projector focus page at best focus](../assets/screenshots/calib/05c_projector_focus_best_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/05c_projector_focus_best_ann.png)
+  <figcaption>① <code>grid sharpness 12859 (100% of best 12859)</code> (green) ② smoothing note and steadiness, history bar ③ grid step (px) ④ Reset best ⑤ the grid as the camera sees it. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -373,8 +411,8 @@ white grid.
 4. **grid step (px)** changes the grid spacing (default 20; 5–100). **Reset best** restarts the best value.
 
 <figure markdown="span">
-  ![Projector focus past best](../assets/screenshots/calib/05b_projector_focus_past_best.png){ loading=lazy width="600" }
-  <figcaption>Turned too far: <code>grid sharpness 6529 (51% of best 12859)</code> in red. Turn back.</figcaption>
+  [![Projector focus past best](../assets/screenshots/calib/05b_projector_focus_past_best.png){ loading=lazy width="600" }](../assets/screenshots/calib/05b_projector_focus_past_best.png)
+  <figcaption>Turned too far: <code>grid sharpness 6529 (51% of best 12859)</code> in red. Turn back. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 !!! note "Right after opening the page"
@@ -393,28 +431,28 @@ white grid.
 This step measures the **two arena circles**. Understanding them matters:
 
 <figure markdown="span">
-  ![Arena edges, unwrapped rim on the real rig](../assets/screenshots/calib_rig/06a_rim_unwrapped.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> The whole rim unwrapped into 4 strips of 90° (projector lit). The black blobs are the operator's marker dots on the machined rim; the orange line is the coating edge.</figcaption>
+  [![Arena edges, unwrapped rim on the real rig](../assets/screenshots/calib_rig/06a_rim_unwrapped.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/06a_rim_unwrapped.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> The whole rim unwrapped into 4 strips of 90° (projector lit). The black blobs are the operator's marker dots on the machined rim; the orange line is the coating edge. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Arena edges after Find marks, real rig](../assets/screenshots/calib_rig/06b_rim_marks_found.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Find marks (automatic)</b>: a red cross on each of the 10 marker dots (log: <code>rim marks: 10 found (1 off-circle dropped)</code>). Check each cross sits on a dot centre before pressing Fit.</figcaption>
+  [![Arena edges after Find marks, real rig](../assets/screenshots/calib_rig/06b_rim_marks_found.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/06b_rim_marks_found.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Find marks (automatic)</b>: a red cross on each of the 10 marker dots (log: <code>rim marks: 10 found (1 off-circle dropped)</code>). Check each cross sits on a dot centre before pressing Fit. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Arena edges after Fit, real rig](../assets/screenshots/calib_rig/06_arena_edges.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Fit machined rim</b>: log <code>machined rim: … r 968.1 px (0.07747 mm/px), fit RMS 0.234 mm over 10 points; coating edge at 72.60 mm, centre offset 0.19 mm</code>.</figcaption>
+  [![Arena edges after Fit, real rig](../assets/screenshots/calib_rig/06_arena_edges.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/06_arena_edges.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Fit machined rim</b>: log <code>machined rim: … r 968.1 px (0.07747 mm/px), fit RMS 0.234 mm over 10 points; coating edge at 72.60 mm, centre offset 0.19 mm</code>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Machined rim versus coating edge](../assets/figures/arena_two_circles.png){ loading=lazy width="520" }
+  ![Machined rim versus coating edge](../assets/figures/arena_two_circles.png){ loading=lazy width="689" }
   <figcaption>The two circles. The arena is machined, with a sprayed, non-diffuse coating that is a little smaller than the machined edge.</figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Real rim and coating circles](../assets/real/real_arena_two_circles.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig</b> (calibration of 2026-11-30, overlaid on a real IR frame): the machined rim (green, fitted to the operator's 10 marker points, cyan) is r = 968.1 px = 75.0 mm; the coating edge (orange, dashed) is r = 937.1 px = 72.6 mm. Right: zoom on one marker line — the rim fit passes through the pen mark, the coating edge sits ~2.4 mm inside.</figcaption>
+  [![Real rim and coating circles](../assets/real/real_arena_two_circles.png){ loading=lazy width="900" }](../assets/real/real_arena_two_circles.png)
+  <figcaption><b>On the real rig</b> (calibration of 2026-11-30, overlaid on a real IR frame): the machined rim (green, fitted to the operator's 10 marker points, cyan) is r = 968.1 px = 75.0 mm; the coating edge (orange, dashed) is r = 937.1 px = 72.6 mm. Right: zoom on one marker line — the rim fit passes through the pen mark, the coating edge sits ~2.4 mm inside. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 | | **Machined rim** (green) | **Coating edge** (orange) |
@@ -432,13 +470,13 @@ measured separately.
 (coating edge), then **off** with the projector **white** (rim image). No action needed.
 
 <figure markdown="span">
-  ![Arena edges page after Find marks](../assets/screenshots/calib/06b_rim_marks_found.png){ loading=lazy width="900" }
-  <figcaption>After <b>Find marks (automatic)</b>: 6 red crosses, one per marker dot, on the <b>unwrapped rim</b>. Not fitted yet (no green line).</figcaption>
+  [![Arena edges page after Find marks](../assets/screenshots/calib/06b_rim_marks_found.png){ loading=lazy width="900" }](../assets/screenshots/calib/06b_rim_marks_found.png)
+  <figcaption>After <b>Find marks (automatic)</b>: 6 red crosses, one per marker dot, on the <b>unwrapped rim</b>. Not fitted yet (no green line). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Arena edges page after Fit](../assets/screenshots/calib/06_arena_edges_ann.png){ loading=lazy width="900" }
-  <figcaption>After <b>Fit machined rim</b>. ① readout ② Find marks (automatic) ③ Fit machined rim ④ Clear clicks ⑤ Re-measure (IR coating edge + rim image) ⑥ No marker lines: use the coating edge as the arena ⑦ Arena (machined) radius (mm) ⑧ coating edge (orange, straight) ⑨ a found mark (red cross) ⑩ fitted machined rim (green) ⑪ angle labels (degrees, cyan).</figcaption>
+  [![Arena edges page after Fit](../assets/screenshots/calib/06_arena_edges_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/06_arena_edges_ann.png)
+  <figcaption>After <b>Fit machined rim</b>. ① readout ② Find marks (automatic) ③ Fit machined rim ④ Clear clicks ⑤ Re-measure (IR coating edge + rim image) ⑥ No marker lines: use the coating edge as the arena ⑦ Arena (machined) radius (mm) ⑧ coating edge (orange, straight) ⑨ a found mark (red cross) ⑩ fitted machined rim (green) ⑪ angle labels (degrees, cyan). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **How to read the unwrapped rim:** the whole circumference is cut into **4 strips of 90°**, stacked top to
@@ -497,18 +535,18 @@ the crosses.
 Fully automatic. **Physical state:** both filters **polariser**, backlight off (wizard).
 
 <figure markdown="span">
-  ![Pattern registration done, real rig](../assets/screenshots/calib_rig/07_registration.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> Finished registration: the projector cooled first (<code>cooling: … s left</code> every 30 s, ~4 min after the bright pages), then <code>AprilTag found</code>, chessboard 361 corners (H_refined RMS 0.33 projector px) and <b>661/661 dense dots measured</b> out to 70.3 mm. All three items green.</figcaption>
+  [![Pattern registration done, real rig](../assets/screenshots/calib_rig/07_registration.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/07_registration.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> Finished registration: the projector cooled first (<code>cooling: … s left</code> every 30 s, ~4 min after the bright pages), then <code>AprilTag found</code>, chessboard 361 corners (H_refined RMS 0.33 projector px) and <b>661/661 dense dots measured</b> out to 70.3 mm. All three items green. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Registration page](../assets/screenshots/calib/07_registration_ann.png){ loading=lazy width="900" }
-  <figcaption>① result: <code>projector arena ✓ chessboard ✓ dense dots ✓</code>, projector arena, H_refined RMS, <code>dense dots: 661/661 measured, out to 72.3 mm</code> ② Run ③ Also legacy 18 markers (comparison only) ④ every third measured dot (cyan crosses) over the dot image.</figcaption>
+  [![Registration page](../assets/screenshots/calib/07_registration_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/07_registration_ann.png)
+  <figcaption>① result: <code>projector arena ✓ chessboard ✓ dense dots ✓</code>, projector arena, H_refined RMS, <code>dense dots: 661/661 measured, out to 72.3 mm</code> ② Run ③ Also legacy 18 markers (comparison only) ④ every third measured dot (cyan crosses) over the dot image. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Real dense dots](../assets/real/real_dense_dots.png){ loading=lazy width="900" }
-  <figcaption><b>On the real rig:</b> the 657 dense dots of the 2026-11-30 map (661 measured, 4 rejected as outliers by the map fit), in the camera (left, on a real IR frame) and where the projector drew them (right). Colour = distance from the centre. Dots must reach the coating edge (orange) all the way round; a gap means glare, exposure or focus trouble in that sector.</figcaption>
+  [![Real dense dots](../assets/real/real_dense_dots.png){ loading=lazy width="900" }](../assets/real/real_dense_dots.png)
+  <figcaption><b>On the real rig:</b> the 657 dense dots of the 2026-11-30 map (661 measured, 4 rejected as outliers by the map fit), in the camera (left, on a real IR frame) and where the projector drew them (right). Colour = distance from the centre. Dots must reach the coating edge (orange) all the way round; a gap means glare, exposure or focus trouble in that sector. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -555,23 +593,23 @@ Leave **Also legacy 18 markers** unticked (it adds the old method's markers for 
 grid overlay.
 
 <figure markdown="span">
-  ![Maps & verification on the real rig](../assets/screenshots/calib_rig/08a_verification_heldout.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> <b>VERIFIED</b>: dense map from 658 dots (cross-validated error 0.016 mm); held-out lattice RMS 0.022 mm, p95 0.033 mm, 708/708 dots; radial grid RMS 0.037 mm; multi-scale chessboards 18/19 boards, RMS 0.066 mm. The view shows each held-out dot's error ×50 (yellow &lt; 0.05 mm).</figcaption>
+  [![Maps & verification on the real rig](../assets/screenshots/calib_rig/08a_verification_heldout.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/08a_verification_heldout.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> <b>VERIFIED</b>: dense map from 658 dots (cross-validated error 0.016 mm); held-out lattice RMS 0.022 mm, p95 0.033 mm, 708/708 dots; radial grid RMS 0.037 mm; multi-scale chessboards 18/19 boards, RMS 0.066 mm. The view shows each held-out dot's error ×50 (yellow &lt; 0.05 mm). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Radial grid on the real rig](../assets/screenshots/calib_rig/08b_radial.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> <b>show radial</b>: rings every 5 mm and spokes every 30°, projected (magenta) vs intended (green) over the real IR arena, errors ×20 (yellow arrows). Magenta and green coincide everywhere: RMS 0.037 mm.</figcaption>
+  [![Radial grid on the real rig](../assets/screenshots/calib_rig/08b_radial.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/08b_radial.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> <b>show radial</b>: rings every 5 mm and spokes every 30°, projected (magenta) vs intended (green) over the real IR arena, errors ×20 (yellow arrows). Magenta and green coincide everywhere: RMS 0.037 mm. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Multi-scale chessboards on the real rig](../assets/screenshots/calib_rig/08c_chessboards.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> <b>show chessboards</b>: the 19 boards from centre to edge, measured corner errors as arrows (green small, red large); 18/19 boards passed.</figcaption>
+  [![Multi-scale chessboards on the real rig](../assets/screenshots/calib_rig/08c_chessboards.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/08c_chessboards.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> <b>show chessboards</b>: the 19 boards from centre to edge, measured corner errors as arrows (green small, red large); 18/19 boards passed. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Maps and verification page, held-out lattice](../assets/screenshots/calib/08a_verification_heldout_ann.png){ loading=lazy width="900" }
-  <figcaption>① <b>VERIFIED</b> ② one line per check (PASS / FAIL / CHECK) ③ Build map &amp; verify ④ show held-out / show radial / show chessboards ⑤ also build legacy maps ⑥ Stability test ⑦ held-out lattice result (error arrows × 50).</figcaption>
+  [![Maps and verification page, held-out lattice](../assets/screenshots/calib/08a_verification_heldout_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/08a_verification_heldout_ann.png)
+  <figcaption>① <b>VERIFIED</b> ② one line per check (PASS / FAIL / CHECK) ③ Build map &amp; verify ④ show held-out / show radial / show chessboards ⑤ also build legacy maps ⑥ Stability test ⑦ held-out lattice result (error arrows × 50). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
@@ -587,23 +625,32 @@ grid overlay.
 
 The lines in the result:
 
-| Line | Meaning | Pass |
+| Line starts with | Meaning | Pass |
 |---|---|---|
-| `dense map: N dots, cross-validated error X mm` | How well the map predicts dots it was not fitted on | (info; real rig 0.016 mm) |
-| `PASS/FAIL held-out lattice: RMS …, p95 …, max … at (x, y) mm (n/N dots, k missing, out to R mm); of which shift …, scale …, rotation …, remainder …` | A **new set of dots**, half-way between the fitted ones, projected through the map: the stimulus position error everywhere | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, and at most 1 % of dots missing or worse than 0.3 mm |
-| `PASS/FAIL radial grid: RMS … (rings …, spokes …), p95 …, ring 1 mm inside the coating edge … mm (n=…)` | Rings every 5 mm and spokes every 30°, projected and measured | RMS ≤ 0.15 mm, p95 ≤ 0.3 mm, edge ring offset within ±0.15 mm |
-| `PASS/CHECK multi-scale chessboards: n/19 boards, … corners, RMS …` | 19 boards from centre to edge | Advisory: CHECK (orange) does not fail the calibration; usually a focus hint |
-| `centred chessboard: RMS …, max …` | One large board in the middle | (info) |
-| `projector arena re-derived from the coating edge through the map (moved N px)` | The automatic projector circle was refined | (info) |
+| `dense map` | How well the map predicts dots it was not fitted on | (info; real rig 0.016 mm) |
+| `PASS/FAIL held-out lattice` | A **new set of dots**, half-way between the fitted ones, projected through the map: the stimulus position error everywhere | RMS ≤ 0.1 mm, p95 ≤ 0.2 mm, and at most 1 % of dots missing or worse than 0.3 mm |
+| `PASS/FAIL radial grid` | Rings every 5 mm and spokes every 30°, projected and measured | RMS ≤ 0.15 mm, p95 ≤ 0.3 mm, edge ring offset within ±0.15 mm |
+| `PASS/CHECK multi-scale chessboards` | 19 boards from centre to edge | Advisory: CHECK (orange) does not fail the calibration; usually a focus hint |
+| `centred chessboard` | One large board in the middle | (info) |
+| `projector arena re-derived` | The automatic projector circle was refined | (info) |
+
+The full text of each line:
+
+- `dense map: N dots, cross-validated error X mm`
+- `PASS/FAIL held-out lattice: RMS …, p95 …, max … at (x, y) mm (n/N dots, k missing, out to R mm); of which shift …, scale …, rotation …, remainder …`
+- `PASS/FAIL radial grid: RMS … (rings …, spokes …), p95 …, ring 1 mm inside the coating edge … mm (n=…)`
+- `PASS/CHECK multi-scale chessboards: n/19 boards, … corners, RMS …`
+- `centred chessboard: RMS …, max …`
+- `projector arena re-derived from the coating edge through the map (moved N px)`
 
 <figure markdown="span">
-  ![Radial grid result](../assets/screenshots/calib/08b_radial.png){ loading=lazy width="700" }
-  <figcaption><b>show radial</b>: the projected grid over the IR-backlit arena, intended lines in green, measured ring errors as arrows × 20 (yellow under 0.3 mm, red above).</figcaption>
+  [![Radial grid result](../assets/screenshots/calib/08b_radial.png){ loading=lazy width="700" }](../assets/screenshots/calib/08b_radial.png)
+  <figcaption><b>show radial</b>: the projected grid over the IR-backlit arena, intended lines in green, measured ring errors as arrows × 20 (yellow under 0.3 mm, red above). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Multi-scale chessboards result](../assets/screenshots/calib/08c_chessboards.png){ loading=lazy width="700" }
-  <figcaption><b>show chessboards</b>: corner errors × 50 (green under 0.05 mm, red above). The arrows are magnified 50×: a 0.1 mm error is drawn as a 5 mm (≈ 65 camera px) arrow, so red arrows here are still small errors.</figcaption>
+  [![Multi-scale chessboards result](../assets/screenshots/calib/08c_chessboards.png){ loading=lazy width="700" }](../assets/screenshots/calib/08c_chessboards.png)
+  <figcaption><b>show chessboards</b>: corner errors × 50 (green under 0.05 mm, red above). The arrows are magnified 50×: a 0.1 mm error is drawn as a 5 mm (≈ 65 camera px) arrow, so red arrows here are still small errors. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What good looks like:** VERIFIED; held-out RMS a few hundredths of a mm (real rig 2026-11-30:
@@ -651,18 +698,18 @@ FlyProjection maps to the comparison lines.
 **polariser**. Backlight off (wizard).
 
 <figure markdown="span">
-  ![Uniformity measurement in progress, real rig](../assets/screenshots/calib_rig/09b_uniformity_measuring.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> <b>Measure</b> running: the projector steps through every colour at 19 drive levels from 4 % to 100 %; the progress bar fills over about 3 minutes (dim levels need long exposures: up to 32 projector frames).</figcaption>
+  [![Uniformity measurement in progress, real rig](../assets/screenshots/calib_rig/09b_uniformity_measuring.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/09b_uniformity_measuring.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> <b>Measure</b> running: the projector steps through every colour at 19 drive levels from 4 % to 100 %; the progress bar fills over about 3 minutes (dim levels need long exposures: up to 32 projector frames). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Uniformity page after Verify correction, real rig](../assets/screenshots/calib_rig/09_uniformity.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Measure</b> and <b>Verify correction</b>. Top row: the brightness pattern <b>before</b> correction (CV red 2.4 %, green 1.9 %, blue 1.6 %; red = brighter than the median, blue = darker; the black outline is the specular glare spot, filled in). Bottom row: <b>after</b> correction, CV 0.3 % in every colour. The verdict here is red: <b>NOT uniform at every level: Refine</b>, because blue's pattern changes with drive level (1.1 %). What to do then is <b>Refine correction</b> (see below). These numbers illustrate the page; they are not the active calibration's correction (nothing was saved).</figcaption>
+  [![Uniformity page after Verify correction, real rig](../assets/screenshots/calib_rig/09_uniformity.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/09_uniformity.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>Measure</b> and <b>Verify correction</b>. Top row: the brightness pattern <b>before</b> correction (CV red 2.4 %, green 1.9 %, blue 1.6 %; red = brighter than the median, blue = darker; the black outline is the specular glare spot, filled in). Bottom row: <b>after</b> correction, CV 0.3 % in every colour. The verdict here is red: <b>NOT uniform at every level: Refine</b>, because blue's pattern changes with drive level (1.1 %). What to do then is <b>Refine correction</b> (see below). These numbers illustrate the page; they are not the active calibration's correction (nothing was saved). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Uniformity page, verified](../assets/screenshots/calib/09_uniformity_ann.png){ loading=lazy width="900" }
-  <figcaption>① frames per level / smoothing (mm) / target percentile ② Measure ③ Verify correction ④ Refine correction (closed loop, ~3 rounds) ⑤ Glare map A / Glare map B ⑥ Include correction in calibration ⑦ progress ⑧ verdict and per-colour numbers ⑨ before (relative brightness per colour, CV) ⑩ after correction ⑪ colour scale (blue darker than median, red brighter).</figcaption>
+  [![Uniformity page, verified](../assets/screenshots/calib/09_uniformity_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/09_uniformity_ann.png)
+  <figcaption>① frames per level / smoothing (mm) / target percentile ② Measure ③ Verify correction ④ Refine correction (closed loop, ~3 rounds) ⑤ Glare map A / Glare map B ⑥ Include correction in calibration ⑦ progress ⑧ verdict and per-colour numbers ⑨ before (relative brightness per colour, CV) ⑩ after correction ⑪ colour scale (blue darker than median, red brighter). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
@@ -696,8 +743,8 @@ Pass criteria: CV (spread of brightness across the arena) **≤ 1 %** at 25–10
 gradients **≤ 1.5 %** (judged from 50 % drive up; **blue ≤ 2 %** for now: its pattern changes with drive level on this projector, a known open item).
 
 <figure markdown="span">
-  ![Uniformity page with glare map and a failing level](../assets/screenshots/calib/09c_uniformity_glare_fail.png){ loading=lazy width="900" }
-  <figcaption>With a two-angle glare map: the black outline is the glare region, excluded and filled in on both rows. Here green 75 % is 1.07 % (red), so the heading says <b>NOT uniform at every level: Refine</b>.</figcaption>
+  [![Uniformity page with glare map and a failing level](../assets/screenshots/calib/09c_uniformity_glare_fail.png){ loading=lazy width="900" }](../assets/screenshots/calib/09c_uniformity_glare_fail.png)
+  <figcaption>With a two-angle glare map: the black outline is the glare region, excluded and filled in on both rows. Here green 75 % is 1.07 % (red), so the heading says <b>NOT uniform at every level: Refine</b>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **If it fails**
@@ -705,10 +752,13 @@ gradients **≤ 1.5 %** (judged from 50 % drive up; **blue ≤ 2 %** for now: it
 | What you see | Fix |
 |---|---|
 | `NOT uniform at every level: Refine` | Press **Refine**. If it still fails by a little, you may save anyway; the failure is recorded in the file and `--verify` will show it. Later re-measure with `--uniformity`. |
-| Red `pattern changes with level (N%)` on a colour; log `WARNING: the brightness pattern changes with the drive level: one response table cannot flatten every level; … (projector picture modes such as dynamic contrast / BrilliantColor off?)` | The projector changes its light pattern with brightness. Turn off "dynamic"/"eco"/BrilliantColor-type picture modes in the projector menu and **Measure** again. (Real rig 2026-11-30: blue, 1.08 % at 60 %.) |
+| Red `pattern changes with level (N%)` on a colour (log `WARNING: the brightness pattern changes with the drive level`, see below) | The projector changes its light pattern with brightness. Turn off "dynamic"/"eco"/BrilliantColor-type picture modes in the projector menu and **Measure** again. (Real rig 2026-11-30: blue, 1.08 % at 60 %.) |
 | `ERROR: camera saturated on … even at 1/8 of the base exposure; fix glare / polariser angle` | Glare or too much light: rotate polarisers, use the glare map. |
 | Log `uniformity: … needs a sub-frame exposure (… us); averaging … frames against flicker` | Normal with the projector filter removed (very bright). |
 | `measure first` | Press **Measure** before Verify/Refine. |
+
+The full "pattern changes" log line reads:
+`WARNING: the brightness pattern changes with the drive level: one response table cannot flatten every level; … (projector picture modes such as dynamic contrast / BrilliantColor off?)`.
 
 This step is optional (✓ by default): you can save without it, but the strip, surround, gradient and
 grating experiments rely on it.
@@ -724,13 +774,13 @@ grating experiments rely on it.
 ## Step 10. Save
 
 <figure markdown="span">
-  ![Save page on the real rig](../assets/screenshots/calib_rig/10_save.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> The Save page: the calibration is stored in the calibration store (its own folder, with this session's log). <b>Activate (experiments use it)</b> is <b>ticked by default</b> on the real rig: Save then makes it the active calibration (with its camera ROI and exposure); unticked, it is kept as a <i>candidate</i> that you can activate later with <code>scripts/calibrations.py activate ID</code>. <b>activate anyway</b> is only for a calibration whose verification did not pass. (Nothing was saved for this screenshot.)</figcaption>
+  [![Save page on the real rig](../assets/screenshots/calib_rig/10_save.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/10_save.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> The Save page: the calibration is stored in the calibration store (its own folder, with this session's log). <b>Activate (experiments use it)</b> is <b>ticked by default</b> on the real rig: Save then makes it the active calibration (with its camera ROI and exposure); unticked, it is kept as a <i>candidate</i> that you can activate later with <code>scripts/calibrations.py activate ID</code>. <b>activate anyway</b> is only for a calibration whose verification did not pass. (Nothing was saved for this screenshot.) <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Save page](../assets/screenshots/calib/10_save_ann.png){ loading=lazy width="900" }
-  <figcaption>① notes ② Activate (now labelled <i>Activate (experiments use it)</i>) ③ activate anyway (verification suite did not pass) ④ Save ⑤ result. (Simulated rig: Activate is unticked and disabled.)</figcaption>
+  [![Save page](../assets/screenshots/calib/10_save_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/10_save_ann.png)
+  <figcaption>① notes ② Activate (now labelled <i>Activate (experiments use it)</i>) ③ activate anyway (verification suite did not pass) ④ Save ⑤ result. (Simulated rig: Activate is unticked and disabled.) <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -776,18 +826,18 @@ then `stored as <id> (ACTIVE: experiments use it now)` and `saved …/<id>/calib
 ## Step 11. Back to experiment mode
 
 <figure markdown="span">
-  ![Back to experiment mode, real rig](../assets/screenshots/calib_rig/11_finish.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> The closing checklist: camera filter to IR, projector filter to red or none, then <b>IR backlight on</b>.</figcaption>
+  [![Back to experiment mode, real rig](../assets/screenshots/calib_rig/11_finish.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/11_finish.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> The closing checklist: camera filter to IR, projector filter to red or none, then <b>IR backlight on</b>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![After IR backlight on, real rig](../assets/screenshots/calib_rig/11b_finish_ir_on.png){ loading=lazy width="900" }
-  <figcaption><b>Real rig, 2026-11-30.</b> After <b>IR backlight on</b>: the live view shows the backlit arena again (log <code>IR backlight on: ok</code>).</figcaption>
+  [![After IR backlight on, real rig](../assets/screenshots/calib_rig/11b_finish_ir_on.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/11b_finish_ir_on.png)
+  <figcaption><b>Real rig, 2026-11-30.</b> After <b>IR backlight on</b>: the live view shows the backlit arena again (log <code>IR backlight on: ok</code>). <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Finish page](../assets/screenshots/calib/11_finish_ann.png){ loading=lazy width="800" }
-  <figcaption>① IR backlight on ② Close.</figcaption>
+  [![Finish page](../assets/screenshots/calib/11_finish_ann.png){ loading=lazy width="800" }](../assets/screenshots/calib/11_finish_ann.png)
+  <figcaption>① IR backlight on ② Close. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 **What to do**
@@ -800,6 +850,13 @@ then `stored as <id> (ACTIVE: experiments use it now)` and `saved …/<id>/calib
 
 Then, if the calibration was activated, a quick sanity check before the next real run is a good habit:
 `scripts/calibrate.py --verify` ([Verifying a calibration](verify-calibration.md)) or at least a test run.
+
+??? tech "Under the hood"
+    `FinishPage` (`calibration/gui.py`) sets the projector black on entering. **IR backlight on** calls
+    `rig.set_backlight(True)` (logs `ok`, or `not controlled` when there is no plug) and
+    `CalibrationEngine.use_experiment_exposure()`. **Close** closes the window, which runs
+    `CalibrationWindow.shutdown()` (projector black, projector window closed, `rig.close()` releases the
+    camera, log file closed). The filters are not checked by software.
 
 ---
 
@@ -820,8 +877,8 @@ active one; otherwise it is a `candidate`.
     machined rim (arena circle, scale) and coating edge (mask, arena check); the maps are unchanged.
 
     <figure markdown="span">
-      ![Save arena edges page](../assets/screenshots/calib/e4_edges_save.png){ loading=lazy width="800" }
-      <figcaption>Save arena edges: Activate (now labelled <i>Activate (experiments use it)</i>), activate anyway (ROI differs or the coating edge moved > 1 mm), Save, Close.</figcaption>
+      [![Save arena edges page](../assets/screenshots/calib/e4_edges_save.png){ loading=lazy width="800" }](../assets/screenshots/calib/e4_edges_save.png)
+      <figcaption>Save arena edges: Activate (now labelled <i>Activate (experiments use it)</i>), activate anyway (ROI differs or the coating edge moved > 1 mm), Save, Close. <i>Click the image to enlarge.</i></figcaption>
     </figure>
 
     Activation is refused (`not activated: … coating edge moved N mm vs the calibration (> 1 mm: re-run the full calibration)`)
@@ -840,10 +897,27 @@ active one; otherwise it is a `candidate`.
     `20261130-111311-full`) was made this way.
 
     <figure markdown="span">
-      ![Save flat-field page](../assets/screenshots/calib_rig/u4_uniformity_save.png){ loading=lazy width="900" }
+      [![Save flat-field page](../assets/screenshots/calib_rig/u4_uniformity_save.png){ loading=lazy width="900" }](../assets/screenshots/calib_rig/u4_uniformity_save.png)
       <figcaption><b>Real rig, 2026-11-30.</b> Save flat-field: <b>Activate (experiments use it)</b> is ticked by default, then
-      <b>Save</b> stores a new <code>-ff</code> calibration (nothing was saved for this screenshot), <b>Close</b>.</figcaption>
+      <b>Save</b> stores a new <code>-ff</code> calibration (nothing was saved for this screenshot), <b>Close</b>. <i>Click the image to enlarge.</i></figcaption>
     </figure>
+
+??? tech "Under the hood"
+    Page lists `EDGE_PAGES` and `UNIFORMITY_PAGES` in `calibration/gui.py`; saving is
+    `CalibrationEngine.save_edges()` / `save_uniformity()` in `calibration/procedure.py`. Both copy the
+    source file (a stored source is read-only, so `shutil.copyfile`) and change only their part:
+
+    - **edges**: attrs `arena_center_px`/`arena_radius_px` (machined rim, also `camera_arena_*`),
+      `coating_center_px`/`coating_radius_px`, `arena_definition`, dataset `machined_edge_points`, the
+      projector circle derived from the maps, and an `edges_update` note. Activation is refused when the
+      ROI differs or the coating centre or radius moved > 1 mm (in the old calibration's mm), unless
+      *activate anyway* is ticked.
+    - **ff**: replaces `flatfield_gain`, `flatfield_response`, `uniformity_profile`,
+      `uniformity_glare_mask` and the `uniformity_*` attrs (an old `flatfield_gamma` attr is removed).
+      Refused with `measure uniformity first` / `verify the correction first`.
+
+    Both set `source_file` and are stored by `_store_result()` with kind `edges` / `ff`; the parent is
+    found in the store by the source file's sha1.
 
 ## Manual projector arena (fallback): `--manual-arena`
 
@@ -852,8 +926,8 @@ start the wizard with `--manual-arena`: an extra page **Projector arena** appear
 (all later steps shift by one number).
 
 <figure markdown="span">
-  ![Manual projector arena page](../assets/screenshots/calib/06m_manual_arena_ann.png){ loading=lazy width="900" }
-  <figcaption>① centre x / centre y / radius (projector px) ② Auto: from the physical arena edge ③ result <code>auto: centre (…), r … px — check the ring on the dish rim by eye</code> ④ Filled ⑤ projector preview (click = move centre, scroll = radius) ⑥ the camera's view of the projected ring.</figcaption>
+  [![Manual projector arena page](../assets/screenshots/calib/06m_manual_arena_ann.png){ loading=lazy width="900" }](../assets/screenshots/calib/06m_manual_arena_ann.png)
+  <figcaption>① centre x / centre y / radius (projector px) ② Auto: from the physical arena edge ③ result <code>auto: centre (…), r … px — check the ring on the dish rim by eye</code> ④ Filled ⑤ projector preview (click = move centre, scroll = radius) ⑥ the camera's view of the projected ring. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 1. Press **Auto: from the physical arena edge** first; then **look at the arena itself**: the projected ring
@@ -865,6 +939,15 @@ start the wizard with `--manual-arena`: an extra page **Projector arena** appear
 3. A circle set by hand is kept by registration (it is not re-bootstrapped); it is still re-derived
    from the maps after verification.
 
+??? tech "Under the hood"
+    `ProjectorArenaPage` (`calibration/gui.py`) is inserted before `EdgesPage` when `--manual-arena` is
+    given. **Auto** runs `CalibrationEngine.bootstrap_projector_circle()`: it projects an AprilTag in the
+    projector centre, takes the coarse camera→projector homography and maps the coating edge (else the
+    physical edge) into projector pixels. Editing the circle by hand sets
+    `report["projector_arena_source"] = "manual"`, so registration only re-runs the AprilTag instead of
+    bootstrapping the circle again. After the maps pass verification,
+    `adopt_derived_projector_circle()` replaces it with the coating edge mapped through the chosen map.
+
 ## Rehearse on a simulated rig (training)
 
 ```bash
@@ -872,24 +955,61 @@ python scripts/calibrate.py --simulate                       # whole wizard, no 
 python scripts/calibrate.py --simulate --out /tmp/try.h5    # choose where the result goes
 ```
 
-The simulated rig has the real sensor size, an off-centre arena, defocus you can "fix", projector
-distortion, off-axis fall-off, the real projector's response curve and polariser-dependent glare. There is
-no heat, so no cooling wait. Physical actions are not simulated: **Set ROI** alone centres the arena, the camera image starts slightly
-out of focus and stays so (you cannot turn a simulated focus ring), and filter changes are not needed. A simulated calibration is saved with `_sim` in its name, is **never
-activated** (the *Activate* boxes on the Save, Save arena edges and Save flat-field pages are disabled) and
-**never enters the calibration store**: without `--out` it goes to a temp folder,
-`/tmp/flyclops-calibrations-sim/`. The same holds for `--edges` and `--uniformity` rehearsals (log
-`simulated rig: saved, never activated` if activation was requested). The session log goes to
-`/tmp/flyclops-calibration-logs/`.
+What the simulated rig has:
+
+- the real sensor size, an off-centre arena, and defocus you can "fix";
+- projector distortion, off-axis fall-off, the real projector's response curve and
+  polariser-dependent glare;
+- no heat, so no cooling wait.
+
+Physical actions are not simulated:
+
+- **Set ROI** alone centres the arena;
+- the camera image starts slightly out of focus and stays so (you cannot turn a simulated focus ring);
+- filter changes are not needed.
+
+Where the results go:
+
+- A simulated calibration is saved with `_sim` in its name and is **never activated** (the
+  *Activate* boxes on the Save, Save arena edges and Save flat-field pages are disabled).
+- It **never enters the calibration store**: without `--out` it goes to a temp folder,
+  `/tmp/flyclops-calibrations-sim/`.
+- The same holds for `--edges` and `--uniformity` rehearsals (log
+  `simulated rig: saved, never activated` if activation was requested).
+- The session log goes to `/tmp/flyclops-calibration-logs/`.
 
 `--autotest DIR` drives every page automatically on the simulated rig and saves screenshots to `DIR` (it
 is part of the test suite); most screenshots on this page come from it.
+
+??? tech "Under the hood"
+    `--simulate` or `--autotest` builds a `SimulatedRig` (`calibration/rig.py`) instead of `RealRig`: a
+    2472×2064 sensor with a 2048×2048 ROI, the arena off-centre, projector distortion, off-axis fall-off,
+    the projector response shape measured on the real rig (2026-11-28), and glare; `scripts/calibrate.py`
+    starts it with `glare_angle=35.0` and `cam_defocus=2.5`. No projector window is opened and no store is
+    used (`CalibrationWindow.store = None`), so `CalibrationEngine._out_path()` writes to
+    `<tmp>/flyclops-calibrations-sim/` (or `--out`) and `_store_result()` never activates.
 
 ## Troubleshooting quick list
 
 - A step's button does nothing: look at the **log** (errors start with `ERROR:`), or the wizard is busy (`busy`).
 - Everything projector-related fails after a pause: someone turned a filter; recheck step 4.
 - The calibration verified but runs report `arena_check` warnings: see [Focus, live view & arena check](focus-live-view.md) and [Troubleshooting](troubleshooting.md).
+
+??? tech "Under the hood: errors, busy and the log"
+    - Every step's work runs in a `Worker` thread started by `CalibrationWindow.run()`
+      (`src/flyclopszero/calibration/gui.py`) behind the busy overlay, with Back/Next disabled. A second
+      request while it runs only logs `busy`; an exception ends the busy state and logs `ERROR: <message>`
+      plus a 3-frame traceback, and the page stays open so the step can be repeated.
+    - The same log goes to `<rig.state_dir>/calibrations/logs/calibration_<YYYYmmdd_HHMMSS>.log`
+      (simulated: `<tmp>/flyclops-calibration-logs/`); the entry the session saves gets a copy as `wizard.log`.
+    - Projector checks that cannot see their pattern say so: `held-out lattice not visible (filters / exposure?)`,
+      `radial grid not visible (filters / exposure?)`, `AprilTag not detected in the camera image (filters? exposure? focus?)`
+      (`calibration/procedure.py`).
+    - Geometry steps refuse with `camera ROI is … but the calibration ROI is …` when the camera is not on the
+      chosen ROI (`CalibrationEngine.require_roi`): go back to step 2 and press *Set ROI on arena*.
+    - The in-run `arena_check` is `_check_arena()` in `processes/tracker_process.py`, run once after
+      `tracker.arena_check_frames` (300) frames; it warns when the coating-edge centre or radius differs from the
+      calibration by more than 1 mm.
 
 ## See also
 

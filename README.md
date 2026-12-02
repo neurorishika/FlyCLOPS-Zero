@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/flyclops_logo_dark.png">
+    <img src="docs/assets/brand/flyclops_logo_light.png" alt="FlyCLOPS: Closed Loop Optogenetic Projection System" width="640">
+  </picture>
+</p>
+
 # FlyCLOPS-Zero
 
 [![Python](https://img.shields.io/badge/python-3.9-blue.svg)](https://www.python.org/downloads/)

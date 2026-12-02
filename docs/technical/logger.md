@@ -2,10 +2,12 @@
 
 !!! user "In plain words"
     Every stage sends its numbers (fly positions, what was drawn when, events) to one **logger** program, which
-    writes them all into a single file, `data.h5`. It saves to disk every second, so a crash loses at most about a
-    second of data, and it is the **last** program to stop, so the file always contains everything the others
-    sent. `data.h5` is organised as **tables** (like spreadsheet sheets): one row per fly per frame, one row per
-    projector refresh, one row per event, and so on. This page lists every table and column.
+    writes them all into a single file, `data.h5`. This page lists every table and column.
+
+- **Safe on a crash:** it saves to disk every second, so a crash loses at most about a second of data.
+- **Complete:** it is the **last** program to stop, so the file always contains everything the others sent.
+- **Layout:** `data.h5` is organised as **tables** (like spreadsheet sheets): one row per fly per frame, one
+  row per projector refresh, one row per event, and so on.
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `processes/logger_process.py`, `src/flyclopszero/core/tables.py`, `src/flyclopszero/analysis/summary.py`
@@ -17,6 +19,8 @@ Source: `processes/logger_process.py`, `src/flyclopszero/core/tables.py` (`Table
 `src/flyclopszero/analysis/summary.py` (`repair_h5`). API: [core](../reference/api/core.md).
 
 ## Responsibilities
+
+In short: one program collects every data row from every stage and is the only one that writes `data.h5`, so nothing else can corrupt it.
 
 - Bind the `log` PULL socket and receive `(topic, row)` messages from every stage
   ([stream channels](frames-and-messages.md#stream-channels-pushpull)).
@@ -30,13 +34,19 @@ or late row is lost. Its status line is the row count per table (`events=21 expe
 
 ## How rows become tables (`core/tables.py`)
 
+How incoming rows are grouped, typed and saved. It matters because it is why `data.h5` never silently loses or rounds a value.
+
 ### Buffering
+
+Rows are collected in memory and saved in batches, at least once a second. A crash therefore costs at most the last second of data.
 
 Each table buffers rows in memory and writes a **block** when it reaches 512 rows; `maybe_flush` writes every table's
 buffer and calls `h5py.File.flush()` every `flush_interval` (1 s). Each table is a 1-D resizable structured dataset
 (chunks of ≥ 512 rows).
 
 ### dtype inference and widening
+
+Each column's type (whole number, decimal, text) is chosen from the first rows it sees, picking the type that fits all of them.
 
 The dtype is inferred from the **first block** (everything buffered when the table is first written), taking the
 **widest type per field**:
@@ -51,6 +61,8 @@ The dtype is inferred from the **first block** (everything buffered when the tab
 Before this (first row fixed the dtype), `0` then `0.75` was stored as `0`, and `None` then a string killed the logger.
 
 ### Rows are never dropped: `_rejected`
+
+If a value does not fit its column, the row is still saved and the odd value is kept in a side table, `_rejected`. Seeing `rows_rejected` in the summary means an experiment logged inconsistent values and should be fixed.
 
 A value that does not fit its column (a float like 0.75 in an int column, a wrong array shape, a type change, a
 string in a numeric column), or a **key first seen after the table was created**, is handled per value:
@@ -74,10 +86,14 @@ with h5py.File("data.h5") as f:
 
 ### Compression
 
+`data.h5` is compressed losslessly, about five times smaller, and any HDF5 tool can still read it.
+
 gzip level 1 + shuffle on every table (`_rejected` is uncompressed): 16.4 → 3.1 MB per minute of a 3-fly run, for
 ~72 ms of logger CPU per minute. gzip is readable by any HDF5 tool (h5py, MATLAB, `h5dump`, pandas via h5py).
 
 ### Crash safety and repair
+
+If the logger is killed, `data.h5` still opens and holds everything up to the last save. Older files left locked by a crash are unlocked automatically when the summary is written.
 
 The file is created with `libver=("earliest", "v108")` (**HDF5 1.8 file format**). With `libver="latest"`, a
 SIGKILLed logger left the file unopenable (a stale "open for write" superblock flag; 16/16 trials); with v108, 0/20.
@@ -93,12 +109,16 @@ waits 10 s for the producers to drain, then closes `data.h5` normally.
 
 ## data.h5 tables
 
+The reference list of what is inside `data.h5`: one section per table, one row per column. Use it when you analyse a run.
+
 All tables below were checked on a real file (synthetic run of `strip/gradient_motion`, 2026-11-30). Times are
 host `CLOCK_MONOTONIC` ns unless noted (`t_cam_ns`: camera clock; see
 [Architecture › timestamps](architecture.md#timestamps-and-clocks)). Missing values: `-1` for ints/timestamps, `NaN`
 for floats.
 
 ### `tracking`: per fly per tracked frame
+
+Where each fly was in each camera picture: position, body angle, heading and speed, in pixels and millimetres.
 
 Written by the tracker, once tracking is initialised. Join key `(frame_id, id)`.
 
@@ -122,6 +142,8 @@ Details: [Tracker › output columns](tracker.md#output-columns).
 
 ### `tracker_frames`: per tracked frame
 
+One row per camera picture the tracker processed: when it was taken, when it was tracked, and how many flies were found.
+
 | column | type | meaning |
 |---|---|---|
 | `frame_id` | int64 | camera frame |
@@ -134,6 +156,8 @@ Details: [Tracker › output columns](tracker.md#output-columns).
 | `skipped_total` | int64 | frames skipped by `LatestReader` so far (cumulative) |
 
 ### `experiment_frames`: per experiment update
+
+One row each time the experiment decided what to draw: its clock time, the current segment or condition, and which camera picture it used.
 
 Written by the experiment stage on every update (each tracking result, or the ≥ 60 Hz fallback timer). Join key `seq`.
 
@@ -152,6 +176,8 @@ Example (`strip/gradient_motion`) adds `condition` (string) and `stimulus_mode` 
 
 ### `experiment`: per fly per experiment update
 
+What the experiment computed for each fly at each update (for example, whether the fly was on the stimulus). The columns depend on the experiment.
+
 | column | type | meaning |
 |---|---|---|
 | `seq`, `frame_id`, `fresh`, `t` | | as in `experiment_frames` |
@@ -163,6 +189,8 @@ Example (`strip/gradient_motion`): `distance_from_centerline` (float64, mm), `on
 [Experiments](../experiments/index.md) catalogue and [Experiment stage](experiment-stage.md).
 
 ### `render`: per projector flip
+
+One row per picture the projector actually showed, with the full timing chain back to the camera picture it was based on.
 
 | column | type | meaning |
 |---|---|---|
@@ -176,6 +204,8 @@ Example (`strip/gradient_motion`): `distance_from_centerline` (float64, mm), `on
 
 ### `video_camera`, `video_stimulus`: per written video frame
 
+Links each frame of `camera.mp4` and `stimulus.mp4` to its camera frame number and timestamps, so video and data line up exactly.
+
 | column | type | meaning |
 |---|---|---|
 | `video_index` | int64 | frame index in the mp4 |
@@ -185,6 +215,8 @@ Example (`strip/gradient_motion`): `distance_from_centerline` (float64, mm), `on
 | `torn` | bool | always `False` (torn frames are not written) |
 
 ### `events`
+
+A time-stamped diary of the run: tracking started, segments changed, problems detected, recordings finished.
 
 | column | type | meaning |
 |---|---|---|
@@ -201,6 +233,8 @@ Events emitted by the runtime pipeline: `upstream_gap`, `camera_stopped` (camera
 
 ### `_rejected`
 
+Values that did not fit their table, kept rather than thrown away. Normally this table does not exist.
+
 | column | type | meaning |
 |---|---|---|
 | `table` | string | table the row belonged to |
@@ -211,12 +245,16 @@ Only present if something was rejected.
 
 ### File attributes
 
+Run-level information stored on the file itself, such as the full settings used for the run.
+
 | attribute | content |
 |---|---|
 | `session` | `session.json` as JSON (config snapshot, git, calibration, `wall_ns_at_monotonic0`) |
 | `rows_rejected` | JSON counts per table (only if any) |
 
 ## Reading data.h5
+
+A minimal Python example for loading tables into pandas, and which columns join tables together.
 
 ```python
 import h5py, pandas as pd, json
@@ -236,10 +274,14 @@ the legacy FlyProjection layout for `observer.ipynb`; see [Data files](../refere
 
 ## Configuration
 
+There is nothing to tune for the data file itself; it is written the same way in every run.
+
 The logger has no configuration keys of its own; block size (512), flush interval (1 s) and compression (gzip 1 +
 shuffle) are constructor defaults of `TableFile`. `logging.level` sets the text log level of every stage.
 
 ## Failure modes
+
+What can go wrong with the data file, where you would see it, and what it means.
 
 | symptom | where | meaning |
 |---|---|---|
@@ -249,6 +291,8 @@ shuffle) are constructor defaults of `TableFile`. `logging.level` sets the text 
 | logger exits non-zero | `logs/logger.log` | disk full, permission; the run is failed |
 
 ## Measured numbers
+
+How big the file gets and how much data a crash could cost.
 
 | metric | value |
 |---|---|

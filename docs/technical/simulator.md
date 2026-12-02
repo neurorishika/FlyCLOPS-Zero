@@ -1,15 +1,16 @@
 # Simulator internals
 
 !!! user "In plain words"
-    The experiment simulator runs an experiment on the computer with **model flies** instead of
-    real ones, faster than real time and without the camera or projector. It uses the
-    experiment's own code and settings, so you see exactly what would be drawn, in which order,
-    and what the experiment would log. The model flies walk, stop, turn, follow the wall and
-    react to each other like real flies in darkness. They do **not** react to light, so the
-    simulator checks the **design** of an experiment (timing, drawing, order, task logic), never
-    its results.
+    The experiment simulator runs an experiment on the computer with **model flies** instead of real ones, faster
+    than real time and without the camera or projector. It checks the **design** of an experiment (timing,
+    drawing, order, task logic), never its results.
 
-    For how to use the window, see [Experiment simulator (GUI)](../user-guide/simulator.md).
+- It uses the experiment's own code and settings, so you see exactly what would be drawn, in which order, and
+  what the experiment would log.
+- The model flies walk, stop, turn, follow the wall and react to each other like real flies in darkness.
+- They do **not** react to light; that is why it checks design, not results.
+
+For how to use the window, see [Experiment simulator (GUI)](../user-guide/simulator.md).
 
 | file | role |
 |---|---|
@@ -33,7 +34,8 @@
     the fraction of time they were on the stimulus).
 
 ```mermaid
-flowchart LR
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+flowchart TB
     M[FlyModel JSON] --> S[FlySim.step dt]
     S -->|list of Fly, mm/rad/mm/s| U["experiment.update(t, flies)"]
     U -->|Scene| R[raster.rasterize → window]
@@ -41,46 +43,49 @@ flowchart LR
     U -. exception .-> E[SimRun.error + traceback]
 ```
 
-!!! tech "Under the hood"
-    **Construction** `SimRun(exp_id, model, n_flies=None, seed=0, dt=0.02, arena_radius_mm=75.0,
-    metadata=None, order_history=None, overrides=None)`:
+**Under the hood.**
 
-    1. `load_config(exp_id)`: the same merged config as a real run (`config.yaml` + experiment YAML).
-       `overrides` are `"key.path=value"` strings applied with `set_dotted` (as `--set`).
-    2. `n_targets` is set to `n_flies` (default: the experiment's `n_targets`).
-    3. An `ExperimentContext` like `experiment_process` builds it: the `experiment:` section, full
-       config, arena radius, fly count, seed, a temp output dir (`fcz_sim_*`), an event logger that
-       appends to `SimRun.events`, `metadata` and `order_history` (so `ctx.balanced_order` behaves as
-       in the dataset's balancing cell).
-    4. `load_experiment_class(exp_id)` → `cls(ctx)` → `setup()`. The class is **not modified**.
-       A failure here sets `error = "setup failed:\n<traceback>"` and the run is finished at once.
-    5. **`fit_duration_s`**: if `experiment.fit_duration_s` is set, every segment is scaled by
-       `fit / schedule.total` and the schedule is replaced, as `experiment_process` does for
-       `--fit-duration`.
-    6. `total` = schedule total, capped by `experiment.max_duration_s` (600 s if there is no schedule
-       and no cap).
+**Construction** `SimRun(exp_id, model, n_flies=None, seed=0, dt=0.02, arena_radius_mm=75.0,
+metadata=None, order_history=None, overrides=None)`:
 
-    **Step** (`SimRun.step`):
+1. `load_config(exp_id)`: the same merged config as a real run (`config.yaml` + experiment YAML).
+   `overrides` are `"key.path=value"` strings applied with `set_dotted` (as `--set`).
+2. `n_targets` is set to `n_flies` (default: the experiment's `n_targets`).
+3. An `ExperimentContext` like `experiment_process` builds it: the `experiment:` section, full
+   config, arena radius, fly count, seed, a temp output dir (`fcz_sim_*`), an event logger that
+   appends to `SimRun.events`, `metadata` and `order_history` (so `ctx.balanced_order` behaves as
+   in the dataset's balancing cell).
+4. `load_experiment_class(exp_id)` → `cls(ctx)` → `setup()`. The class is **not modified**.
+   A failure here sets `error = "setup failed:\n<traceback>"` and the run is finished at once.
+5. **`fit_duration_s`**: if `experiment.fit_duration_s` is set, every segment is scaled by
+   `fit / schedule.total` and the schedule is replaced, as `experiment_process` does for
+   `--fit-duration`.
+6. `total` = schedule total, capped by `experiment.max_duration_s` (600 s if there is no schedule
+   and no cap).
 
-    1. `FlySim.step(dt)` (skipped with 0 flies);
-    2. `scene = exp.update(t, flies)`;
-    3. segment = the schedule entry containing `t`; `seg_time[seg] += dt`;
-    4. for each fly, each item of `exp.fly_record(fly)`: booleans add `float(v)` and a count
-       (→ fraction of fly-time true); finite numbers add `v` and a count (→ mean); other types
-       (strings, arrays, NaN) are ignored;
-    5. `t += dt`; finished when `exp.is_finished(t)` or `t >= total` (`experiment_finished` event).
+**Step** (`SimRun.step`):
 
-    Any exception in steps 1–4 sets
-    `error = "t=<t> s (<segment>): experiment code raised\n<traceback>"` and stops the run.
+1. `FlySim.step(dt)` (skipped with 0 flies);
+2. `scene = exp.update(t, flies)`;
+3. segment = the schedule entry containing `t`; `seg_time[seg] += dt`;
+4. for each fly, each item of `exp.fly_record(fly)`: booleans add `float(v)` and a count
+   (→ fraction of fly-time true); finite numbers add `v` and a count (→ mean); other types
+   (strings, arrays, NaN) are ignored;
+5. `t += dt`; finished when `exp.is_finished(t)` or `t >= total` (`experiment_finished` event).
 
-    `advance_to(t_target, budget_s=None)` steps until the clock reaches `t_target`, or until the
-    wall-clock budget is spent (the window uses 25–80 ms budgets to stay responsive).
+Any exception in steps 1–4 sets
+`error = "t=<t> s (<segment>): experiment code raised\n<traceback>"` and stops the run.
 
-    **Views:** `summary()` → `{segment: {"time_s": ..., field: mean}}` in schedule order;
-    `summary_text()` → printable table plus event counts; `fly_rows()` → per-fly scalar records
-    and speed; `frame_info()` → scalar items of `exp.frame_record(t)`.
+`advance_to(t_target, budget_s=None)` steps until the clock reaches `t_target`, or until the
+wall-clock budget is spent (the window uses 25–80 ms budgets to stay responsive).
+
+**Views:** `summary()` → `{segment: {"time_s": ..., field: mean}}` in schedule order;
+`summary_text()` → printable table plus event counts; `fly_rows()` → per-fly scalar records
+and speed; `frame_info()` → scalar items of `exp.frame_record(t)`.
 
 ### Differences from a real run
+
+The simulator is simpler than a real run: tracking is perfect, updates come at a fixed rate and the flies ignore the stimulus. Keep this in mind when reading its numbers.
 
 !!! tech "Under the hood"
     | aspect | real run | simulator |
@@ -135,6 +140,8 @@ flowchart LR
     count, `metadata` and the balancing cell's `order_history`, and the calibration's arena radius.
 
 ### Performance
+
+A simulation runs tens of times faster than real time, so a 16–21 minute schedule takes well under a minute without the window.
 
 !!! tech "Under the hood"
     - docs/agent/simulator.md, this machine, window at "max": trail experiments ≈ ×40, strip ≈ ×90.
@@ -207,31 +214,36 @@ python scripts/simulate_experiment.py trail/closed_loop_trail/blueback --set exp
 
 ### `FlySim` dynamics
 
-!!! tech "Under the hood"
-    `FlySim(model, n, R, seed=None, wall_margin=1.2)`; all arrays have one entry per fly.
+How each model fly decides to walk or stop, how fast it walks and turns, how it reacts to a nearby fly and how it follows the wall.
 
-    - **Start:** radius drawn from the measured radial occupancy (`radius_frac_q`, scaled to
-      `R − 1.2 mm`), uniform angle and heading; walking with probability `walk_fraction`; the first
-      bout is a random fraction of a drawn bout.
-    - **Walk/stop bouts:** each bout's duration is drawn by inverse-CDF sampling of the stored
-      quantiles (`walk_bout_q` × `walk_bout_scale`, `stop_bout_q`). When it runs out, the state flips.
-    - **Speed and turn rate** (walking only; 0 when stopped): each is a latent standard-normal
-      Ornstein–Uhlenbeck process `z ← a·z + √(1−a²)·ε`, `a = exp(−dt/τ)` (τ = `speed_tau_s`,
-      `omega_tau_s`), mapped through the normal CDF Φ and the measured quantile function
-      (`speed_q`, `omega_q`). This **Gaussian copula** keeps the measured marginals exactly
-      (heavy-tailed turns included) and the measured correlation time.
-    - **Neighbour interaction:** for each fly, the nearest other fly's distance `d` selects a bin of
-      `social.bin_edges_mm` (0, 3, 6, 10, 15, 25, 40, 1000 mm). Heading bias
-      `ω += g(d)·sin(bearing − heading)` (`heading_gain`: > 0 pull, < 0 repulsion) and a stop/start
-      hazard `h(d)` (`stop_hazard`): a walking fly stops with extra rate `max(h, 0)`, a stopped fly
-      starts with extra rate `max(−h, 0)`.
-    - **Wall following:** a step that would leave radius `R − 1.2 mm` is put on that circle and the
-      heading set to the tangent closest to the current heading, so flies slide along the edge.
-    - **Output:** the same `Fly` objects as the tracker (`experiments/base.Fly`): `x`, `y` (mm),
-      `heading`, `direction`, `direction_smooth`, `angle`, `angle_smooth`, `speed`, `speed_smooth`,
-      `angular_velocity_smooth`, `future_x/y`, `detected`, `frames_missing`.
+**Under the hood.**
+
+`FlySim(model, n, R, seed=None, wall_margin=1.2)`; all arrays have one entry per fly.
+
+- **Start:** radius drawn from the measured radial occupancy (`radius_frac_q`, scaled to
+  `R − 1.2 mm`), uniform angle and heading; walking with probability `walk_fraction`; the first
+  bout is a random fraction of a drawn bout.
+- **Walk/stop bouts:** each bout's duration is drawn by inverse-CDF sampling of the stored
+  quantiles (`walk_bout_q` × `walk_bout_scale`, `stop_bout_q`). When it runs out, the state flips.
+- **Speed and turn rate** (walking only; 0 when stopped): each is a latent standard-normal
+  Ornstein–Uhlenbeck process `z ← a·z + √(1−a²)·ε`, `a = exp(−dt/τ)` (τ = `speed_tau_s`,
+  `omega_tau_s`), mapped through the normal CDF Φ and the measured quantile function
+  (`speed_q`, `omega_q`). This **Gaussian copula** keeps the measured marginals exactly
+  (heavy-tailed turns included) and the measured correlation time.
+- **Neighbour interaction:** for each fly, the nearest other fly's distance `d` selects a bin of
+  `social.bin_edges_mm` (0, 3, 6, 10, 15, 25, 40, 1000 mm). Heading bias
+  `ω += g(d)·sin(bearing − heading)` (`heading_gain`: > 0 pull, < 0 repulsion) and a stop/start
+  hazard `h(d)` (`stop_hazard`): a walking fly stops with extra rate `max(h, 0)`, a stopped fly
+  starts with extra rate `max(−h, 0)`.
+- **Wall following:** a step that would leave radius `R − 1.2 mm` is put on that circle and the
+  heading set to the tangent closest to the current heading, so flies slide along the edge.
+- **Output:** the same `Fly` objects as the tracker (`experiments/base.Fly`): `x`, `y` (mm),
+  `heading`, `direction`, `direction_smooth`, `angle`, `angle_smooth`, `speed`, `speed_smooth`,
+  `angular_velocity_smooth`, `future_x/y`, `detected`, `frames_missing`.
 
 ### `darkness_baseline.json` structure
+
+The fields of the stored model file; you only need this to inspect or compare models.
 
 !!! tech "Under the hood"
     | key | type | meaning |
@@ -254,6 +266,8 @@ python scripts/simulate_experiment.py trail/closed_loop_trail/blueback --set exp
     `FlyModel.load(path)`, `.save(path)`, `.name`, `.describe()`, `.params` (the dict above).
 
 ### Fit quality
+
+How closely the model flies match the real recordings: well for walking time and spacing, but they spend somewhat less time near the wall than real flies.
 
 !!! tech "Under the hood"
     From the `report` of the shipped model:
@@ -297,38 +311,39 @@ python scripts/simulate_experiment.py <exp> --model assets/fly_models/orco.json
 Default input glob: `/home/rutalab/chidera/*/*darkness*/data.h5`. Default output:
 `assets/fly_models/darkness_baseline.json` (overwritten).
 
-!!! tech "Under the hood"
-    `sim/bake.py: bake(paths, name, max_speed=60.0, calib_iters=15, seed=0, tune_sim_s=3600.0,
-    report_sim_s=1800.0)`
+**Under the hood.**
 
-    1. **Load** (`load_session`): FlyCLOPS-Zero sessions (`data.h5:/tracking` `x_mm/y_mm` of detected
-       rows, timed by `/tracker_frames` `t_cam_ns` or a host timestamp) or legacy sessions
-       (`/data` `position_x/y` px × `LEGACY_MM_PER_PX`, centre = middle of the position range,
-       `/metadata` `timestamp`). A legacy session with < 1000 valid positions, or whose
-       99.5th-percentile radius is outside 800–950 px (a tracking failure), is skipped.
-    2. **Per fly:** central-difference velocity; samples faster than `max_speed` (60 mm/s, jumps
-       and identity swaps) or after a time gap > 5 frames are excluded. Walking = hysteresis on a
-       3-frame-smoothed speed: on above 2.5 mm/s, off below 1.0 mm/s.
-    3. **Bouts:** durations of complete walk and stop runs inside clean stretches; the first and
-       last (censored) bouts are dropped.
-    4. **Marginals:** walking speeds and turn rates. The turn rate is the heading change over
-       `TURN_LAG_S` = 0.2 s, because frame-to-frame headings are dominated by jitter.
-       Stored as 101 quantiles (bouts and speed clipped at 99.5 %, turns at 0.5–99.5 %).
-    5. **Correlation times:** 1/e crossing of the autocorrelation pooled over walking segments
-       > 10 frames (max lag 5 s; turn τ floored at 0.1 s).
-    6. **Occupancy and social data:** radial occupancy (radius / session R); every 2nd frame with
-       ≥ 2 flies feeds `measure()`: per neighbour-distance bin, approach of walking flies and
-       stopped fraction.
-    7. **Tuning by simulation** (`calib_iters` = 15): simulate the median fly count in the median
-       arena for `tune_sim_s` (1 h, dt 0.05 s), measure, then damped updates:
-       `walk_bout_scale ×= clip((odds(data walking)/odds(sim walking))^0.7, 0.7, 1.4)`;
-       `heading_gain += 3.0 × approach error` (clipped ±6);
-       `stop_hazard += 0.4 × stopped-fraction error` (clipped ±2). Bins with ≤ 300 data samples stay 0.
-       The final values are the mean over the last third of iterations.
-    8. **Report:** a 30-minute simulation vs the data → `params["report"]`.
+`sim/bake.py: bake(paths, name, max_speed=60.0, calib_iters=15, seed=0, tune_sim_s=3600.0,
+report_sim_s=1800.0)`
 
-    The script prints one line per session, one per tuning iteration, `describe()`, the report,
-    and the saved path.
+1. **Load** (`load_session`): FlyCLOPS-Zero sessions (`data.h5:/tracking` `x_mm/y_mm` of detected
+   rows, timed by `/tracker_frames` `t_cam_ns` or a host timestamp) or legacy sessions
+   (`/data` `position_x/y` px × `LEGACY_MM_PER_PX`, centre = middle of the position range,
+   `/metadata` `timestamp`). A legacy session with < 1000 valid positions, or whose
+   99.5th-percentile radius is outside 800–950 px (a tracking failure), is skipped.
+2. **Per fly:** central-difference velocity; samples faster than `max_speed` (60 mm/s, jumps
+   and identity swaps) or after a time gap > 5 frames are excluded. Walking = hysteresis on a
+   3-frame-smoothed speed: on above 2.5 mm/s, off below 1.0 mm/s.
+3. **Bouts:** durations of complete walk and stop runs inside clean stretches; the first and
+   last (censored) bouts are dropped.
+4. **Marginals:** walking speeds and turn rates. The turn rate is the heading change over
+   `TURN_LAG_S` = 0.2 s, because frame-to-frame headings are dominated by jitter.
+   Stored as 101 quantiles (bouts and speed clipped at 99.5 %, turns at 0.5–99.5 %).
+5. **Correlation times:** 1/e crossing of the autocorrelation pooled over walking segments
+   > 10 frames (max lag 5 s; turn τ floored at 0.1 s).
+6. **Occupancy and social data:** radial occupancy (radius / session R); every 2nd frame with
+   ≥ 2 flies feeds `measure()`: per neighbour-distance bin, approach of walking flies and
+   stopped fraction.
+7. **Tuning by simulation** (`calib_iters` = 15): simulate the median fly count in the median
+   arena for `tune_sim_s` (1 h, dt 0.05 s), measure, then damped updates:
+   `walk_bout_scale ×= clip((odds(data walking)/odds(sim walking))^0.7, 0.7, 1.4)`;
+   `heading_gain += 3.0 × approach error` (clipped ±6);
+   `stop_hazard += 0.4 × stopped-fraction error` (clipped ±2). Bins with ≤ 300 data samples stay 0.
+   The final values are the mean over the last third of iterations.
+8. **Report:** a 30-minute simulation vs the data → `params["report"]`.
+
+The script prints one line per session, one per tuning iteration, `describe()`, the report,
+and the saved path.
 
 ---
 
@@ -348,6 +363,8 @@ Default input glob: `/home/rutalab/chidera/*/*darkness*/data.h5`. Default output
     - Near-wall occupancy is a little low (0.108 vs 0.137 within 3 mm).
 
 ## Extending the model
+
+Two ways to change the model: re-bake it from new recordings (no code change), or add a new behaviour term (a code change).
 
 !!! tech "Under the hood"
     - **New data, same model:** bake from other sessions (`scripts/bake_fly_model.py <sessions>

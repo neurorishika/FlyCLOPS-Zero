@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 640" width="980" height="640" font-family="Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 830" width="980" height="830" font-family="Roboto, Helvetica, Arial, sans-serif">
   <title>Arena seen by the camera: sensor, ROI, machined rim and coating edge</title>
   <style>
     .bg{fill:#fafafa;stroke:#d0d0d0}
-    .t{fill:#212121;font-size:13px}
-    .s{fill:#555;font-size:11px}
-    .h{fill:#212121;font-size:15px;font-weight:600}
+    .t{fill:#212121;font-size:19px}
+    .s{fill:#555;font-size:16px}
+    .h{fill:#212121;font-size:21px;font-weight:600}
+    .k{fill:#212121;font-size:19px;font-weight:600}
     .sensor{fill:#eeeeee;stroke:#757575;stroke-width:1.5}
     .roi{fill:#ffffff;stroke:#673ab7;stroke-width:2;stroke-dasharray:7 4}
     .rim{fill:none;stroke:#2e7d32;stroke-width:2.2}
@@ -16,8 +17,8 @@
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#212121"/></marker>
     <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
   </defs>
-  <rect class="bg" x="1" y="1" width="978" height="638" rx="10"/>
-  <text class="h" x="24" y="30">Top view through the camera (to scale: 1 drawing unit = 4 sensor px)</text>
+  <rect class="bg" x="1" y="1" width="978" height="828" rx="10"/>
+  <text class="h" x="24" y="34">Top view through the camera (to scale: 1 drawing unit = 4 sensor px)</text>
 
   <!-- sensor 2472x2064 px at origin (40,60), scale 1/4 -->
   <g transform="translate(40,60)">
@@ -32,43 +33,48 @@
     <line class="ax" x1="319.94" y1="258.18" x2="400" y2="258.18"/>
     <line class="ax" x1="319.94" y1="258.18" x2="319.94" y2="338"/>
     <circle cx="319.94" cy="258.18" r="3" fill="#212121"/>
-    <text class="t" x="404" y="262">x (mm)</text>
-    <text class="t" x="326" y="350">y (mm)</text>
-    <text class="s" x="228" y="250">origin (0, 0) mm</text>
+    <text class="t" x="406" y="265">x (mm)</text>
+    <text class="t" x="328" y="354">y (mm)</text>
+    <text class="s" x="328" y="240">origin (0, 0) mm</text>
     <!-- radius dimensions -->
     <line class="dim" x1="319.94" y1="258.18" x2="148.8" y2="87.0"/>
-    <text class="s" x="160" y="120" transform="rotate(45 160 120)">rim r = 75.0 mm</text>
+    <text class="s" x="174" y="104" transform="rotate(45 174 104)">rim r = 75.0 mm</text>
     <line class="dim" x1="319.94" y1="258.18" x2="154.9" y2="425.0"/>
     <text class="s" x="176" y="400" transform="rotate(-45 176 400)">coating r ≈ 72.6 mm</text>
     <!-- sensor labels -->
-    <text class="s" x="4" y="530">sensor 2472 × 2064 px (full chip)</text>
-    <text class="s" x="4" y="14">(0,0)</text>
-    <text class="s" x="69" y="14" fill="#673ab7">ROI origin = sensor (260, 8)</text>
+    <text class="s" x="4" y="536">sensor 2472 × 2064 px (full chip)</text>
+    <text class="s" x="4" y="18">(0,0)</text>
+    <text class="s" x="69" y="18" style="fill:#673ab7">ROI origin = sensor (260, 8)</text>
   </g>
 
   <!-- legend -->
-  <g transform="translate(690,80)">
-    <rect x="0" y="0" width="22" height="14" class="sensor"/><text class="t" x="30" y="12">camera sensor 2472 × 2064 px</text>
-    <rect x="0" y="28" width="22" height="14" class="roi"/><text class="t" x="30" y="40">ROI 2048 × 2048 px</text>
-    <text class="s" x="30" y="56">offset (260, 8); ±8 px vertical play</text>
-    <line x1="0" y1="80" x2="22" y2="80" class="rim"/><text class="t" x="30" y="84">machined rim (marker lines)</text>
-    <text class="s" x="30" y="100">r 968.1 px = 75.0 mm (defines scale)</text>
-    <text class="s" x="30" y="114">centre (1019.8, 1024.7) ROI px</text>
-    <line x1="0" y1="138" x2="22" y2="138" class="coat"/><text class="t" x="30" y="142">coating edge (= IR edge)</text>
-    <text class="s" x="30" y="158">r 937.1 px ≈ 72.6 mm</text>
-    <text class="s" x="30" y="172">centre (1022.1, 1024.4) ROI px</text>
-    <text class="s" x="30" y="186">stimuli are clipped to this circle</text>
-    <text class="t" x="0" y="224">Scale</text>
-    <text class="s" x="0" y="242">75 / 968.1 = 0.0775 mm per camera px</text>
-    <text class="s" x="0" y="256">≈ 12.9 camera px per mm</text>
-    <text class="t" x="0" y="292">Arena mm frame</text>
-    <text class="s" x="0" y="310">origin at the rim centre; axes parallel</text>
-    <text class="s" x="0" y="324">to the camera: x right, y down</text>
-    <text class="t" x="0" y="360">Source</text>
-    <text class="s" x="0" y="378">active calibration 20261130-115414-ff</text>
-    <text class="s" x="0" y="392">(scripts/calibrations.py show; h5 attrs)</text>
-    <text class="s" x="0" y="406">sensor size: calibration/rig.py SENSOR</text>
-    <text class="s" x="0" y="420">CAD: arena pocket Ø 150 mm (Arena Parts,</text>
-    <text class="s" x="0" y="434">"Arena Cutout")</text>
+  <g transform="translate(680,78)">
+    <rect x="0" y="0" width="22" height="14" class="sensor"/><text class="t" x="30" y="14">camera sensor</text>
+    <text class="s" x="30" y="35">2472 × 2064 px</text>
+    <rect x="0" y="58" width="22" height="14" class="roi"/><text class="t" x="30" y="72">ROI 2048 × 2048 px</text>
+    <text class="s" x="30" y="93">offset (260, 8);</text>
+    <text class="s" x="30" y="113">±8 px vertical play</text>
+    <line x1="0" y1="139" x2="22" y2="139" class="rim"/><text class="t" x="30" y="146">machined rim</text>
+    <text class="s" x="30" y="167">(marker lines)</text>
+    <text class="s" x="30" y="187">r 968.1 px = 75.0 mm</text>
+    <text class="s" x="30" y="207">(defines scale)</text>
+    <text class="s" x="30" y="227">centre (1019.8, 1024.7) ROI px</text>
+    <line x1="0" y1="253" x2="22" y2="253" class="coat"/><text class="t" x="30" y="260">coating edge (= IR edge)</text>
+    <text class="s" x="30" y="281">r 937.1 px ≈ 72.6 mm</text>
+    <text class="s" x="30" y="301">centre (1022.1, 1024.4) ROI px</text>
+    <text class="s" x="30" y="321">stimuli are clipped</text>
+    <text class="s" x="30" y="341">to this circle</text>
   </g>
+
+  <!-- notes below the drawing -->
+  <text class="k" x="24" y="640">Scale</text>
+  <text class="s" x="24" y="662">75 / 968.1 = 0.0775 mm per camera px</text>
+  <text class="s" x="24" y="682">≈ 12.9 camera px per mm</text>
+  <text class="k" x="400" y="640">Arena mm frame</text>
+  <text class="s" x="400" y="662">origin at the rim centre; axes parallel</text>
+  <text class="s" x="400" y="682">to the camera: x right, y down</text>
+  <text class="k" x="24" y="722">Source</text>
+  <text class="s" x="24" y="744">active calibration 20261130-115414-ff (scripts/calibrations.py show; h5 attrs)</text>
+  <text class="s" x="24" y="764">sensor size: calibration/rig.py SENSOR</text>
+  <text class="s" x="24" y="784">CAD: arena dish Ø 150 mm, 2.5 mm deep (V2 Arena Plate)</text>
 </svg>

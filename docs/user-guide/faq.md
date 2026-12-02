@@ -55,6 +55,20 @@
     to the LED panel. If the backlight can't be switched on, the run won't start; if the LED
     panel fails, the run continues with a warning. See [The rig](rig.md).
 
+??? tech "Under the hood: running"
+    - One camera user at a time: `run_experiments.sh` and `calibrate.sh` refuse when a Python process runs
+      `scripts/calibrate.py` or `scripts/run_experiment.py` without `--camera synthetic|replay`, `--replay`,
+      `--autotest`, `--simulate` or `--smoke`.
+    - The clock waits in `processes/experiment_process.py` until tracking has initialised all `n_targets`; after
+      `experiment.init_timeout_s` (300 s) the reason is `init_timeout` and `RunSession.record_outcome()` sets
+      `run.status = "failed"`.
+    - Terminal run: the first ++ctrl+c++ calls `request_stop()` (ordered stop, data finalised), the second
+      `kill()`; SIGTERM and SIGHUP act like the first (`scripts/run_experiment.py`).
+    - `missed_vblanks` counts flip intervals longer than 1.5 × the median (`analysis/summary.py`);
+      `tracker_skipped` counts ring frames the tracker jumped over to take the newest one.
+    - Backlight and LED panel: `setup_hardware()` in `run/session.py` (`hardware.ir_backlight.required`,
+      `hardware.led_panel`).
+
 ## Datasets, groups and review
 
 ??? question "I want to run a different experiment. Can I use the same dataset?"
@@ -87,6 +101,17 @@
     Counterbalancing: the order is picked so that, per dataset × group × sex, all orders are used
     about equally. Only completed and included runs count. See
     [Key concepts](../getting-started/concepts.md#experiments).
+
+??? tech "Under the hood: datasets, groups and review"
+    - A dataset's experiment is `dataset.yaml: experiment`, set by `DataRoot.create()`; `prepare_run()` refuses
+      `dataset <name> is for <exp>, not <other>`.
+    - The group is `schema.group_label(pre)`; one not in `dataset.yaml: groups` makes `prepare_run()` refuse until
+      `Dataset.add_group()` adds it (the console dialog, or `--add-group`). Folder: `group_folder()`
+      (`OrcoCsChr [ATR]` → `OrcoCsChr__ATR`).
+    - `schema.validate_pre()`: starvation required and 0–240 h; temperature −10–60 °C, humidity 0–100 %; date of
+      birth `YYYYMMDD` and not after the run date. The age you type becomes `dob_<sex>` via `dob_from_age()`.
+    - Rejecting writes only `metadata.json: post`; `run_state()` gives `rejected`, and `counts_for_balancing()`
+      needs `run.status == "completed"` and `post.decision == "include"`.
 
 ## Data
 
@@ -124,6 +149,17 @@
 ??? question "`data.h5` says it is 'already open for write'. Is it broken?"
     Usually not: a crash left a flag set. The end-of-run summary repairs it automatically with
     `h5clear -s`. See [Troubleshooting](troubleshooting.md#disk-space-and-data-files).
+
+??? tech "Under the hood: data, repair and backup"
+    - `runs.csv` is `Dataset.write_index()` over all `metadata.json` files, rewritten atomically at Start, at the
+      end of the run and after a review.
+    - `analysis/summary.py` repairs a `data.h5` left "open for write" with `h5clear -s` and adds
+      `data_h5_repaired` to `summary.json`; the file uses the HDF5 1.8 format so a killed writer leaves it readable.
+    - The backup (`datasets/backup.py`) is `rsync -rt --inplace` without `--delete`; copies are re-stamped and
+      made read-only (`finish_copies`). It copies `config.yaml: data_dir` (another console Data folder is not
+      backed up) and `_unassigned` only with `backup.include_unassigned`.
+    - `backup_data.py status` reads `<rig.state_dir>/backup/last.json` and `last_ok.json`.
+    - Disk use is set by the camera encoder: `recording.camera` (`h264_nvenc`, `qp: 20`).
 
 ## Calibration and the rig
 

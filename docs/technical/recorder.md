@@ -2,10 +2,13 @@
 
 !!! user "In plain words"
     Two recorder programs write the run's videos: **`camera.mp4`** (every camera picture at full resolution) and
-    **`stimulus.mp4`** (a small copy of every projected picture, as the camera would see it). They use the graphics
-    card's video encoder, so recording costs almost no CPU. They never slow down the live experiment: if a recorder
-    ever fell too far behind, it would skip frames and **count** them, never silently. Each video frame is listed in
-    `data.h5` with its camera frame number and timestamps, so video and data always line up.
+    **`stimulus.mp4`** (a small copy of every projected picture, as the camera would see it).
+
+- They use the graphics card's video encoder, so recording costs almost no CPU.
+- They never slow down the live experiment: if a recorder ever fell too far behind, it would skip frames and
+  **count** them, never silently.
+- Each video frame is listed in `data.h5` with its camera frame number and timestamps, so video and data
+  always line up.
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `processes/recorder_process.py`
@@ -18,12 +21,16 @@ Source: `processes/recorder_process.py` (`run`, `main_camera`, `main_stimulus`).
 
 ## Responsibilities
 
+In short: take every frame in order, check it is intact, encode it, and record which frame went where.
+
 - Consume **every** frame of one shared-memory ring, in order (`SequentialReader`).
 - Copy each frame out, verify it was not overwritten during the copy, and pipe it to ffmpeg.
 - Log one `video_<name>` row per written frame.
 - On stop: drain the backlog, close ffmpeg's input, wait for it to finish, log `recording_done`.
 
 ## Camera vs stimulus recorder
+
+The two recorders run the same code; they differ only in what they record and at what quality.
 
 | | `recorder_camera` | `recorder_stimulus` |
 |---|---|---|
@@ -40,6 +47,8 @@ Both are disabled by `--no-record`, or individually by `recording.<name>.enabled
 started; without the stimulus recorder, the stimulus ring is not created either).
 
 ## ffmpeg command
+
+The videos are encoded by ffmpeg on the graphics card. This shows the exact command and the settings that change it.
 
 ffmpeg is started **on the first frame** (`start_ffmpeg`), so the container frame rate can use the device-reported
 rate: `recording.<name>.fps` if set, else (camera) the `fps` from `logs/camera_info.json` (Basler
@@ -66,12 +75,16 @@ ffmpeg -hide_banner -loglevel warning -y \
 
 ### Fragmented mp4
 
+The video is saved in small self-contained pieces, so a crash or power cut leaves a playable file up to the last second or so instead of an unreadable one.
+
 With `fragmented: true` (default) the file is written as a fragmented mp4 (`frag_keyframe+empty_moov+default_base_moof`)
 with a keyframe, and so a fragment, every `gop` frames (default ≈ 1 s). If ffmpeg or the machine dies, everything up
 to the last fragment stays playable. A plain mp4 written without its final `moov` atom is unreadable. A cleanly closed
 fragmented file reads like a plain mp4: OpenCV frame count and seeking are exact.
 
 ## The torn-frame check
+
+A frame is written to the video only after checking it was not overwritten while being copied, so the video never contains half-updated pictures. Frames that fail are counted as lost.
 
 ```python
 view, meta = reader.next_view()     # zero-copy view of the next frame in order
@@ -92,6 +105,8 @@ practice, NVENC keeps up with every frame (`lost 0` in every real-rig measuremen
 
 ## Draining after stop
 
+When a run stops, the recorders finish writing every frame still waiting before closing the files. With long recordings this can take a while; let it finish.
+
 The recorder loop exits when `stop` is set **and** its backlog is empty **and** either the producer closed its
 stream (`close_stream`, the normal case) or the producer has written nothing for `DRAIN_IDLE_S = 3` s (the producer
 was killed or stalled and will never close the stream). Pending frames are read immediately, so the backlog always
@@ -110,6 +125,8 @@ If ffmpeg dies during the run (`BrokenPipeError`), the recorder logs `ffmpeg exi
 ffmpeg_<name>.log)` and sets `stop`, which ends the run.
 
 ## Log rows
+
+Each written video frame gets a row in `data.h5` saying which camera frame it is. Always use this table to match video to data.
 
 `video_camera` / `video_stimulus`, one per written frame:
 
@@ -136,6 +153,8 @@ idx = dict(zip(vc["frame_id"], vc["video_index"]))      # frame_id -> frame in c
 
 ## Configuration keys
 
+Quality and format settings for each video (`recording:` in `config.yaml`). The defaults suit this rig.
+
 `recording.camera.*` and `recording.stimulus.*` (same set):
 
 | key | default | meaning |
@@ -154,6 +173,8 @@ idx = dict(zip(vc["frame_id"], vc["video_index"]))      # frame_id -> frame in c
 
 ## Failure modes
 
+What can go wrong with the videos, where you would see it, and why.
+
 | symptom | where | cause |
 |---|---|---|
 | run fails, `ffmpeg exited unexpectedly` | `logs/recorder_<name>.log`, `logs/ffmpeg_<name>.log` | NVENC unavailable (driver, another process using all sessions), disk full |
@@ -167,6 +188,8 @@ idx = dict(zip(vc["frame_id"], vc["video_index"]))      # frame_id -> frame in c
     ffmpeg fail and the run end as failed; the fragmented mp4 and `data.h5` stay readable up to that point.
 
 ## Measured numbers
+
+Recording on the real rig has lost no frames in any measurement so far.
 
 | metric | value |
 |---|---|

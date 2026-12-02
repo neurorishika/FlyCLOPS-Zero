@@ -1,11 +1,14 @@
 # Frames & messages
 
 !!! user "In plain words"
-    The stages pass two kinds of things to each other. **Pictures** (4 MB each, ~108 per second) are put into a
-    *ring*: a fixed number of picture slots in shared memory that is reused in a circle, so memory use never grows,
-    however long the run. **Small messages** (fly positions, what to draw, data rows) are sent over ZeroMQ, a fast
-    messaging library. For the live control loop only the **newest** message matters, so old ones are thrown away;
-    for the data file **every** row is kept.
+    The stages pass two kinds of things to each other: **pictures** go through a fixed ring of slots in shared
+    memory, and **small messages** go over ZeroMQ, a fast messaging library.
+
+| what | how | why |
+|---|---|---|
+| **Pictures** (4 MB each, ~108 per second) | a *ring*: a fixed number of picture slots in shared memory, reused in a circle | memory use never grows, however long the run |
+| **Small messages** for the live control loop (fly positions, what to draw) | ZeroMQ, keeping only the **newest** message | only the newest matters, so old ones are thrown away |
+| **Data rows** for the data file | ZeroMQ, keeping **every** message | every row is kept |
 
 !!! tech "Under the hood — at a glance"
     - **Source:** `src/flyclopszero/core/shm.py`, `src/flyclopszero/core/bus.py`, `scripts/view_live.py`
@@ -17,7 +20,11 @@ Source: `src/flyclopszero/core/shm.py`, `src/flyclopszero/core/bus.py`. API: [co
 
 ## Frame ring: `core/shm.py`
 
+How camera pictures and stimulus thumbnails are passed between stages without copying them through the network or filling up memory.
+
 ### Layout
+
+The ring is one block of memory with a fixed number of picture slots, reused in a circle. Its size is set once at the start, so a long run cannot run out of memory.
 
 A `FrameRing` is one `multiprocessing.shared_memory` segment (in `/dev/shm`) described by a picklable `RingSpec`
 (`name`, `shape`, `dtype`, `n_slots`):
@@ -29,15 +36,21 @@ A `FrameRing` is one `multiprocessing.shared_memory` segment (in `/dev/shm`) des
 └─────────────────────────────────┴─────────────────────────────────────┴─────────────────────────┘
 ```
 
-| ring | shape | slots | size | created by | writer | readers |
-|---|---|---|---|---|---|---|
-| `camera` | `camera.height × camera.width` uint8 (2048²) | `camera.ring_slots` (128) | ~512 MB, ~1.2 s at 108 fps | supervisor | camera stage | tracker (`LatestReader`), recorder_camera (`SequentialReader`) |
-| `stimulus` | `display.thumb_size` RGB (512²×3) | 120 | ~94 MB, ~2 s at 59.81 Hz | supervisor (if `recording.stimulus.enabled`) | renderer | recorder_stimulus (`SequentialReader`) |
+| | `camera` ring | `stimulus` ring |
+|---|---|---|
+| shape | `camera.height × camera.width` uint8 (2048²) | `display.thumb_size` RGB (512²×3) |
+| slots | `camera.ring_slots` (128) | 120 |
+| size | ~512 MB, ~1.2 s at 108 fps | ~94 MB, ~2 s at 59.81 Hz |
+| created by | supervisor | supervisor (if `recording.stimulus.enabled`) |
+| writer | camera stage | renderer |
+| readers | tracker (`LatestReader`), recorder_camera (`SequentialReader`) | recorder_stimulus (`SequentialReader`) |
 
 Memory is bounded **by construction**: there is no queue that can grow. This is what fixed the "memory overflow"
 of the first FlyCLOPS-Zero port (10-min soak: 64,914 frames, flat memory, 0 lost).
 
 ### Seqlock
+
+A guard that stops a reader from using a picture while the camera stage is halfway through overwriting it. A half-written (torn) picture is thrown away and counted, never used.
 
 Each slot's `seq` field works as a sequence lock. The single writer (`FrameRing.write`):
 
@@ -58,6 +71,8 @@ supervisor) unlinks the segment at `close()`.
 
 ### `LatestReader`: control path
 
+The tracker always takes the newest picture and skips older ones it had no time for. That keeps the stimulus based on where the flies are now, not where they were.
+
 Used by the tracker. `next(timeout)` waits until a frame newer than the last one exists, then reads the **newest**
 frame, skipping any backlog; the skipped count accumulates in `skipped` (logged as `tracker_frames.skipped_total`).
 
@@ -73,6 +88,8 @@ On a legacy replay at 108 fps (quiet machine, 2 runs each), frame → flip went 
 p95 16.2–16.3 to 15.9–16.2 ms; skipped frames (25–26) and missed vblanks were unchanged.
 
 ### `SequentialReader`: recording path
+
+The video recorders take every picture in order. If one falls too far behind, the lost pictures are counted, so the video never has unexplained holes.
 
 Used by the recorders. `next_view()` returns a zero-copy view of the **next** frame in order; `commit(meta)`
 re-checks the seqlock and advances. If the reader has fallen so far behind that the writer may already be reusing
@@ -97,10 +114,14 @@ r.close(); w.close()
 
 ## Messages: `core/bus.py`
 
+Small messages (fly positions, what to draw, data rows) travel between stages over ZeroMQ, a fast messaging library.
+
 All messages are packed with **msgpack** (`pack` / `unpack`; numpy scalars and arrays are converted to Python
 types). Large arrays never travel over ZMQ.
 
 ### Latest channels (PUB/SUB + `CONFLATE`)
+
+For the live loop only the newest message matters: the experiment wants the current fly positions, the renderer the current scene. These channels keep only the newest message and drop older ones on purpose.
 
 `LatestPublisher` binds a PUB socket (`SNDHWM=2`, `LINGER=0`, non-blocking send that silently drops when full);
 `LatestSubscriber` connects a SUB socket with `CONFLATE=1`, `RCVHWM=1`, `LINGER=0` and subscribes to everything.
@@ -124,6 +145,8 @@ A slow consumer can therefore never build a backlog, and the newest state always
 
 ### Stream channels (PUSH/PULL)
 
+Data rows for `data.h5` travel on a channel that keeps every row in order. If the logger ever falls far behind, dropped rows are counted and reported in `summary.json`, never lost silently.
+
 Every stage has one `StreamSender` (PUSH, `SNDHWM=200 000`, `LINGER=5000` ms so queued rows flush on close) that
 connects to the logger's single `StreamReceiver` (PULL, bound at `addresses["log"]`). A message is
 `(topic, row)`: the topic is the HDF5 table name (`tracking`, `render`, `events`, …), the row a flat dict.
@@ -142,6 +165,8 @@ which `analysis/summary.py` collects from every `logs/*.log` into `summary.json`
 everything queued (up to 100 000).
 
 ## Which path for what
+
+A quick guide for developers adding a new stage or a new kind of data: which transport to use.
 
 | need | use |
 |---|---|

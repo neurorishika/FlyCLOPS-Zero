@@ -5,15 +5,22 @@
     the data in the old FlyProjection format (`data_legacy.h5`, so the lab's existing notebooks keep working), and
     the sped-up video that shows the camera image with the stimulus on top (`overlay_x20.mp4`).
 
-!!! tech "Overview"
-    | Module | Purpose | Key names |
-    |---|---|---|
-    | `analysis.summary` | Post-run summary from `data.h5` and `logs/`: camera fps (device clock), tracker skipped frames and frame → tracked latency, flips and missed vblanks, frame-available → flip latency, video completeness, log rows dropped, events; exposure → host latency when `logs/camera_clock.json` exists. `repair_h5` runs `h5clear -s` on a file left "open for write" by a killed logger. | `summarize_session`, `repair_h5` |
-    | `analysis.export_legacy` | Writes `data_legacy.h5` in the legacy FlyProjection layout (`/data` per frame × target, `/metadata` timestamps and frame numbers) for `observer.ipynb`. Controlled by `postprocess.legacy_export`. | `export_legacy` |
-    | `analysis.overlay` | Overlay video: each camera frame paired with the last stimulus frame *flipped* before that camera frame arrived, using `video_camera` / `video_stimulus` timestamps (not a nominal frame rate). Controlled by `postprocess.overlay_speedup` / `overlay_size`. Also a CLI. | `make_overlay` |
+## Overview
 
-    All three run from `RunSession.finish()` / `postprocess()` ([run](run.md)). Column-level description of the
-    inputs and outputs: [Data files & tables](../data-files.md).
+- **`analysis.summary`**: Makes the end-of-run health report (timing, skipped and lost frames) printed in the terminal and saved as `summary.json`. Post-run summary from `data.h5` and `logs/`: camera fps (device clock), tracker skipped frames and frame → tracked latency, flips and missed vblanks, frame-available → flip latency, video completeness, log rows dropped, events; exposure → host latency when `logs/camera_clock.json` exists. `repair_h5` runs `h5clear -s` on a file left "open for write" by a killed logger.
+
+    *Key names:* `summarize_session`, `repair_h5`
+
+- **`analysis.export_legacy`**: Writes a copy of the run's data in the old format, so the lab's existing notebooks still work. Writes `data_legacy.h5` in the legacy FlyProjection layout (`/data` per frame × target, `/metadata` timestamps and frame numbers) for `observer.ipynb`. Controlled by `postprocess.legacy_export`.
+
+    *Key names:* `export_legacy`
+
+- **`analysis.overlay`**: Makes the fast-forward video with the stimulus drawn over the camera image, for a quick visual check of a run. Overlay video: each camera frame paired with the last stimulus frame *flipped* before that camera frame arrived, using `video_camera` / `video_stimulus` timestamps (not a nominal frame rate). Controlled by `postprocess.overlay_speedup` / `overlay_size`. Also a CLI.
+
+    *Key names:* `make_overlay`
+
+All three run from `RunSession.finish()` / `postprocess()` ([run](run.md)). Column-level description of the
+inputs and outputs: [Data files & tables](../data-files.md).
 
 ## Examples
 

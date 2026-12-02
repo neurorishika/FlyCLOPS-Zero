@@ -8,9 +8,10 @@ mistakes in the fly details, and decides whether the run is **included** in the 
 !!! user "In plain words"
     After each run, the console shows how the run went and the fly details you typed. Read
     them, fix anything wrong, tick the box that says you checked, and choose **Include**
-    (good data) or **Reject** (bad data, with a reason). Only included, completed runs count
-    when the software chooses the condition order for later runs. So an honest review keeps
-    the design balanced.
+    (good data) or **Reject** (bad data, with a reason).
+
+Only included, completed runs count when the software chooses the condition order for later
+runs. So an honest review keeps the design balanced.
 
 There are three ways a run gets reviewed:
 
@@ -27,30 +28,36 @@ There are three ways a run gets reviewed:
 The Review page opens by itself once a run's data have been finalised.
 
 <figure markdown="span">
-  ![Review page right after a completed run](../assets/screenshots/console_real/3_review.png){ loading=lazy width="900" }
-  <figcaption>Review right after a completed run (real recording of 3 OrcoCsChr females, replayed). “Save review” stays grey and the red hint “tick 'metadata checked'” is shown until “Metadata above checked” is ticked.</figcaption>
+  [![Review page right after a completed run](../assets/screenshots/console_real/3_review.png){ loading=lazy width="900" }](../assets/screenshots/console_real/3_review.png)
+  <figcaption>Review right after a completed run (real recording of 3 OrcoCsChr females, replayed). “Save review” stays grey and the red hint “tick 'metadata checked'” is shown until “Metadata above checked” is ticked. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Review page after a failed run](../assets/screenshots/console_real/3_review_failed.png){ loading=lazy width="900" }
-  <figcaption>What a <b>failed</b> run looks like: red <i>failed</i>, the reason names the stage and its log (<code>stage logger exited unexpectedly (code 1); see logs/logger.log</code>), no live view, and the console has already chosen <b>Reject → run did not complete</b> with the reason filled in. Tick “Metadata above checked” and save; then see <a href="../troubleshooting/">Troubleshooting</a>.</figcaption>
+  [![Review page after a failed run](../assets/screenshots/console_real/3_review_failed.png){ loading=lazy width="900" }](../assets/screenshots/console_real/3_review_failed.png)
+  <figcaption>What a <b>failed</b> run looks like: red <i>failed</i>, the reason names the stage and its log (<code>stage logger exited unexpectedly (code 1); see logs/logger.log</code>), no live view, and the console has already chosen <b>Reject → run did not complete</b> with the reason filled in. Tick “Metadata above checked” and save; then see <a href="../troubleshooting/">Troubleshooting</a>. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 <figure markdown="span">
-  ![Review page with callouts](../assets/screenshots/console/review_annotated.png){ loading=lazy width="900" }
-  <figcaption>Review of a stopped run, rejected as “fly died or injured”. Callouts ①–⑬ are explained below.</figcaption>
+  [![Review page with callouts](../assets/screenshots/console/review_annotated.png){ loading=lazy width="900" }](../assets/screenshots/console/review_annotated.png)
+  <figcaption>Review of a stopped run, rejected as “fly died or injured”. Callouts ①–⑬ are explained below. <i>Click the image to enlarge.</i></figcaption>
 </figure>
 
 ### ① Outcome
 
 The run's status in big letters, then the run tag:
 
-| Status | Colour | Meaning |
-|---|---|---|
-| `completed` | green | The whole schedule ran. |
-| `truncated` | orange | Cut short by a time cap. |
-| `stopped` | orange | Stopped by the operator (or ended early without an error). |
-| `failed` | red | A stage failed, the flies were never all detected (`init_timeout`), or the experiment code raised an error. |
+| Status (colour) | Meaning |
+|---|---|
+| `completed` (green) | The whole schedule ran. |
+| `truncated` (orange) | Cut short by a time cap. |
+| `stopped` (orange) | Stopped by the operator (or ended early without an error). |
+| `failed` (red) | A stage failed, the flies were never all detected (`init_timeout`), or the experiment code raised an error. |
+
+??? tech "Under the hood"
+    `RunSession.record_outcome()` (`run/session.py`) maps the experiment's `experiment_result.json:
+    reason` to the status: `failed` for a non-zero exit code, `error` or `init_timeout`; `completed` for
+    `schedule_complete`; `truncated` for `max_duration`; `stopped` otherwise, and also for a completed run
+    the operator interrupted. It is stored in `metadata.json: run.status`.
 
 ### ② Facts
 
@@ -69,6 +76,13 @@ One line of facts from the run's summary, separated by `·`:
 works on the newest frame). `camera video frames lost` counts frames missing from
 `camera.mp4`. `missed vblanks` counts projector frames that came late. Large numbers mean
 the PC was overloaded. Note them and tell the maintainer, even if you include the run.
+
+??? tech "Under the hood"
+    `reason` and `ran … of …` come from `metadata.json: run` (`reason`, `duration_s`, `schedule_s`). The
+    three counters are `run.summary` keys copied from `summary.json`: `tracker_skipped`,
+    `camera_video_missing_ids` and `missed_vblanks`; `order` is `balance.order.order`
+    (`Console` in `run/console.py`, shown by `ReviewPanel.load` in `datasets/form.py`). How each number
+    is computed: [Your data files → `summary.json`](data-outputs.md#checking-a-run-with-summaryjson).
 
 ### ③–⑤ The run's details, for checking
 
@@ -134,6 +148,16 @@ someone reviews it.
 empty. If you typed a new value (e.g. a new room), a **New values** dialog asks you to
 confirm it first. The log then shows `review saved: include` (or `reject`).
 
+??? tech "Under the hood"
+    `ReviewPanel` in `src/flyclopszero/datasets/form.py`. `load()` restores an earlier review if there
+    is one; otherwise it preselects include for `completed`, else reject with `run did not complete` and
+    reason `run <status> (<reason>)`. The reviewer is prefilled with the earlier reviewer unless that
+    was empty or `auto`, then with the experimenter. `problems_list()` blocks Save on: `validate_pre`
+    errors, a changed `group_label` (genotype / manipulation), the tick missing, a rejection without a
+    reason, no reviewer. The categories are `REJECTION_CATEGORIES` in `datasets/schema.py`.
+    **Review later** emits `later`: no `post` is written, and the console goes on with
+    `Console.after_review(None)` (index rebuild, post-processing).
+
 ---
 
 ## Decision rules: include or reject?
@@ -176,6 +200,17 @@ clear reason**: a rejected run's data are kept on disk, and the decision can be 
     The console lets you choose **Include** for a stopped or truncated run. Such a run is
     stored as state **incomplete**. It is kept in `runs.csv` but **does not count** for
     counterbalancing. Do this only if the dataset's plan says partial runs are usable.
+
+??? tech "Under the hood: where to check each rule"
+    - Completion: `metadata.json: run.status`, `run.duration_s` and `run.schedule_s` (the `ran … of …` line).
+    - Frames: `run.summary.camera_video_missing_ids` and `tracker_skipped`, copied from `summary.json`.
+    - Flies detected: `data.h5` tables `tracker_frames` (`n_detected`, `initialized` per tracked frame) and
+      `tracking` (`detected`, `frames_missing` per fly).
+    - Arena: the `tracker:arena_check` event (`center_offset_mm`, `radius_diff_mm`); the tracker warns above 1 mm.
+    - Corrections: `ReviewPanel.collect()` stores each changed field as `post.corrections[field] = [old, new]`,
+      merged over reviews; `run_tag` is kept and genotype / manipulation cannot change (reject instead).
+    - Changing a decision later: `scripts/datasets.py review NAME <run tag>` (or `--all`) loads the earlier
+      `post`, overwrites it on Save and rebuilds `runs.csv`.
 
 ---
 
@@ -275,6 +310,13 @@ window) skips it. At the end the terminal prints `reviewed N/M` and `runs.csv` i
     Run it on the rig PC (or any PC with a screen and the conda environment). It uses the
     `data_dir` from `config.yaml` unless you give `--data-dir`. It does **not** use the
     folder remembered by the run console.
+
+??? tech "Under the hood"
+    `scripts/datasets.py review` picks the runs (`Dataset.awaiting_review()`, all with `--all`, or the one
+    whose folder name matches), then `datasets/form.py: review_runs()` opens one `QDialog` with a
+    `ReviewPanel` per run. Save calls `apply_review()` (writes `pre` and `post` into `metadata.json`);
+    afterwards the script runs `Dataset.write_index()`. It loads the active calibration only for the
+    arena size shown in the form.
 
 ---
 

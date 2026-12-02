@@ -13,13 +13,20 @@ plain parts once before your first real run; come back whenever a word is unclea
 ## The closed loop
 
 ```mermaid
-flowchart LR
-    A["📷 Camera<br/>takes a picture of the arena<br/>(about 108 per second)"] --> B["🔍 Tracker<br/>finds every fly:<br/>where, which way, how fast"]
-    B --> C["🧠 Experiment<br/>decides what to draw,<br/>in millimetres"]
-    C --> D["🎨 Renderer<br/>turns the drawing into a<br/>projector image (calibration)"]
-    D --> E["💡 Projector<br/>shows the light pattern<br/>on the arena floor"]
+flowchart TB
+    A["📷 Camera<br/>~108 pictures a second"] --> B["🔍 Tracker<br/>finds every fly"]
+    B --> C["🧠 Experiment<br/>decides what to draw"]
+    C --> D["🎨 Renderer<br/>applies the calibration"]
+    D --> E["💡 Projector<br/>lights the arena floor"]
     E -->|"the flies see it and react"| A
 ```
+
+1. The **camera** takes a picture of the arena, about 108 times a second.
+2. The **tracker** finds every fly: where it is, which way it faces, how fast it moves.
+3. The **experiment** decides what to draw, in millimetres.
+4. The **renderer** turns the drawing into a projector image, using the calibration.
+5. The **projector** shows the light pattern on the arena floor. The flies see it and react,
+   and the camera sees them again.
 
 **Closed loop**
 : The stimulus depends on what the flies are doing *right now*. Example: a trail of light that is
@@ -42,7 +49,7 @@ flowchart LR
 
   - the **machined rim**, the true edge of the dish. This sets the size (75 mm) and the centre that
     all fly positions are measured from;
-  - the **coating edge**, a little inside the rim (about 72.6–73.7 mm on this rig). The projector is
+  - the **coating edge**, a little inside the rim (about 72.6 mm on this rig). The projector is
     calibrated only up to here, so stimuli are cut off at the coating edge.
 
 ??? tech "Under the hood"
@@ -92,6 +99,12 @@ flowchart LR
 **LED panel**
 : A small LED matrix driven by a Raspberry Pi called `flyprojection-server`. Current experiments
   keep it dark (all black), exactly like the old system.
+
+??? tech "Under the hood"
+    `src/flyclopszero/io/led.py` (`LEDPanel`) speaks the legacy `WS2812B_LEDController` TCP protocol to
+    `LEDClient.py` on the Pi (`hardware.led_panel`: `host`, `port` 65432, 64 × 8 pixels, `color`
+    `[0, 0, 0]`). If the client is not running and `autostart` is true, it is started over SSH. It is best
+    effort: a failure only logs a warning. See [The rig → LED panel](../user-guide/rig.md#led-panel).
 
 ## Calibration
 
@@ -176,6 +189,13 @@ flowchart LR
 : An experiment is split into time blocks called **segments**, for example "burn-in 60 s, then
   stimulus 900 s". The list of segments is the **schedule**. The run console shows it as a
   coloured timeline.
+
+??? tech "Under the hood"
+    `Schedule([("burn_in", 60), ("stim", 900, {...})])` and `Segment` (`index`, `name`, `start`,
+    `duration`, `params`, `t` = time within the segment) are in `src/flyclopszero/experiments/base.py`.
+    By default the run ends with `schedule_complete` when `t >= schedule.total`; `--fit-duration`
+    rescales the schedule. By default each update logs `segment_index` / `segment` (table
+    `experiment_frames`); the helper `entered(seg)` logs a `segment` event on a segment's first update.
 
 **Counterbalancing**
 : When an experiment shows conditions in different orders (A then B, or B then A), the software

@@ -1,18 +1,21 @@
 # Events
 
 !!! user "In plain words"
-    While a run is going, the stages write short notes about anything noteworthy: "tracking started", "a new
-    segment began", "the camera skipped 3 frames", "the arena moved 1.2 mm". These notes are the **events**.
-    They are saved in the `events` table of `data.h5`, copied into `summary.json`, and the last few are printed at
-    the end of every run. Most are normal bookkeeping. A few are warnings that tell you to check something: those
-    are marked **Action** below.
+    While a run is going, the stages write short notes about anything noteworthy: these are the **events**.
+    Most are normal bookkeeping. The few that tell you to check something are marked **Action** below.
+
+- Examples: "tracking started", "a new segment began", "the camera skipped 3 frames", "the arena moved 1.2 mm".
+- They are saved in the `events` table of `data.h5`, copied into `summary.json`, and the last few are printed
+  at the end of every run.
 
 !!! tech "Under the hood"
-    Every event is one row sent on the `events` stream topic (`core/bus.py`, PUSH/PULL) to the logger, which writes
-    it to `data.h5:/events`. Experiment-side events go through `log_event(event, **data)` in
-    `processes/experiment_process.py` (also exposed to experiments as `ExperimentContext.log_event`); the other
-    stages call `stream.send("events", {...})` directly. `analysis/summary.py` lists every event in
-    `summary.json: events` as `"source:event data"` strings and prints the last 8.
+    - Every event is one row sent on the `events` stream topic (`core/bus.py`, PUSH/PULL) to the logger, which
+      writes it to `data.h5:/events`.
+    - Experiment-side events go through `log_event(event, **data)` in `processes/experiment_process.py` (also
+      exposed to experiments as `ExperimentContext.log_event`); the other stages call
+      `stream.send("events", {...})` directly.
+    - `analysis/summary.py` lists every event in `summary.json: events` as `"source:event data"` strings and
+      prints the last 8.
 
 ## Table layout
 
