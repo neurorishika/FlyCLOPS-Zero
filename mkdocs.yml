@@ -124,6 +124,7 @@ not_in_nav: |
 # notes for coding agents (AGENTS.md); not part of the site
 exclude_docs: |
   agent/
+  tools/
 
 nav:
   - Home: index.md

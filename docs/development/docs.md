@@ -46,6 +46,17 @@ is harmless (signatures are just not re-formatted).
     The API pages are produced by static analysis, so the build does not need the camera, GPU or Qt libraries
     to be importable; it needs the source tree (`paths: [src, ., processes]`).
 
+## Publishing (GitHub Pages)
+
+The site is online at <https://neurorishika.github.io/FlyCLOPS-Zero/>. The workflow
+`.github/workflows/docs.yml` builds it with `mkdocs build` and publishes it on every push to `flyclops-v1` or
+`main` that touches the docs or the code (the API pages are generated from the source), and by hand from the
+**Actions** tab (**Docs → Run workflow**). Nothing has to be built locally: commit the Markdown and the images and
+push.
+
+One-time repository setting: **Settings → Pages → Source: GitHub Actions**. `docs/agent/` (agent notes) and
+`docs/tools/` (the scripts that make the figures) are excluded from the site (`exclude_docs` in `mkdocs.yml`).
+
 ## Layout of `docs/`
 
 Which folder holds which kind of page or image.

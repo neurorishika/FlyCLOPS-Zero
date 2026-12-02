@@ -74,5 +74,5 @@ python -m pytest -q tests -m "not slow"        # quick loop (~1.5 min): skips th
 ## Docs site
 
 ```bash
-mkdocs serve        # see docs/development/docs.md
+mkdocs serve        # see docs/development/docs.md (published by .github/workflows/docs.yml to GitHub Pages)
 ```
