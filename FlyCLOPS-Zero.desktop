@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=FlyCLOPS Experiments
-Comment=Start the FlyCLOPS-Zero run console (dataset, flies, live run, review)
-Exec=gnome-terminal --title="FlyCLOPS experiments" -- /mnt/sda1/Rishika/FlyCLOPS-Zero/run_experiments.sh
-Icon=media-playback-start
-Terminal=false
-Categories=Science;

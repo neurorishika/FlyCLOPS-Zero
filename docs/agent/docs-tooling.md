@@ -320,3 +320,12 @@ bash -ic 'source ~/.bashrc >/dev/null 2>&1; ~/mambaforge/envs/flyclops-zero/bin/
   using a scratch data folder.
 - The three calibration-line colours were rendered by the console's own code: orange = the real store, not verified;
   green = a scratch copy of the store with a passing verification; red = the same copy with a failed uniformity check.
+
+## Simulator launcher screenshots and shortcut icons
+
+- `docs/tools/sim_launcher_screens.py` (`QT_QPA_PLATFORM=offscreen`, no hardware) writes
+  `docs/assets/screenshots/sim/launcher.png`, `launcher_annotated.png` (callouts ①–⑨ placed from widget geometry;
+  `strip/gradient_motion`, quick check finished) and `docs/assets/screenshots/shortcuts_icons.png`.
+- `assets/icons/{experiments,calibration,verify,simulator}.png` (256 px) were made on 2026-12-01 from
+  `docs/assets/brand/flyclops_mark.png` (the lens mark cut from the user's logo) with a coloured corner badge
+  (green ▶, amber crosshair, blue ✓, purple "SIM", PIL shapes, DejaVu Sans Bold).

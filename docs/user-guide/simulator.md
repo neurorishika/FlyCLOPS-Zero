@@ -22,6 +22,47 @@ flies will be shown, when, and in which order**, before you spend real flies on 
 
 ## Opening the simulator
 
+=== "Desktop icon: the simulator launcher"
+
+    Double-click **FlyCLOPS Simulator** on the desktop (install the icons once with
+    `./install_shortcuts.sh`, see [Desktop shortcuts](../getting-started/installation.md#desktop-shortcuts)),
+    or run `./simulate.sh`. A terminal opens, then the **simulator launcher**: every experiment
+    on the rig, ready to simulate. No dataset or run console is needed.
+
+    <figure markdown="span">
+      [![Simulator launcher with numbered callouts](../assets/screenshots/sim/launcher_annotated.png){ loading=lazy width="900" }](../assets/screenshots/sim/launcher_annotated.png)
+      <figcaption>The simulator launcher with <code>strip/gradient_motion</code> selected and a quick check finished.
+      <i>Click to enlarge.</i></figcaption>
+    </figure>
+
+    | # | Part | What it does |
+    |---|---|---|
+    | ① | **Filter** | Type part of a name (`trail`, `blueback`, a legacy name …) to shorten the list. Every word must match. |
+    | ② | **Experiment list** | All experiments, grouped by family. Click one to see it; double-click to open the simulator straight away. Hover for the full id and legacy name. |
+    | ③ | **Dataset** | Pick a dataset to select *its* experiment. Greyed out when the data folder has no datasets. |
+    | ④ | **Details** | What the experiment is: one-line summary, open or closed loop, total duration, whether its order is counterbalanced, legacy name, and the planned **segments** (name, start, duration). A red *Setup failed* line means the experiment cannot even start. |
+    | ⑤ | **Flies / Seed** | Number of model flies (*experiment default* = the experiment's own `n_targets`) and the random seed (same seed, same walk). |
+    | ⑥ | **Overrides** | Optional setting changes for this simulation only, one per line, written as for `--set` (e.g. `experiment.n_targets=2`). |
+    | ⑦ | **Open simulator** | Opens the [simulator window](#the-window) with these settings. You can open several, e.g. two experiments side by side. |
+    | ⑧ | **Quick check** | Runs the whole experiment as fast as possible in the background and shows the result in ⑨. The window stays usable meanwhile. |
+    | ⑨ | **Result** | The per-segment summary (as `--no-ui` prints it), or **EXPERIMENT ERROR** with the error message if the experiment code crashed. |
+
+    Closing the launcher closes the simulator windows it opened.
+
+    ??? tech "Under the hood: the launcher"
+        - `src/flyclopszero/sim/launcher.py: SimLauncher`, opened by `scripts/simulate_experiment.py`
+          when no experiment and no `--dataset` is given (and not `--no-ui`). The list is
+          `experiments.registry.discover()`; ④ is `registry.describe()` (a dry `setup()` with
+          `n_targets` flies, cached per experiment); ③ lists `DataRoot(data_dir).datasets()`.
+        - ⑦ builds `sim.viewer.SimWindow(exp_id, model, n_flies, seed, arena_radius_mm, overrides=…)`; the
+          arena radius comes from the active calibration, the model from `--model` (default
+          `assets/fly_models/darkness_baseline.json`).
+        - ⑧ runs a `SimRun` to its end in a `QThread` (`advance_to` in 30 s steps) and shows
+          `summary_text()` or `SimRun.error`. Exceptions during setup (a bad override, an import error) are
+          shown the same way. Only one quick check runs at a time.
+        - Overrides are parsed by `parse_overrides()`: one `key.path=value` per line or separated by `;`;
+          `#` lines are ignored; an entry without `=` is refused with a message.
+
 === "From the run console"
 
     On the Setup page, click **Simulate…** (under **Start run**). The simulator opens for
@@ -37,6 +78,7 @@ flies will be shown, when, and in which order**, before you spend real flies on 
 
     ```bash
     cd /mnt/sda1/Rishika/FlyCLOPS-Zero
+    python scripts/simulate_experiment.py                                  # the launcher (= ./simulate.sh)
     python scripts/simulate_experiment.py strip/gradient_motion            # by experiment id
     python scripts/simulate_experiment.py closed_loop_trail_blueback       # or legacy name
     python scripts/simulate_experiment.py --dataset OrcoCsChr_gradient     # a dataset's experiment
@@ -46,11 +88,11 @@ flies will be shown, when, and in which order**, before you spend real flies on 
 
     | Option | Meaning |
     |---|---|
-    | `experiment` | Experiment id or legacy name (see the [catalogue](../experiments/index.md)). |
+    | `experiment` | Experiment id or legacy name (see the [catalogue](../experiments/index.md)). Leave it out to open the launcher. |
     | `--dataset NAME` | Simulate this dataset's experiment instead (data folder: `--data-dir` or `config.yaml: data_dir`). |
     | `--n-flies N` | Number of model flies. Default: the experiment's own `n_targets`. |
     | `--seed N` | Random seed (default 0). The same seed gives the same simulated flies. |
-    | `--set KEY=VALUE` | Change a setting for this simulation only, as for `run_experiment.py`. Applied only with `--no-ui`: the window ignores it. |
+    | `--set KEY=VALUE` | Change a setting for this simulation only, as for `run_experiment.py` (window and `--no-ui`). |
     | `--model FILE` | Another fly model (default `assets/fly_models/darkness_baseline.json`). |
     | `--no-ui` | No window: run to the end as fast as possible and print a summary. |
 
@@ -66,8 +108,8 @@ during a run).
     cell; the windows are kept in `Console.sims` and closed by `start_run()`. From a terminal,
     `scripts/simulate_experiment.py` resolves the experiment (`experiments/registry.py: resolve`, or
     `Dataset.experiment` for `--dataset`, with no order history) and loads the active calibration only
-    for the arena radius. `--set` is passed to `SimRun(overrides=…)` only on the `--no-ui` path; the
-    window is built without it.
+    for the arena radius. `--set` is passed to `SimRun(overrides=…)`, in the window
+    through `SimWindow(overrides=…)` (kept across Restart, fly-count and seed changes).
 
 ---
 

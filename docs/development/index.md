@@ -15,8 +15,10 @@ Where each part of the software lives in the project folder. Run data and calibr
 ```text
 FlyCLOPS-Zero/
 ├── config.yaml              rig configuration (camera, tracker, display, recording, hardware, ...)
-├── run_experiments.sh       launcher: run console (also FlyCLOPS-Zero.desktop)
-├── calibrate.sh             launcher: calibration wizard
+├── run_experiments.sh       launcher: run console
+├── calibrate.sh             launcher: calibration wizard (--verify: calibration check)
+├── simulate.sh              launcher: experiment simulator (model flies, no hardware)
+├── install_shortcuts.sh     installs the four desktop/menu shortcuts (icons in assets/icons/)
 ├── src/flyclopszero/        the Python package (installed editable)
 │   ├── core/                shared-memory ring, ZMQ bus, HDF5 tables, stage runtime
 │   ├── camera/  behavior/   frame sources; the tracker

@@ -278,7 +278,7 @@ and the simulator below are for rehearsals and checks: they are not part of any 
 
 === "Run console (normal runs)"
 
-    1. Start the console: double-click the **FlyCLOPS-Zero** desktop icon, or run `./run_experiments.sh`.
+    1. Start the console: double-click the **FlyCLOPS Experiments** desktop icon, or run `./run_experiments.sh`.
     2. Pick the dataset for this experiment, or press **New…** next to the dataset list, give it a name and
        choose the experiment from the **Experiment** list (it shows the description, loop type and duration).
     3. Fill in the flies and press **Start run**. See [Run console](../user-guide/run-console.md).

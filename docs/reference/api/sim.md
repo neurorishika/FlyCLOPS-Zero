@@ -26,6 +26,12 @@
 
     *Key names:* `SimWindow`, `SeekTimeline`, `open_window`
 
+- **`sim.launcher`**: The simulator launcher where you pick an experiment to simulate (desktop icon
+  **FlyCLOPS Simulator**). Experiment tree with filter, details from `registry.describe`, dataset picker,
+  flies/seed/overrides, *Open simulator* (`SimWindow`) and *Quick check* (a `SimRun` to the end in a thread).
+
+    *Key names:* `SimLauncher`, `open_launcher`, `parse_overrides`
+
 Model fit numbers and design: [Simulator internals](../../technical/simulator.md).
 
 ## Example: a headless simulation
@@ -58,6 +64,8 @@ The same, from the command line: `python scripts/simulate_experiment.py strip/gr
 ::: flyclopszero.sim.engine
 
 ::: flyclopszero.sim.viewer
+
+::: flyclopszero.sim.launcher
     options:
       show_source: false
 

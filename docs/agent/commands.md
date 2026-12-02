@@ -7,7 +7,9 @@ editable from `src/`. Scripts `chdir` to the repo root themselves. Full CLI refe
 ## Running experiments
 
 ```bash
-./run_experiments.sh                                               # quick start: run console (also FlyCLOPS-Zero.desktop / Desktop icon)
+./install_shortcuts.sh [--uninstall|--dry-run|--menu-only|--desktop-only]   # desktop + menu shortcuts (Experiments, Calibration, Verify, Simulator)
+./run_experiments.sh                                               # quick start: run console (desktop icon "FlyCLOPS Experiments")
+./simulate.sh [exp]                                                # simulator launcher (no exp) or one experiment's window
 python scripts/run_experiment.py                                   # RUN CONSOLE: dataset -> flies -> live run -> review -> next
 python scripts/run_experiment.py --dataset OrcoCsChr_trail         # console with a dataset preselected
 python scripts/run_experiment.py --metadata pre.json [--add-group]   # one dataset run, no UI (autofill, auto review)
@@ -35,7 +37,7 @@ python scripts/backup_data.py --set backup.bwlimit_mbps=200 now      # any backu
 ## Simulator
 
 ```bash
-python scripts/simulate_experiment.py <exp|--dataset NAME> [--n-flies N] [--no-ui]   # design check with model flies, sped up
+python scripts/simulate_experiment.py [<exp>|--dataset NAME] [--n-flies N] [--set k=v] [--no-ui]   # design check with model flies; no exp = launcher
 python scripts/bake_fly_model.py [sessions...]                     # re-fit the simulator's fly model (default: legacy darkness)
 ```
 

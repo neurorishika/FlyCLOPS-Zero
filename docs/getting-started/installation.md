@@ -163,17 +163,54 @@ calibration and simulator tests, takes about 4.5 minutes:
     `conftest.py` also caps OpenBLAS/MKL threads at 4. See
     [Testing & fault matrix](../technical/testing.md).
 
-## 5. Desktop launchers
+## 5. Desktop shortcuts { #desktop-shortcuts }
 
-Two icons on the desktop (`~/Desktop`) start the two main programs. Each opens a terminal window
-(keep it open: it shows the log) and then the program's window.
+!!! user "In plain words"
+    Four icons on the desktop start everything a technician needs. Install them once with
+    `./install_shortcuts.sh`, then double-click: **Experiments** for real runs, **Calibration**
+    and **Verify** for the rig's calibration, **Simulator** to try any experiment with computer
+    flies. Each opens a terminal (keep it open: it shows the log) and then the program's window.
 
-| Icon | Runs | What it opens |
-|---|---|---|
-| **FlyCLOPS Experiments** | `run_experiments.sh` | the [run console](../user-guide/run-console.md) |
-| **FlyCLOPS Calibration** | `calibrate.sh` | the [calibration wizard](../user-guide/calibration-wizard.md) |
+<figure markdown="span">
+  ![The four FlyCLOPS desktop shortcuts](../assets/screenshots/shortcuts_icons.png){ width="640" }
+  <figcaption>The four shortcuts. The badge tells them apart: ▶ run, ⌖ calibrate, ✓ verify, SIM simulate.</figcaption>
+</figure>
 
-You can also start them from a terminal, with extra options passed straight through:
+| Shortcut | Runs | Opens | Uses the rig? |
+|---|---|---|---|
+| **FlyCLOPS Experiments** | `run_experiments.sh` | the [run console](../user-guide/run-console.md) | yes (camera, projector, IR backlight, LED panel) |
+| **FlyCLOPS Calibration** | `calibrate.sh` | the [calibration wizard](../user-guide/calibration-wizard.md) | yes |
+| **FlyCLOPS Verify** | `calibrate.sh --verify` | the [calibration check](../user-guide/verify-calibration.md) | yes |
+| **FlyCLOPS Simulator** | `simulate.sh` | the [experiment simulator](../user-guide/simulator.md#opening-the-simulator) | no: model flies only |
+
+### Installing them
+
+```bash
+cd /mnt/sda1/Rishika/FlyCLOPS-Zero
+./install_shortcuts.sh                 # desktop icons + application-menu entries
+./install_shortcuts.sh --menu-only     # only the application menu (Activities → search "FlyCLOPS")
+./install_shortcuts.sh --desktop-only  # only the desktop icons
+./install_shortcuts.sh --dry-run       # print what would be written, change nothing
+./install_shortcuts.sh --uninstall     # remove the four shortcuts
+```
+
+1. Run the command once per user account. It prints one `installed …` line per shortcut.
+2. On Ubuntu's desktop, a new icon may show a small warning sign. **Right-click it → Allow
+   Launching** once. (The script already marks the icons as trusted; this is only needed if
+   the desktop ignores that.)
+3. **Moved the repository?** Run `./install_shortcuts.sh` again: the shortcuts contain the
+   full path of the folder they were installed from. Installing again replaces them.
+
+!!! tip "Which one do I click?"
+    Daily experiments: **FlyCLOPS Experiments**. A warning from the arena check, or after a
+    bump: **FlyCLOPS Verify**. After moving the camera, projector or arena: **FlyCLOPS
+    Calibration**. Designing or checking an experiment before using real flies:
+    **FlyCLOPS Simulator**.
+
+### Starting them from a terminal
+
+Each shortcut runs a launcher script; you can run the same scripts yourself, with extra
+options passed straight through:
 
 ```bash
 cd /mnt/sda1/Rishika/FlyCLOPS-Zero
@@ -183,9 +220,11 @@ cd /mnt/sda1/Rishika/FlyCLOPS-Zero
 ./calibrate.sh                                # full calibration
 ./calibrate.sh --verify                       # check the active calibration against the rig
 ./calibrate.sh --edges                        # re-measure only the arena edges
+./simulate.sh                                 # simulator: pick an experiment
+./simulate.sh strip/gradient_motion           # simulator window for one experiment
 ```
 
-Both launchers:
+The rig launchers (`run_experiments.sh`, and `calibrate.sh`, which the Verify shortcut also uses):
 
 1. look for Python at `~/mambaforge/envs/flyclops-zero/bin/python` (or `$FLYCLOPS_PYTHON`);
    if it is missing they print `Python not found at …` and wait for ++enter++;
@@ -196,12 +235,24 @@ Both launchers:
 3. run the program, and if it exits with an error, print the exit status and wait for ++enter++
    so you can read the message before the terminal closes.
 
+`simulate.sh` does the same except step 2: the simulator never uses the camera, so it can be
+open next to a calibration. Close it before a real run, because it uses CPU.
+
 ??? tech "Under the hood"
-    The desktop files run `gnome-terminal --title=… -- /mnt/sda1/Rishika/FlyCLOPS-Zero/run_experiments.sh`
-    (or `calibrate.sh`). The repository also contains `FlyCLOPS-Zero.desktop`, the same entry as
-    "FlyCLOPS Experiments". The camera-busy check is `pgrep -af "scripts/(calibrate|run_experiment)\.py"`,
-    filtered to python processes and excluding `--camera synthetic|replay`, `--replay`,
-    `--autotest`, `--simulate`, `--smoke`, `--help`. Both scripts set `DISPLAY=:0` if unset.
+    - `install_shortcuts.sh` writes four freedesktop `.desktop` files (`FlyCLOPS-Experiments`,
+      `-Calibration`, `-Verify`, `-Simulator`) to the desktop folder (`xdg-user-dir DESKTOP`) and to
+      `${XDG_DATA_HOME:-~/.local/share}/applications`, makes them executable, marks the desktop copies
+      `gio set … metadata::trusted true`, and runs `update-desktop-database` on the menu folder.
+    - Each entry is `Exec=gnome-terminal --title="…" -- <repo>/<launcher> [args]`, with `Path=<repo>` and
+      `Icon=<repo>/assets/icons/<name>.png`. Without gnome-terminal it falls back to
+      `x-terminal-emulator`, then `xterm`, then `Terminal=true`. The repository path is taken from the
+      script's own location, so the shortcuts follow the checkout they were installed from.
+    - `--uninstall` removes only those four file names, and only if they mention FlyCLOPS.
+    - Overrides (used by `tests/test_simulator.py::test_install_shortcuts`): `FLYCLOPS_DESKTOP_DIR`,
+      `FLYCLOPS_APPS_DIR`, `FLYCLOPS_TERMINAL` (with `%TITLE%` for the window title).
+    - The camera-busy check of the rig launchers is `pgrep -af "scripts/(calibrate|run_experiment)\.py"`,
+      filtered to python processes and excluding `--camera synthetic|replay`, `--replay`, `--autotest`,
+      `--simulate`, `--smoke`, `--help`. All launchers set `DISPLAY=:0` if unset.
 
 ## See also
 

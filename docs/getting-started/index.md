@@ -75,7 +75,8 @@ The site's main tabs (besides Home):
 
 If you only have five minutes:
 
-1. Double-click **FlyCLOPS Experiments** on the desktop. The run console opens.
+1. Double-click **FlyCLOPS Experiments** on the desktop. The run console opens. (No icons yet? Run
+   `./install_shortcuts.sh` once: [Desktop shortcuts](installation.md#desktop-shortcuts).)
 2. Pick the **dataset** you are collecting for, fill in the flies, press **Start**.
 3. Watch that "flies detected" shows the right number, and wait for the run to finish.
 4. **Review** the run: tick "checked", then include or reject it.

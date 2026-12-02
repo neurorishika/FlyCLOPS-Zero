@@ -40,7 +40,9 @@ python scripts/run_experiment.py --help
 
 | Program | What it is for | Drives hardware? | Who uses it |
 |---|---|---|---|
+| [`install_shortcuts.sh`](#install_shortcutssh) | Put the four FlyCLOPS icons on the desktop and in the menu | no | technician, once |
 | [`run_experiments.sh`](#run_experimentssh-and-the-desktop-icon) / desktop icon | Open the run console | yes | technician, daily |
+| [`simulate.sh`](#simulatesh) / desktop icon | Open the experiment simulator launcher | no | technician, developer |
 | [`scripts/run_experiment.py`](#run_experimentpy) | Run console, scripted runs, test runs | yes (Basler); no with synthetic/replay | technician, developer |
 | [`scripts/datasets.py`](#datasetspy) | List, create, show, review, archive datasets | no | technician |
 | [`scripts/backup_data.py`](#backup_datapy) | Nightly backup of runs and calibrations; check it, run it now, leave a dataset out | no | technician (check), maintainer (setup) |
@@ -62,6 +64,56 @@ python scripts/run_experiment.py --help
 ---
 
 ## Launchers (desktop)
+
+### `install_shortcuts.sh`
+
+!!! user "In plain words"
+    Run it once on the rig PC. It puts four icons on the desktop and in the application menu:
+    **FlyCLOPS Experiments**, **FlyCLOPS Calibration**, **FlyCLOPS Verify** and **FlyCLOPS Simulator**.
+    Pictures and which icon to use when: [Desktop shortcuts](../getting-started/installation.md#desktop-shortcuts).
+
+| Option | Meaning |
+|---|---|
+| *(none)* | Install desktop icons and application-menu entries (replaces existing ones of the same name). |
+| `--menu-only` | Only the application menu entries. |
+| `--desktop-only` | Only the desktop icons. |
+| `--dry-run` | Print the entries it would write; change nothing. |
+| `--uninstall` | Remove the four shortcuts (only files that mention FlyCLOPS). |
+| `-h`, `--help` | Show the usage. |
+
+| Shortcut file | Exec | Icon |
+|---|---|---|
+| `FlyCLOPS-Experiments.desktop` | `run_experiments.sh` | `assets/icons/experiments.png` |
+| `FlyCLOPS-Calibration.desktop` | `calibrate.sh` | `assets/icons/calibration.png` |
+| `FlyCLOPS-Verify.desktop` | `calibrate.sh --verify` | `assets/icons/verify.png` |
+| `FlyCLOPS-Simulator.desktop` | `simulate.sh` | `assets/icons/simulator.png` |
+
+```ini title="One installed entry (~/Desktop/FlyCLOPS-Verify.desktop)"
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=FlyCLOPS Verify
+Comment=Check the active calibration against the rig (calibrate.sh --verify)
+Exec=gnome-terminal --title="FlyCLOPS verify calibration" -- /mnt/sda1/Rishika/FlyCLOPS-Zero/calibrate.sh --verify
+Path=/mnt/sda1/Rishika/FlyCLOPS-Zero
+Icon=/mnt/sda1/Rishika/FlyCLOPS-Zero/assets/icons/verify.png
+Terminal=false
+Categories=Science;
+StartupNotify=true
+```
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | A launcher script is missing or not executable (the others are still installed) |
+| 2 | Unknown option |
+
+??? tech "Under the hood"
+    Destinations: `xdg-user-dir DESKTOP` (fallback `~/Desktop`) and `${XDG_DATA_HOME:-~/.local/share}/applications`,
+    overridable with `FLYCLOPS_DESKTOP_DIR` / `FLYCLOPS_APPS_DIR`. Terminal: `gnome-terminal`, else
+    `x-terminal-emulator`, else `xterm`, else `Terminal=true`; `FLYCLOPS_TERMINAL` overrides it (`%TITLE%` is
+    replaced by the window title). Desktop copies are `chmod +x` and `gio set … metadata::trusted true`;
+    `update-desktop-database` refreshes the menu. Tested by `tests/test_simulator.py::test_install_shortcuts`.
 
 ### `run_experiments.sh` and the desktop icon
 
@@ -97,18 +149,7 @@ python scripts/run_experiment.py --help
 ./run_experiments.sh --console --camera synthetic --headless
 ```
 
-**Desktop entry** `FlyCLOPS-Zero.desktop` (copy it to `~/Desktop/` or `~/.local/share/applications/`):
-
-```ini title="FlyCLOPS-Zero.desktop"
-[Desktop Entry]
-Type=Application
-Name=FlyCLOPS Experiments
-Comment=Start the FlyCLOPS-Zero run console (dataset, flies, live run, review)
-Exec=gnome-terminal --title="FlyCLOPS experiments" -- /mnt/sda1/Rishika/FlyCLOPS-Zero/run_experiments.sh
-Icon=media-playback-start
-Terminal=false
-Categories=Science;
-```
+The desktop icon is installed by [`install_shortcuts.sh`](#install_shortcutssh).
 
 | Exit status | Meaning |
 |---|---|
@@ -143,6 +184,30 @@ file); simulated sessions (`--simulate`, `--autotest`) log to `/tmp/flyclops-cal
 !!! safety "Safety"
     Drives hardware (camera, projector, IR backlight). The wizard tells you when to change the
     filters. Remove the flies before calibrating: the projector shows bright white fields.
+
+### `simulate.sh`
+
+!!! user "In plain words"
+    Opens the experiment simulator: pick any experiment, look at its plan, and watch it with
+    computer flies. Desktop icon **FlyCLOPS Simulator**. Nothing is recorded and the rig is not
+    used. Guide: [Experiment simulator](../user-guide/simulator.md).
+
+It works like `run_experiments.sh` (same Python lookup, same pause on error) **without** the
+"camera in use" check, and runs `scripts/simulate_experiment.py` with your arguments. With no
+arguments that is the simulator launcher; with an experiment name, that experiment's simulator
+window (all options: [`simulate_experiment.py`](#simulate_experimentpy)).
+
+```bash title="Examples"
+./simulate.sh                                   # launcher: pick an experiment
+./simulate.sh strip/gradient_motion             # one experiment's window
+./simulate.sh trail/surround_trail --n-flies 4 --no-ui   # to the end, summary in the terminal
+```
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Window closed normally (or `--no-ui` run finished without an experiment error) |
+| 1 | Python not found, or the experiment code raised (`--no-ui`) |
+| 2 | Bad options |
 
 ---
 
@@ -765,6 +830,7 @@ and the last line is the summary: `backup ok: N file(s) in S s, U unfinished ses
 
     Simulate an experiment with model flies before running it (no hardware).
 
+        python scripts/simulate_experiment.py                                       # launcher: pick an experiment (= simulate.sh)
         python scripts/simulate_experiment.py closed_loop_trail_blueback            # window: arena, clock, speed, timeline
         python scripts/simulate_experiment.py --dataset OrcoCsChr_trail             # the dataset's experiment
         python scripts/simulate_experiment.py strip/gradient_motion --n-flies 3 --no-ui   # headless: per-segment summary
@@ -793,12 +859,12 @@ and the last line is the summary: `backup ok: N file(s) in S s, U unfinished ses
 
 | Option | Plain meaning | Technical detail |
 |---|---|---|
-| `experiment` | Experiment to simulate. | Id or legacy name. Either this or `--dataset` is required. |
+| `experiment` | Experiment to simulate. Leave it out (and `--dataset`) to open the **simulator launcher**. | Id or legacy name. Without it and without `--dataset`, opens `sim.launcher.SimLauncher` (`--no-ui` then needs one of them). |
 | `--dataset NAME` | Simulate the experiment of this dataset. | Looked up under `--data-dir` (default `data_dir` from `config.yaml`, `/mnt/sda1/FlyCLOPS-data`). |
 | `--n-flies N` | How many model flies. | Default: the experiment's `experiment.n_targets`. |
 | `--seed N` | Change it to get a different random walk. | Default 0; same seed = same result. |
 | `--model FILE` | Which fly model to use. | Default `assets/fly_models/darkness_baseline.json`. Make your own with [`bake_fly_model.py`](#bake_fly_modelpy). |
-| `--set KEY=VALUE` | Change a setting, as for `run_experiment.py`. | Applied only in `--no-ui` mode (passed to `sim.engine.SimRun` as `overrides`). The window ignores it. |
+| `--set KEY=VALUE` | Change a setting, as for `run_experiment.py`. | Passed to `sim.engine.SimRun` as `overrides`, in the window (`SimWindow(overrides=…)`) and with `--no-ui`. |
 | `--no-ui` | No window: run to the end and print a per-segment summary. | Advances in 30 s steps as fast as possible. |
 | `--autotest PNG`, `--autotest-s S` | (Developers) play at max speed for S seconds (default 4), save a screenshot, exit. | Used by tests and the docs screenshots. |
 

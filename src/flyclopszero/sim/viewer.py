@@ -51,10 +51,12 @@ class SimWindow(QtWidgets.QWidget):
     33 ms ``QTimer`` advances in the GUI thread. Changing the fly count or seed restarts it."""
 
     def __init__(self, exp_id: str, model: FlyModel, n_flies: Optional[int] = None, seed: int = 0, arena_radius_mm: float = 75.0,
-                 metadata: Optional[Dict[str, Any]] = None, order_history: Optional[List[List[str]]] = None, title_note: str = ""):
+                 metadata: Optional[Dict[str, Any]] = None, order_history: Optional[List[List[str]]] = None, title_note: str = "",
+                 overrides: Optional[List[str]] = None):
         super().__init__()
         self.setWindowTitle(f"FlyCLOPS-Zero simulator: {exp_id}")
-        self.kw = dict(exp_id=exp_id, model=model, arena_radius_mm=arena_radius_mm, metadata=metadata, order_history=order_history)
+        self.kw = dict(exp_id=exp_id, model=model, arena_radius_mm=arena_radius_mm, metadata=metadata, order_history=order_history,
+                       overrides=list(overrides or []))
         self.run: Optional[SimRun] = None
         self.playing = False
         self.seek_to: Optional[float] = None

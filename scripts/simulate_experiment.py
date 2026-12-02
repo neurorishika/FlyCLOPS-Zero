@@ -1,5 +1,6 @@
 """Simulate an experiment with model flies before running it (no hardware).
 
+    python scripts/simulate_experiment.py                                       # launcher: pick an experiment (= simulate.sh)
     python scripts/simulate_experiment.py closed_loop_trail_blueback            # window: arena, clock, speed, timeline
     python scripts/simulate_experiment.py --dataset OrcoCsChr_trail             # the dataset's experiment
     python scripts/simulate_experiment.py strip/gradient_motion --n-flies 3 --no-ui   # headless: per-segment summary
@@ -39,6 +40,8 @@ def main() -> int:
     ap.add_argument("--no-ui", action="store_true", help="run to the end as fast as possible and print the summary")
     ap.add_argument("--autotest", metavar="PNG", help="(tests) play at max speed for --autotest-s seconds, save a screenshot, exit")
     ap.add_argument("--autotest-s", type=float, default=4.0)
+    ap.add_argument("--launcher-autotest", metavar="PNG", help=argparse.SUPPRESS)  # tests: launcher screenshot
+    ap.add_argument("--launcher-select", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     os.chdir(ROOT)
@@ -52,8 +55,28 @@ def main() -> int:
         exp_id = ds.experiment
     elif args.experiment:
         exp_id = resolve(args.experiment, ROOT)
-    else:
+    elif args.no_ui or args.autotest:
         ap.error("name an experiment or --dataset")
+    else:  # no experiment named: the launcher window (pick an experiment, then simulate it)
+        from flyclopszero.sim.launcher import open_launcher
+        from flyclopszero.utils import theme
+
+        app = theme.app()
+        w = open_launcher(ROOT, arena_radius_mm=cal.arena_radius_mm, data_dir=args.data_dir or rig.get("data_dir"),
+                          model_path=args.model)
+        if args.launcher_autotest:  # (tests) select an experiment, open a window, screenshot, exit
+            from PySide2 import QtCore
+
+            def shot():
+                ok = w.select(args.launcher_select or "static/darkness_no_stimulus")
+                sim = w.open_simulator() if ok else None
+                QtCore.QCoreApplication.processEvents()
+                w.grab().save(args.launcher_autotest)
+                print(f"launcher autotest: selected={ok} window={sim is not None}", flush=True)
+                app.exit(0 if ok and sim is not None else 1)
+
+            QtCore.QTimer.singleShot(1500, shot)
+        return app.exec_()
     model = FlyModel.load(args.model)
 
     if args.no_ui:
@@ -70,7 +93,8 @@ def main() -> int:
     from PySide2 import QtCore
 
     app = F.app()
-    w = SimWindow(exp_id, model, args.n_flies, args.seed, arena_radius_mm=cal.arena_radius_mm, order_history=order_history)
+    w = SimWindow(exp_id, model, args.n_flies, args.seed, arena_radius_mm=cal.arena_radius_mm, order_history=order_history,
+                  overrides=args.set)
     w.show()
     if args.autotest:
         w.speed.set_value("max")

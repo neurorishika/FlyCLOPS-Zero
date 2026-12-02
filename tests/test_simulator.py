@@ -105,3 +105,75 @@ def test_simulator_window_autotest(tmp_path):
                         "--autotest", str(out), "--autotest-s", "3"], capture_output=True, text=True, timeout=120, env=env)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     assert out.exists() and "error=False" in r.stdout
+
+
+def test_parse_overrides():
+    from flyclopszero.sim.launcher import parse_overrides
+
+    assert parse_overrides("") == []
+    assert parse_overrides("a.b=1\n\n# note\nc=2; d.e=[1, 2]") == ["a.b=1", "c=2", "d.e=[1, 2]"]
+    with pytest.raises(ValueError):
+        parse_overrides("not_an_override")
+
+
+def test_launcher_quick_check_and_overrides():
+    """Quick check runs in a thread to the end; overrides reach the SimRun (n_targets)."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide2 import QtCore, QtWidgets
+
+    from flyclopszero.sim.launcher import SimLauncher
+    from flyclopszero.utils import theme
+
+    app = theme.app()
+    w = SimLauncher(ROOT, data_dir=None, select="static/darkness_no_stimulus")
+    assert w.current() == "static/darkness_no_stimulus"
+    assert "Duration" in w.details.toHtml()
+    w.overrides.setPlainText("experiment.n_targets=2")
+    sim = w.open_simulator()
+    assert sim is not None and sim.run.n == 2
+    w._apply_filter("surround trail")
+    visible = [w.tree.topLevelItem(i).child(j).data(0, QtCore.Qt.UserRole)
+               for i in range(w.tree.topLevelItemCount()) for j in range(w.tree.topLevelItem(i).childCount())
+               if not w.tree.topLevelItem(i).child(j).isHidden()]
+    assert visible and all("surround" in v and "trail" in v for v in visible)
+    w.quick_check()
+    import time
+
+    t_end = time.monotonic() + 60
+    while w._check is not None and time.monotonic() < t_end:
+        app.processEvents(QtCore.QEventLoop.AllEvents, 50)
+        time.sleep(0.02)
+    assert w._check is None and "EXPERIMENT ERROR" not in w.result.toPlainText()
+    w.close()
+    QtWidgets.QApplication.processEvents()
+
+
+def test_simulator_launcher_autotest(tmp_path):
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    out = tmp_path / "launcher.png"
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "simulate_experiment.py"),
+                        "--launcher-autotest", str(out), "--launcher-select", "strip/gradient_motion"],
+                       capture_output=True, text=True, timeout=120, env=env)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    assert out.exists() and "selected=True window=True" in r.stdout
+
+
+def test_install_shortcuts(tmp_path):
+    env = dict(os.environ, FLYCLOPS_DESKTOP_DIR=str(tmp_path / "desk"), FLYCLOPS_APPS_DIR=str(tmp_path / "apps"),
+               FLYCLOPS_TERMINAL="xterm -T %TITLE% -e")
+    script = os.path.join(ROOT, "install_shortcuts.sh")
+    r = subprocess.run(["bash", script], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr
+    names = {"FlyCLOPS-Experiments.desktop": "run_experiments.sh", "FlyCLOPS-Calibration.desktop": "calibrate.sh",
+             "FlyCLOPS-Verify.desktop": "calibrate.sh --verify", "FlyCLOPS-Simulator.desktop": "simulate.sh"}
+    for d in ("desk", "apps"):
+        for f, cmd in names.items():
+            text = (tmp_path / d / f).read_text()
+            exec_line = next(l for l in text.splitlines() if l.startswith("Exec="))
+            assert exec_line.endswith(os.path.join(ROOT, cmd)), exec_line
+            icon = next(l for l in text.splitlines() if l.startswith("Icon="))[5:]
+            assert os.path.isfile(icon)
+    assert "--verify" not in (tmp_path / "desk" / "FlyCLOPS-Calibration.desktop").read_text()
+    r = subprocess.run(["bash", script, "--uninstall"], capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0 and not list((tmp_path / "desk").glob("*.desktop"))
+    assert not list((tmp_path / "apps").glob("*.desktop"))

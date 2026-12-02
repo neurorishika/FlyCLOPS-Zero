@@ -39,8 +39,10 @@ camera ─► tracker ─► experiment ─► renderer ─► projector
 ## 🚀 Quick start
 
 ```bash
+./install_shortcuts.sh        # once: desktop icons for Experiments, Calibration, Verify, Simulator
 ./run_experiments.sh          # run console: dataset → flies → live run → review
 ./calibrate.sh                # calibration wizard (--verify: check the active calibration)
+./simulate.sh                 # experiment simulator: pick any experiment, model flies, no hardware
 ```
 
 No hardware? Rehearse with a synthetic camera or model flies:

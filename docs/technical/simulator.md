@@ -139,6 +139,32 @@ The simulator is simpler than a real run: tracking is perfect, updates come at a
     **Simulate…** on the run console's setup page, which calls `open_window` with the form's fly
     count, `metadata` and the balancing cell's `order_history`, and the calibration's arena radius.
 
+### The launcher
+
+!!! user "In plain words"
+    The **FlyCLOPS Simulator** desktop icon opens a launcher first: a list of all experiments with
+    their plan, where you choose flies, seed and setting changes, then open the window above or run
+    a quick check to the end. Guide: [Experiment simulator](../user-guide/simulator.md#opening-the-simulator).
+
+`src/flyclopszero/sim/launcher.py` (`SimLauncher`) is opened by `scripts/simulate_experiment.py` when neither an
+experiment nor `--dataset` is given (`simulate.sh` with no arguments).
+
+| Part | Implementation |
+|---|---|
+| Experiment tree and filter | `registry.discover()`, grouped by `registry.family()`; the filter matches every word against the id and `registry.legacy_names()` |
+| Details pane | `registry.describe()` (dry `setup()` with `n_targets` flies, empty balancing history), cached per id; `setup_error` shown in red |
+| Dataset picker | `DataRoot(data_dir).datasets()` → `Dataset.experiment`; no balancing history (as `--dataset` on the command line) |
+| Open simulator | `SimWindow(exp_id, model, n_flies or None, seed, arena_radius_mm, overrides=…)`; windows kept in `SimLauncher.windows`, closed with the launcher |
+| Quick check | `_QuickCheck(QThread)`: `SimRun(**kw)`, `advance_to(t + 30)` until `finished`; emits `summary_text()`, `error`, wall time. One at a time; `closeEvent` waits for it |
+| Overrides | `parse_overrides()`: lines or `;`-separated `key.path=value`, `#` comments; passed as `SimRun(overrides=…)` |
+
+??? tech "Under the hood: threads and the model"
+    - The fly model (`FlyModel.load`, default `DEFAULT_MODEL`) is loaded once and shared by every window and quick
+      check; `SimRun` builds its own `FlySim` from it, so runs do not share state.
+    - The quick-check thread only touches its own `SimRun`; results come back through a Qt signal, so the GUI
+      thread never blocks. Measured on the rig PC (2026-12-01, `--no-ui`, same loop): `strip/gradient_motion` (21 min, 3 flies) 13.9 s (×91), `trail/closed_loop_trail/blueback` 22.9 s (×42).
+    - Arena radius: the active calibration's `arena_radius_mm` (75 mm), as for the window.
+
 ### Performance
 
 A simulation runs tens of times faster than real time, so a 16–21 minute schedule takes well under a minute without the window.

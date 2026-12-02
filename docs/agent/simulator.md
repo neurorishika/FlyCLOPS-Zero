@@ -15,6 +15,12 @@ Human version: [docs/user-guide/simulator.md](../user-guide/simulator.md),
 - On this machine the window runs the trail experiments at ×40 at "max" and strips at ×90.
 - Opened from the run console with **Simulate…** (dataset's experiment, the form's flies), or
   `scripts/simulate_experiment.py`.
+- **Launcher** (`launcher.py: SimLauncher`, 2026-12-01): `simulate_experiment.py` with no experiment/`--dataset`
+  (= `simulate.sh`, desktop "FlyCLOPS Simulator"). Experiment tree (`registry.discover`), details from
+  `registry.describe` (cached), dataset picker, flies/seed/overrides, Open simulator (`SimWindow`), Quick check
+  (`SimRun` to the end in a `QThread`). `SimWindow` takes `overrides=` now; before, `--set` was ignored in window
+  mode. Tests: `test_launcher_quick_check_and_overrides`, `test_simulator_launcher_autotest`,
+  `test_install_shortcuts` (tests/test_simulator.py).
 
 ## Fly model
 

@@ -32,9 +32,9 @@ There are three ways to open it. They all open the same window.
 
 === "Desktop icon (normal)"
 
-    Double-click **FlyCLOPS Experiments** on the rig PC's desktop. The icon comes from
-    `FlyCLOPS-Zero.desktop`. It opens a terminal titled *FlyCLOPS experiments* and starts
-    the console in it.
+    Double-click **FlyCLOPS Experiments** on the rig PC's desktop (installed by
+    `./install_shortcuts.sh`, see [Desktop shortcuts](../getting-started/installation.md#desktop-shortcuts)).
+    It opens a terminal titled *FlyCLOPS experiments* and starts the console in it.
 
 === "Launcher script"
 
