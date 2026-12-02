@@ -2,7 +2,8 @@
 #   https://neurorishika.github.io/FlyCLOPS-Zero/
 # Runs on every push to flyclops-v1 or main that touches the docs, and by hand (Actions tab ->
 # "Docs" -> "Run workflow"). One-time repository setting: Settings -> Pages -> Source:
-# "GitHub Actions". Versions match the flyclops-zero conda env (mkdocstrings reads the
+# "GitHub Actions". Package versions match the flyclops-zero conda env; Python is 3.12 because
+# runners no longer ship 3.9, and the docs need no rig code to run (mkdocstrings reads the
 # source statically, so the package itself is not installed).
 name: Docs
 
@@ -25,10 +26,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.9"
+          python-version: "3.12"
       - run: >-
           pip install mkdocs==1.6.1 mkdocs-material==9.7.1 pymdown-extensions==10.20
           mkdocstrings==0.30.1 mkdocstrings-python==1.18.2 griffe==1.14.0
